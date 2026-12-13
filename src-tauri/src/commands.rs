@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
-use globbie_core::adb::{Adb, AdbVersion};
+use globbie_core::adb::{Adb, AdbError, AdbVersion};
 use globbie_core::debloat::{self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress};
 use globbie_core::device::{connection_state, ConnectionState};
 use globbie_core::journal::{ChangeEntry, Journal};
@@ -153,10 +153,11 @@ pub fn install_plan(
 // NOT_READY_ERROR en ui/src/api.ts): deben mantenerse sincronizados. Lo comprueba
 // `backup_errors_match_the_ui_contract`.
 const NOT_READY_ERROR: &str = "Conecta el móvil antes de hacer la copia";
+const DEVICE_LOST_PREFIX: &str = "Se perdió la conexión con el móvil";
 
 fn snapshot_error_es(e: SnapshotError) -> String {
     match e {
-        SnapshotError::DeviceLost(_) => "Se perdió la conexión con el móvil durante la copia; no se guardó nada. Vuelve a conectarlo y repite la copia.".into(),
+        SnapshotError::DeviceLost(_) => format!("{DEVICE_LOST_PREFIX} durante la copia; no se guardó nada. Vuelve a conectarlo y repite la copia."),
         SnapshotError::Adb(e) => format!("No se pudo leer el móvil: {e}. No se guardó nada."),
         SnapshotError::Empty(_) => "El móvil no devolvió datos; no se guardó nada. Repite la copia.".into(),
     }
@@ -536,6 +537,29 @@ fn debloat_inputs(st: &AppState) -> Result<Debloat, String> {
     })
 }
 
+/// `snap` con los paquetes y el teclado leídos otra vez del móvil (solo lecturas): el plan
+/// no propone lo que ya se quitó o desactivó. Sin móvil, el error empieza por
+/// `DEVICE_LOST_PREFIX`, como en la copia.
+fn refresh(adb: &Adb, snap: &Snapshot) -> Result<Snapshot, String> {
+    snap.refreshed(adb).map_err(|e| match e {
+        AdbError::DeviceLost(_) => {
+            format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+        }
+        other => format!("No se pudo leer el móvil: {other}"),
+    })
+}
+
+/// Refresca la copia de esta ejecución desde el móvil y la guarda en su lugar.
+fn refresh_current(st: &AppState, current: &Snapshot) -> Result<Snapshot, String> {
+    let fresh = refresh(&adb_for(st, &current.serial)?, current)?;
+    let mut slot = st.snapshot.lock().unwrap();
+    // Si mientras tanto se cambió de móvil, no se pisa nada.
+    if slot.as_ref().is_some_and(|s| s.serial == fresh.serial) {
+        *slot = Some(fresh.clone());
+    }
+    Ok(fresh)
+}
+
 fn level(st: &AppState) -> Level {
     AppSettings::load(&st.store.settings_path()).level
 }
@@ -546,16 +570,18 @@ fn remember_postcheck(st: &AppState, pc: Option<&PostCheck>) {
     }
 }
 
-/// Plan de limpieza del paso 6 para el nivel guardado en los ajustes. No toca el móvil.
+/// Plan de limpieza del paso 6 para el nivel guardado en los ajustes, con el estado real del
+/// móvil (solo lecturas): tras aplicar, lo ya quitado sale como «Ya estaba quitado».
 #[tauri::command]
 pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
     blocking(&app, |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Debloat);
         let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &d.current)?,
-            current: &d.current,
+            profile: profile_of(&st, &current)?,
+            current: &current,
             original: Some(&d.original),
         };
         Ok(plan_debloat(&ctx, level(&st)))
@@ -574,14 +600,16 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
     st.runner.set_step(StepId::Debloat);
     let _turn = take_write_lock(&st.write_lock)?;
     let d = debloat_inputs(&st)?;
+    // Se valida contra el mismo plan que vería la interfaz ahora: el del móvil real.
+    let current = refresh_current(&st, &d.current)?;
     let ctx = WriteContext {
-        profile: profile_of(&st, &d.current)?,
-        current: &d.current,
+        profile: profile_of(&st, &current)?,
+        current: &current,
         original: Some(&d.original),
     };
     check_selection(&plan_debloat(&ctx, level(&st)), packages)?;
-    let mut journal = open_journal(&st, &d.current.serial)?;
-    let adb = adb_for(&st, &d.current.serial)?;
+    let mut journal = open_journal(&st, &current.serial)?;
+    let adb = adb_for(&st, &current.serial)?;
     let mut progress = |p: &Progress| {
         let _ = app.emit("debloat-progress", p);
     };
@@ -824,6 +852,7 @@ mod tests {
             "{lost}"
         );
         assert_eq!(NOT_READY_ERROR, "Conecta el móvil antes de hacer la copia");
+        assert_eq!(DEVICE_LOST_PREFIX, "Se perdió la conexión con el móvil");
         let api_ts = include_str!("../../ui/src/api.ts");
         assert!(api_ts.contains(
             r#"export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";"#
@@ -960,6 +989,58 @@ mod tests {
             check_selection(&plan_debloat(&ctx, Level::Avanzado), &pkgs(&[TIER3])),
             Err(NOT_IN_PLAN_ERROR.to_string())
         );
+    }
+
+    fn phone(all: &[&str], uninstalled: &[&str]) -> globbie_core::runner::FakeRunner {
+        let r = globbie_core::runner::FakeRunner::new();
+        let key = |args: &str| format!("adb -s {SERIAL} shell {args}");
+        let list =
+            |pkgs: &[&str]| -> String { pkgs.iter().map(|p| format!("package:{p}\n")).collect() };
+        let with_u: Vec<&str> = all.iter().chain(uninstalled).copied().collect();
+        r.on_ok(&key("pm list packages"), &list(all));
+        r.on_ok(&key("pm list packages -d"), "");
+        r.on_ok(&key("pm list packages -u"), &list(&with_u));
+        r.on_ok(&key("settings get secure default_input_method"), "null\n");
+        r
+    }
+
+    #[test]
+    fn plan_from_the_refreshed_copy_no_longer_proposes_removed_packages() {
+        let profile = samsung();
+        // Copia de antes de limpiar: los dos instalados.
+        let stale = snapshot(&[TIER1, TIER3]);
+        // En el móvil, TIER1 ya está quitado para el usuario 0.
+        let r = phone(&[TIER3], &[TIER1]);
+        let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let fresh = refresh(&adb, &stale).unwrap();
+        assert_eq!(fresh.serial, stale.serial);
+        assert_eq!(fresh.device, stale.device);
+        assert_eq!(fresh.profile_match, stale.profile_match);
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &fresh,
+            original: Some(&stale),
+        };
+        let plan = plan_debloat(&ctx, Level::Intermedio);
+        let status = |pkg: &str| &plan.items.iter().find(|i| i.package == pkg).unwrap().status;
+        assert_eq!(status(TIER1), &ItemStatus::AlreadyDone);
+        assert!(matches!(status(TIER3), ItemStatus::Proposed { .. }));
+        assert_eq!(
+            check_selection(&plan, &pkgs(&[TIER1])),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn refresh_without_the_phone_is_a_device_lost_error() {
+        let r = globbie_core::runner::FakeRunner::new();
+        r.on(
+            &format!("adb -s {SERIAL} shell pm list packages"),
+            globbie_core::runner::CommandOutput::fail(1, "error: device offline\n"),
+        );
+        let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let err = refresh(&adb, &snapshot(&[TIER1])).unwrap_err();
+        assert!(err.starts_with(DEVICE_LOST_PREFIX), "{err}");
     }
 
     const ON: PackageState = PackageState {

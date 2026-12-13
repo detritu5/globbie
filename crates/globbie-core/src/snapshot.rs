@@ -158,8 +158,9 @@ impl PackageState {
 
 impl Snapshot {
     /// Copia de `self` con lo que el verificador mira del móvil leído otra vez del móvil real:
-    /// `all`, `disabled`, `uninstalled_user0` y el teclado predeterminado. Solo lecturas.
-    pub(crate) fn refreshed(&self, adb: &Adb) -> Result<Snapshot, AdbError> {
+    /// `all`, `disabled`, `uninstalled_user0` y el teclado predeterminado. Solo lecturas; el
+    /// resto (`serial`, `device`, `profile_match`…) queda igual.
+    pub fn refreshed(&self, adb: &Adb) -> Result<Snapshot, AdbError> {
         let list = |flag: Option<&str>| -> Result<BTreeSet<String>, AdbError> {
             let mut argv = vec!["pm", "list", "packages"];
             argv.extend(flag);
