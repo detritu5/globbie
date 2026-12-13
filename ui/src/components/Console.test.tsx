@@ -24,7 +24,7 @@ const line = (n: number, over: Partial<CommandRecord> = {}): CommandRecord => ({
 const three = [line(1), line(2), line(3)];
 
 const local = (ts: string) =>
-  new Date(ts).toLocaleTimeString("es-ES", { hour12: false });
+  new Date(ts).toLocaleTimeString("es-ES", { hourCycle: "h23" });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -34,6 +34,13 @@ beforeEach(() => {
 test("novato no ve la consola", () => {
   const { container } = render(<Console level="novato" lines={three} />);
   expect(container).toBeEmptyDOMElement();
+});
+
+test("la hora usa el reloj de 0 a 23 (hourCycle h23, no hour12: false)", () => {
+  const spy = vi.spyOn(Date.prototype, "toLocaleTimeString");
+  render(<Console level="avanzado" lines={[line(1)]} />);
+  expect(spy).toHaveBeenCalledWith("es-ES", { hourCycle: "h23" });
+  spy.mockRestore();
 });
 
 test("intermedio la ve plegada con el número de registros", () => {

@@ -93,3 +93,40 @@ test("exportar abre el diálogo de guardar y llama a exportSession con la ruta e
   expect(opts.defaultPath).toMatch(/^globbie-V2507A-\d{8}-\d{4}\.zip$/);
   expect(opts.filters).toEqual([{ name: "ZIP", extensions: ["zip"] }]);
 });
+
+test("si la copia falla, novato puede exportar los registros para pedir ayuda", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("No se pudo leer el móvil: boom. No se guardó nada.");
+  vi.mocked(api.exportSession).mockResolvedValue(undefined);
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\registros.zip");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("No se ha podido hacer la copia.")).toBeInTheDocument();
+  expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" }));
+  expect(await screen.findByText("Registros exportados: C:\\x\\registros.zip")).toBeInTheDocument();
+  expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\registros.zip");
+  const opts = vi.mocked(save).mock.calls[0][0] as { defaultPath: string; filters: unknown };
+  expect(opts.defaultPath).toMatch(/^globbie-registros-\d{8}-\d{4}\.zip$/);
+  expect(opts.filters).toEqual([{ name: "ZIP", extensions: ["zip"] }]);
+});
+
+test("si se pierde el móvil también se pueden exportar los registros", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("Conecta el móvil antes de hacer la copia");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
+});
+
+test("si falla la exportación de los registros lo dice en el aviso", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("No se pudo leer el móvil: boom. No se guardó nada.");
+  vi.mocked(api.exportSession).mockRejectedValue("disco lleno");
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\registros.zip");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Exportar registros para pedir ayuda" }));
+  await waitFor(() =>
+    expect(useStore.getState().error).toBe("No se pudieron exportar los registros: disco lleno"),
+  );
+  expect(screen.queryByText(/Registros exportados/)).not.toBeInTheDocument();
+});

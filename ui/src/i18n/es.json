@@ -117,5 +117,9 @@
   "backup.failed": "No se ha podido hacer la copia.",
   "backup.failed_detail": "Detalle: {detail}",
   "backup.retry": "Reintentar",
-  "error.backup_export": "No se pudo exportar la copia: {detail}"
+  "error.backup_export": "No se pudo exportar la copia: {detail}",
+  "export_logs.button": "Exportar registros para pedir ayuda",
+  "export_logs.hint": "Guarda los registros y envíalos a quien te esté ayudando.",
+  "export_logs.file_label": "registros",
+  "export_logs.done": "Registros exportados: {path}"
 }

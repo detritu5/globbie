@@ -105,3 +105,4 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
   animation: globbie-indeterminate 1.2s ease-in-out infinite;
 }
 @keyframes globbie-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(450%); } }
+.export-logs { margin-top: 16px; }

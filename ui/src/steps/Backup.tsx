@@ -1,14 +1,13 @@
 import { useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
 import {
   captureBackup,
   DEVICE_LOST_PREFIX,
-  exportSession,
   NOT_READY_ERROR,
   type MatchResult,
   type Soc,
   type SnapshotSummary,
 } from "../api";
+import ExportLogsButton, { exportFileName, exportSessionTo } from "../components/ExportLogsButton";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { useStore } from "../state/store";
@@ -35,15 +34,6 @@ function profileLabel(m: MatchResult): string {
   }
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** `globbie-<modelo>-<YYYYMMDD-HHMM>.zip` con la hora local y el modelo solo con [A-Za-z0-9-]. */
-function exportFileName(model: string, now = new Date()): string {
-  const safe = model.replace(/[^A-Za-z0-9-]/g, "-");
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  return `globbie-${safe}-${stamp}.zip`;
-}
-
 export default function Backup() {
   const level = useStore((s) => s.level);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -67,13 +57,8 @@ export default function Backup() {
 
   const exportZip = async (summary: SnapshotSummary) => {
     try {
-      const dest = await save({
-        defaultPath: exportFileName(summary.model),
-        filters: [{ name: t("backup.export_filter"), extensions: ["zip"] }],
-      });
-      if (!dest) return;
-      await exportSession(dest);
-      setExportedTo(dest);
+      const dest = await exportSessionTo(exportFileName(summary.model));
+      if (dest) setExportedTo(dest);
     } catch (e) {
       useStore.getState().setError(t("error.backup_export", { detail: detail(e) }));
     }
@@ -100,6 +85,7 @@ export default function Backup() {
           <button type="button" className="primary" onClick={() => useStore.getState().backToConnect()}>
             {t("backup.reconnect")}
           </button>
+          <ExportLogsButton />
         </div>
       )}
       {phase.kind === "failed" && (
@@ -109,6 +95,7 @@ export default function Backup() {
           <button type="button" className="primary" onClick={() => void start()}>
             {t("backup.retry")}
           </button>
+          <ExportLogsButton />
         </div>
       )}
       {phase.kind === "done" && (

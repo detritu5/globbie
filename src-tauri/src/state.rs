@@ -17,6 +17,21 @@ pub struct SessionSlot {
     pub dir: Option<SessionDir>,
 }
 
+impl SessionSlot {
+    /// La sesión abierta o, si todavía no hay ninguna (ni móvil ni órdenes), la del PC
+    /// (`sessions/_pc`), que se abre en ese momento.
+    pub fn dir_or_pc(
+        &mut self,
+        store: &SessionStore,
+        now: OffsetDateTime,
+    ) -> std::io::Result<&SessionDir> {
+        if self.dir.is_none() {
+            self.dir = Some(store.open_pc_session(now)?);
+        }
+        Ok(self.dir.as_ref().expect("recién abierta"))
+    }
+}
+
 pub type SharedSession = Arc<Mutex<SessionSlot>>;
 
 pub struct AppState {
@@ -63,13 +78,53 @@ impl CommandSink for TauriSink {
     fn record(&self, rec: &CommandRecord) {
         {
             let mut slot = self.session.lock().unwrap();
-            if slot.dir.is_none() {
-                slot.dir = self.store.open_pc_session(OffsetDateTime::now_utc()).ok();
-            }
-            if let Some(dir) = &slot.dir {
+            if let Ok(dir) = slot.dir_or_pc(&self.store, OffsetDateTime::now_utc()) {
                 let _ = dir.append_command(rec);
             }
         }
         let _ = self.app.emit("console-line", rec);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_any_session_the_pc_session_is_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut slot = SessionSlot::default();
+        let path = slot
+            .dir_or_pc(&store, OffsetDateTime::UNIX_EPOCH)
+            .unwrap()
+            .path
+            .clone();
+        assert!(
+            path.starts_with(tmp.path().join("sessions").join("_pc")),
+            "{path:?}"
+        );
+        assert!(path.is_dir());
+        assert!(slot.serial.is_none());
+        assert_eq!(slot.dir.as_ref().map(|d| &d.path), Some(&path));
+        // La segunda vez devuelve la misma.
+        let again = slot.dir_or_pc(&store, OffsetDateTime::now_utc()).unwrap();
+        assert_eq!(again.path, path);
+    }
+
+    #[test]
+    fn an_open_phone_session_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let phone = store
+            .open_session("R5CT123", OffsetDateTime::UNIX_EPOCH)
+            .unwrap();
+        let expected = phone.path.clone();
+        let mut slot = SessionSlot {
+            serial: Some("R5CT123".into()),
+            dir: Some(phone),
+        };
+        let dir = slot.dir_or_pc(&store, OffsetDateTime::now_utc()).unwrap();
+        assert_eq!(dir.path, expected);
     }
 }

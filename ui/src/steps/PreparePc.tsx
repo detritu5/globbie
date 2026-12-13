@@ -9,6 +9,7 @@ import {
   type InstallProgress,
   type ToolchainStatusDto,
 } from "../api";
+import ExportLogsButton from "../components/ExportLogsButton";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { useStore } from "../state/store";
@@ -163,6 +164,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
           <button type="button" onClick={() => void check()}>
             {t("prepare.retry")}
           </button>
+          <ExportLogsButton />
         </div>
       );
     case "download_error":
@@ -173,6 +175,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
           <button type="button" onClick={() => void download(phase.status)}>
             {t("prepare.retry")}
           </button>
+          <ExportLogsButton />
         </div>
       );
     case "downloading": {

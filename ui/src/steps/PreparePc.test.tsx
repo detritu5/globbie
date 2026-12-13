@@ -1,10 +1,12 @@
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
+import { save } from "@tauri-apps/plugin-dialog";
 import PreparePc from "./PreparePc";
 import * as api from "../api";
 import { useStore, initialState } from "../state/store";
 
 vi.mock("../api");
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 const cand = (over: Partial<api.CandidateDto> = {}): api.CandidateDto => ({
   path: "C:\\Users\\a\\AppData\\Local\\Globbie\\platform-tools\\adb.exe",
@@ -164,4 +166,25 @@ test("tras descargar no se muestra el estado anterior y intermedio ve el adb ins
   expect(await screen.findByText("Herramientas de Android listas")).toBeInTheDocument();
   expect(screen.queryByText("No tienes las herramientas de Android")).not.toBeInTheDocument();
   expect(screen.getByText(cand().path)).toBeInTheDocument();
+});
+
+test("si falla la comprobación, novato puede exportar los registros", async () => {
+  vi.mocked(api.toolchainStatus).mockRejectedValue("adb no responde");
+  vi.mocked(api.exportSession).mockResolvedValue(undefined);
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\registros.zip");
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText(/No se han podido comprobar las herramientas/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" }));
+  await waitFor(() => expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\registros.zip"));
+});
+
+test("si falla la descarga, novato puede exportar los registros", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_accepted: true }));
+  vi.mocked(api.installPlatformTools).mockRejectedValue("La suma de comprobación no coincide");
+  render(<PreparePc onDone={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
+  expect(
+    await screen.findByText("No se ha podido descargar. Tu versión anterior sigue funcionando."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
 });

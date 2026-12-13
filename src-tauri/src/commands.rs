@@ -356,11 +356,12 @@ pub async fn capture_backup(app: AppHandle) -> Result<SnapshotSummary, String> {
 pub async fn export_session(app: AppHandle, dest: String) -> Result<(), String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
-        let slot = st.session.lock().unwrap();
+        // Sin móvil (p. ej. falló el paso 1) se exporta la sesión del PC: todos pueden
+        // exportar los registros para pedir ayuda.
+        let mut slot = st.session.lock().unwrap();
         let dir = slot
-            .dir
-            .as_ref()
-            .ok_or("Todavía no hay ninguna sesión que exportar.")?;
+            .dir_or_pc(&st.store, OffsetDateTime::now_utc())
+            .map_err(|e| format!("No se pudo crear la carpeta de la sesión: {e}"))?;
         dir.export_zip(Path::new(&dest))
             .map_err(|e| format!("No se pudo exportar la sesión: {e}"))
     })

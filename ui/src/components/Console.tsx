@@ -7,7 +7,7 @@ import { useStore } from "../state/store";
 
 function hms(ts: string): string {
   const d = new Date(ts);
-  return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString("es-ES", { hour12: false });
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString("es-ES", { hourCycle: "h23" });
 }
 
 function ConsoleLine({ rec }: { rec: CommandRecord }) {
