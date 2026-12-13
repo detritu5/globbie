@@ -408,6 +408,124 @@ pub fn match_profile(profiles: &[Profile], props: &BTreeMap<String, String>) -> 
     first_unsupported.unwrap_or(MatchResult::NoProfile)
 }
 
+// ---- Guías en diapositivas --------------------------------------------------------
+
+/// Zona de la ilustración que hay que tocar, en % de su ancho y alto.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slide {
+    pub illustration: String,
+    pub title: String,
+    pub body: Vec<String>,
+    #[serde(default)]
+    pub highlight: Option<Rect>,
+    #[serde(default)]
+    pub only_novato: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub id: String,
+    pub title: String,
+    pub slides: Vec<Slide>,
+}
+
+/// Diapositiva con el texto de su SVG, lista para la interfaz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlideDto {
+    pub illustration: String,
+    pub title: String,
+    pub body: Vec<String>,
+    pub highlight: Option<Rect>,
+    pub only_novato: bool,
+    pub svg: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GuideDto {
+    pub id: String,
+    pub title: String,
+    pub slides: Vec<SlideDto>,
+}
+
+/// Nombre de un solo tramo, sin `..`, barras ni mayúsculas: `^[a-z0-9][a-z0-9-]*$`,
+/// con `.svg` al final si `svg` es cierto. Así nada sale de la carpeta de perfiles.
+fn is_safe_name(name: &str, svg: bool) -> bool {
+    let stem = if svg {
+        match name.strip_suffix(".svg") {
+            Some(stem) => stem,
+            None => return false,
+        }
+    } else {
+        name
+    };
+    let mut chars = stem.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn check_name(profile_id: &str, what: &str, name: &str, svg: bool) -> Result<(), ProfileError> {
+    if is_safe_name(name, svg) {
+        Ok(())
+    } else {
+        Err(ProfileError::Invalid {
+            profile_id: profile_id.to_string(),
+            message: format!("{what} «{name}» no es un nombre válido"),
+        })
+    }
+}
+
+/// Lee `<profiles_dir>/<profile_id>/guides/<guide_id>.json` y añade a cada diapositiva
+/// el SVG de `<profiles_dir>/<profile_id>/illustrations/<illustration>`.
+pub fn load_guide(
+    profiles_dir: &Path,
+    profile_id: &str,
+    guide_id: &str,
+) -> Result<GuideDto, ProfileError> {
+    check_name(profile_id, "el perfil", profile_id, false)?;
+    check_name(profile_id, "la guía", guide_id, false)?;
+    let folder = profiles_dir.join(profile_id);
+    let guide: Guide = read_json(&folder.join("guides").join(format!("{guide_id}.json")))?;
+
+    let mut slides = Vec::with_capacity(guide.slides.len());
+    for slide in guide.slides {
+        check_name(profile_id, "la ilustración", &slide.illustration, true)?;
+        let path = folder.join("illustrations").join(&slide.illustration);
+        let svg = std::fs::read_to_string(&path).map_err(|source| ProfileError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        if !svg.starts_with("<svg") {
+            return Err(ProfileError::Invalid {
+                profile_id: profile_id.to_string(),
+                message: format!("la ilustración «{}» no es un SVG", slide.illustration),
+            });
+        }
+        slides.push(SlideDto {
+            illustration: slide.illustration,
+            title: slide.title,
+            body: slide.body,
+            highlight: slide.highlight,
+            only_novato: slide.only_novato,
+            svg,
+        });
+    }
+    Ok(GuideDto {
+        id: guide.id,
+        title: guide.title,
+        slides,
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn test_profile() -> Profile {
     let pr = |p: &str| PkgReason {
@@ -691,6 +809,93 @@ mod tests {
                 assert!(message.contains("rom_pattern"));
             }
             other => panic!("{other:?}"),
+        }
+    }
+    #[test]
+    fn bundled_guides_load() {
+        let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "connect-usb").unwrap();
+        assert_eq!(g.id, "connect-usb");
+        assert_eq!(g.slides.len(), 5);
+        for s in &g.slides {
+            assert!(s.svg.starts_with("<svg"), "{}", s.illustration);
+            assert!(!s.title.is_empty() && !s.body.is_empty());
+            if let Some(r) = &s.highlight {
+                assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 100.0 && r.y + r.h <= 100.0);
+            }
+        }
+        assert!(g.slides.iter().any(|s| s.only_novato));
+        assert!(g.slides.iter().any(|s| !s.only_novato));
+    }
+
+    fn write_guide(root: &Path, illustration: &str) {
+        let dir = root.join("p");
+        std::fs::create_dir_all(dir.join("guides")).unwrap();
+        std::fs::create_dir_all(dir.join("illustrations")).unwrap();
+        std::fs::write(
+            dir.join("illustrations/ok.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#,
+        )
+        .unwrap();
+        let guide = serde_json::json!({
+            "id": "g", "title": "Guía",
+            "slides": [{ "illustration": illustration, "title": "T", "body": ["b"] }]
+        });
+        std::fs::write(dir.join("guides/g.json"), guide.to_string()).unwrap();
+    }
+
+    #[test]
+    fn missing_illustration_is_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_guide(tmp.path(), "ok.svg");
+        let g = load_guide(tmp.path(), "p", "g").unwrap();
+        assert!(g.slides[0].highlight.is_none() && !g.slides[0].only_novato);
+        write_guide(tmp.path(), "no-existe.svg");
+        assert!(matches!(
+            load_guide(tmp.path(), "p", "g"),
+            Err(ProfileError::Io { .. })
+        ));
+    }
+
+    #[test]
+    fn guide_names_cannot_escape_profiles_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("profiles");
+        write_guide(&root, "ok.svg");
+        // Un SVG fuera de la carpeta de perfiles, al que apuntan los intentos.
+        std::fs::write(tmp.path().join("fuera.svg"), "<svg/>").unwrap();
+        for (profile, guide) in [
+            ("..", "g"),
+            ("../profiles/p", "g"),
+            ("p", "../p/guides/g"),
+            ("p", "..\\g"),
+            ("p", "a/g"),
+            ("P", "g"),
+            ("", "g"),
+            ("p", "g.json"),
+        ] {
+            assert!(
+                matches!(
+                    load_guide(&root, profile, guide),
+                    Err(ProfileError::Invalid { .. })
+                ),
+                "{profile} {guide}"
+            );
+        }
+        for illustration in [
+            "../../../fuera.svg",
+            "..\\..\\fuera.svg",
+            "/fuera.svg",
+            "ok.png",
+            ".svg",
+        ] {
+            write_guide(&root, illustration);
+            assert!(
+                matches!(
+                    load_guide(&root, "p", "g"),
+                    Err(ProfileError::Invalid { .. })
+                ),
+                "{illustration}"
+            );
         }
     }
 }

@@ -1,0 +1,59 @@
+{
+  "id": "connect-usb",
+  "title": "Conectar el móvil por cable USB",
+  "slides": [
+    {
+      "illustration": "ajustes-acerca.svg",
+      "title": "Abre Información de software",
+      "body": [
+        "En el móvil abre Ajustes y entra en Gestión del sistema.",
+        "Dentro, toca Acerca del teléfono y después Información de software."
+      ],
+      "highlight": { "x": 3.3, "y": 72.3, "w": 93.3, "h": 7.7 },
+      "only_novato": false
+    },
+    {
+      "illustration": "numero-compilacion.svg",
+      "title": "Toca 7 veces Número de compilación",
+      "body": [
+        "Toca 7 veces seguidas en Número de compilación.",
+        "Si el móvil te pide el PIN o la contraseña, escríbelo.",
+        "Al terminar verás el aviso «Ya eres desarrollador»."
+      ],
+      "highlight": { "x": 3.3, "y": 35.4, "w": 93.3, "h": 9.7 },
+      "only_novato": false
+    },
+    {
+      "illustration": "opciones-desarrollador.svg",
+      "title": "Activa la depuración USB",
+      "body": [
+        "Vuelve a Ajustes › Gestión del sistema › Opciones de desarrollador.",
+        "Activa Depuración USB, Depuración inalámbrica e Instalación mediante USB.",
+        "Desactiva Verificar aplicaciones por USB."
+      ],
+      "highlight": { "x": 77.8, "y": 23.8, "w": 18.9, "h": 35.4 },
+      "only_novato": false
+    },
+    {
+      "illustration": "cable.svg",
+      "title": "Conecta el cable de datos",
+      "body": [
+        "Conecta el móvil al PC con un cable de datos.",
+        "Algunos cables solo sirven para cargar: si el móvil no aparece, prueba con otro cable o con el que venía con el móvil."
+      ],
+      "highlight": { "x": 40.6, "y": 67.9, "w": 18.9, "h": 7.7 },
+      "only_novato": true
+    },
+    {
+      "illustration": "aviso-rsa.svg",
+      "title": "Acepta el aviso en el móvil",
+      "body": [
+        "En el móvil aparece «¿Permitir depuración USB?».",
+        "Marca Permitir siempre desde este ordenador y pulsa Permitir.",
+        "Si no ves el aviso, desbloquea el móvil y vuelve a conectar el cable."
+      ],
+      "highlight": { "x": 7.8, "y": 70.8, "w": 86.7, "h": 6.7 },
+      "only_novato": false
+    }
+  ]
+}

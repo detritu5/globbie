@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use globbie_core::adb::{Adb, AdbVersion};
 use globbie_core::device::{connection_state, ConnectionState};
+use globbie_core::profiles::{load_guide, GuideDto, ProfileError};
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
 use globbie_core::snapshot::{capture_snapshot, save_snapshot, SnapshotError, SnapshotSummary};
@@ -323,7 +324,23 @@ pub async fn export_session(app: AppHandle, dest: String) -> Result<(), String> 
     .await
 }
 
-// get_guide (Tarea 13): se añade aquí.
+/// Guía en diapositivas de un perfil, con el SVG de cada ilustración incluido.
+#[tauri::command]
+pub async fn get_guide(
+    app: AppHandle,
+    profile_id: String,
+    guide_id: String,
+) -> Result<GuideDto, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        load_guide(&st.profiles_dir, &profile_id, &guide_id).map_err(guide_error_es)
+    })
+    .await
+}
+
+fn guide_error_es(e: ProfileError) -> String {
+    format!("No se pudo cargar la guía: {e}")
+}
 
 /// Carpeta de perfiles: la de recursos empaquetados o, en desarrollo, la del repositorio.
 pub fn profiles_dir(app: &AppHandle) -> PathBuf {
@@ -420,6 +437,18 @@ mod tests {
         assert_eq!(source_str(AdbSource::Globbie), "globbie");
         assert_eq!(source_str(AdbSource::LooseFolder), "loose_folder");
         assert_eq!(source_str(AdbSource::Path), "path");
+    }
+
+    #[test]
+    fn guide_errors_are_in_spanish() {
+        let e = ProfileError::Invalid {
+            profile_id: "vivo-originos7".into(),
+            message: "la guía «..» no es un nombre válido".into(),
+        };
+        assert_eq!(
+            guide_error_es(e),
+            "No se pudo cargar la guía: el perfil vivo-originos7 no es válido: la guía «..» no es un nombre válido"
+        );
     }
 
     #[test]

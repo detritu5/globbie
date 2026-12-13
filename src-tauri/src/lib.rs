@@ -25,10 +25,12 @@ pub fn run() {
                 store: store.clone(),
                 session: session.clone(),
             });
-            let profiles = load_profiles(&commands::profiles_dir(app.handle()))?;
+            let profiles_dir = commands::profiles_dir(app.handle());
+            let profiles = load_profiles(&profiles_dir)?;
             app.manage(AppState {
                 store,
                 profiles,
+                profiles_dir,
                 http: ReqwestHttp::new(),
                 runner: Arc::new(LoggingRunner::new(RealRunner, sink)),
                 adb_exe: Mutex::new(None),
@@ -46,6 +48,7 @@ pub fn run() {
             commands::device_state,
             commands::capture_backup,
             commands::export_session,
+            commands::get_guide,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Globbie");

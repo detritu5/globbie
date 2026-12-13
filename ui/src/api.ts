@@ -3,6 +3,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
+import type { GuideDto } from "./guides/types";
+
+export type { GuideDto } from "./guides/types";
 
 export type Level = "novato" | "intermedio" | "avanzado";
 
@@ -85,9 +88,6 @@ export interface InstallProgress {
   total: number | null;
 }
 
-// Task 13 define la forma real de la guía; hasta entonces es opaca.
-export type GuideDto = unknown;
-
 export const getSettings = () => invoke<AppSettings>("get_settings");
 export const setLevel = (level: Level) => invoke<void>("set_level", { level });
 export const toolchainStatus = () => invoke<ToolchainStatusDto>("toolchain_status");
@@ -96,7 +96,6 @@ export const installPlatformTools = () => invoke<CandidateDto>("install_platform
 export const deviceState = () => invoke<ConnectionState>("device_state");
 export const captureBackup = () => invoke<SnapshotSummary>("capture_backup");
 export const exportSession = (dest: string) => invoke<void>("export_session", { dest });
-// El comando get_guide lo añade la Tarea 13; aquí solo se declara la firma.
 export const getGuide = (profileId: string, guideId: string) =>
   invoke<GuideDto>("get_guide", { profileId, guideId });
 

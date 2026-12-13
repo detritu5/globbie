@@ -22,6 +22,8 @@ pub type SharedSession = Arc<Mutex<SessionSlot>>;
 pub struct AppState {
     pub store: Arc<SessionStore>,
     pub profiles: Vec<Profile>,
+    /// Carpeta de perfiles de la que se cargaron `profiles`; de aquí salen también las guías.
+    pub profiles_dir: PathBuf,
     pub http: ReqwestHttp,
     pub runner: Arc<LoggingRunner<RealRunner>>,
     pub adb_exe: Mutex<Option<PathBuf>>,

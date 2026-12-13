@@ -35,6 +35,8 @@ interface Actions {
   setError: (error?: string) => void;
   /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
   completePreparePc: () => void;
+  /** Termina «Conectar el móvil»: lo marca hecho y deja activa «Copia de seguridad». */
+  completeConnect: () => void;
 }
 
 export function initialState(): State {
@@ -71,6 +73,11 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({
       step: "connect",
       stepStatus: { ...s.stepStatus, prepare_pc: "done", connect: "active" },
+    })),
+  completeConnect: () =>
+    set((s) => ({
+      step: "backup",
+      stepStatus: { ...s.stepStatus, connect: "done", backup: "active" },
     })),
   pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
 }));
