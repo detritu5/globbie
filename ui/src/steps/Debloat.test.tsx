@@ -1,0 +1,286 @@
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { beforeEach, vi } from "vitest";
+import Debloat from "./Debloat";
+import * as api from "../api";
+import { useStore, initialState } from "../state/store";
+import type { Level } from "../api";
+
+vi.mock("../api");
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+
+function item(
+  pkg: string,
+  name: string | null,
+  tier: number,
+  status: api.ItemStatus,
+  action: api.Action = "uninstall",
+  notes: string | null = null,
+): api.PlanItem {
+  const command =
+    action === "uninstall" ? `pm uninstall -k --user 0 ${pkg}` : `pm disable-user --user 0 ${pkg}`;
+  const undo =
+    action === "uninstall" ? `cmd package install-existing --user 0 ${pkg}` : `pm enable --user 0 ${pkg}`;
+  return { package: pkg, name, notes, tier, action, status, command, undo };
+}
+
+const on = { kind: "proposed", detail: { selected: true } } as const;
+const off = { kind: "proposed", detail: { selected: false } } as const;
+
+const plan: api.DebloatPlan = {
+  items: [
+    item("com.facebook.appmanager", "Facebook App Manager", 1, on, "uninstall", "Instala apps de Facebook sin pedir permiso."),
+    item("com.samsung.android.ardrawing", "AR Doodle", 1, on),
+    item("com.facebook.services", "Facebook Services", 1, { kind: "not_present" }),
+    item("com.facebook.system", "Facebook System", 1, { kind: "already_done" }),
+    item("com.samsung.android.app.tips", "Consejos", 2, on),
+    item("com.sec.android.app.sbrowser", "Samsung Internet", 2, { kind: "blocked", detail: "no_other_browser" }),
+    item("com.samsung.android.bixby.agent", "Bixby", 3, off, "disable", "El asistente de voz de Samsung."),
+  ],
+  kept: [item("com.samsung.android.honeyboard", "Teclado Samsung", 4, { kind: "blocked", detail: "keep_tier" }, "disable")],
+  protected_count: 44,
+};
+
+const ok = (pkgs: string[], batches = [1]): api.ApplyOutcome => ({
+  results: pkgs.map((p) => [p, { kind: "uninstalled" }] as [string, api.ItemResult]),
+  batches,
+  stopped: null,
+  last_postcheck: { problems: [] },
+});
+
+let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
+
+function setup(level: Level = "novato") {
+  useStore.setState({ ...initialState(), level });
+  useStore.getState().continueAfterBackup({
+    model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
+    soc: "media_tek", package_count: 400, disabled_count: 3, third_party_count: 20, untouchable_present: 44,
+    profile_match: { kind: "supported", profile_id: "samsung-oneui", tested: false },
+    writes_allowed: true, installer_step: false,
+  });
+  render(<Debloat />);
+}
+
+async function applyAndConfirm(n: number) {
+  fireEvent.click(await screen.findByRole("button", { name: `Aplicar ${n} cambios` }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  emitProgress = undefined;
+  vi.mocked(api.debloatPlan).mockResolvedValue(plan);
+  vi.mocked(api.onDebloatProgress).mockImplementation(async (cb) => {
+    emitProgress = cb;
+    return vi.fn<() => void>();
+  });
+});
+
+test("novato no ve el tier 3 y aplica solo lo marcado", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(ok(["com.facebook.appmanager"]));
+  setup("novato");
+  expect(await screen.findByText("1 · Telemetría y publicidad")).toBeInTheDocument();
+  expect(screen.getByText("Si algo va mal, restaura antes de reiniciar el móvil.")).toBeInTheDocument();
+  expect(screen.getByText("2 · Extras de fábrica")).toBeInTheDocument();
+  expect(screen.queryByText("3 · Opcionales: tú eliges")).not.toBeInTheDocument();
+  expect(screen.queryByText("Bixby")).not.toBeInTheDocument();
+  expect(screen.getByText("Qué hace: Instala apps de Facebook sin pedir permiso.")).toBeInTheDocument();
+  expect(screen.getAllByText("Se desinstala").length).toBeGreaterThan(0);
+  expect(screen.getByText("No vienen en tu móvil (1)")).toBeInTheDocument();
+  expect(screen.getByText("Ya estaban quitados (1)")).toBeInTheDocument();
+  expect(
+    screen.getByText("Es tu único navegador: primero instala otro navegador y vuelve a intentarlo."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Se conservan")).toBeInTheDocument();
+  expect(screen.getByText("Teclado Samsung")).toBeInTheDocument();
+  expect(screen.getByText("Protegidos: 44 paquetes")).toBeInTheDocument();
+  // Novato no ve los comandos.
+  expect(screen.queryByText("pm uninstall -k --user 0 com.facebook.appmanager")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar 3 cambios" }));
+  expect(
+    screen.getByText(
+      "Se quitarán 3 apps en lotes de 8. Después de cada lote Globbie comprueba que el móvil sigue bien.",
+    ),
+  ).toBeInTheDocument();
+  expect(api.applyDebloat).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+  await waitFor(() => expect(api.applyDebloat).toHaveBeenCalledTimes(1));
+  expect(api.applyDebloat).toHaveBeenCalledWith([
+    "com.facebook.appmanager",
+    "com.samsung.android.ardrawing",
+    "com.samsung.android.app.tips",
+  ]);
+});
+
+test("Mantener excluye un paquete de la orden apply_debloat", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(ok([]));
+  setup("intermedio");
+  const keep = await screen.findByRole("checkbox", { name: "Mantener Consejos" });
+  expect(keep).not.toBeChecked();
+  fireEvent.click(keep);
+  expect(keep).toBeChecked();
+  // El tier 3 sale apagado por defecto y se elige con «Quitar».
+  const bixby = screen.getByRole("checkbox", { name: "Quitar Bixby" });
+  expect(bixby).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Aplicar 2 cambios" })).toBeInTheDocument();
+  fireEvent.click(bixby);
+  await applyAndConfirm(3);
+  await waitFor(() => expect(api.applyDebloat).toHaveBeenCalledTimes(1));
+  expect(api.applyDebloat).toHaveBeenCalledWith([
+    "com.facebook.appmanager",
+    "com.samsung.android.ardrawing",
+    "com.samsung.android.bixby.agent",
+  ]);
+});
+
+test("intermedio ve el comando y cómo deshacerlo", async () => {
+  setup("intermedio");
+  expect(await screen.findByText("3 · Opcionales: tú eliges")).toBeInTheDocument();
+  expect(screen.getByText("pm uninstall -k --user 0 com.facebook.appmanager")).toBeInTheDocument();
+  expect(screen.getByText("cmd package install-existing --user 0 com.facebook.appmanager")).toBeInTheDocument();
+  expect(screen.getAllByText("Para deshacer:").length).toBeGreaterThan(0);
+  expect(screen.getByText("pm disable-user --user 0 com.samsung.android.bixby.agent")).toBeInTheDocument();
+  expect(screen.getByText("Se desactiva")).toBeInTheDocument();
+});
+
+test("la alerta roja ofrece restaurar el lote y nunca reiniciar", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue({
+    results: [
+      ["com.facebook.appmanager", { kind: "uninstalled" }],
+      ["com.samsung.android.ardrawing", { kind: "uninstalled" }],
+    ],
+    batches: [4, 5],
+    stopped: {
+      kind: "red_alert",
+      detail: { problems: [{ kind: "system_ui_down" }, { kind: "new_crash", detail: { process: "system_server", count: 3 } }] },
+    },
+    last_postcheck: null,
+  });
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: ["com.samsung.android.ardrawing"],
+    failed: [],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  setup("novato");
+  await applyAndConfirm(3);
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
+  expect(
+    screen.getByText("La pantalla del sistema (barra de estado y ajustes rápidos) no está funcionando."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("system_server se ha cerrado de golpe 3 veces después de los cambios.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+  // Ningún texto invita a reiniciar: solo «No reinicies».
+  const text = (document.body.textContent ?? "").replaceAll("No reinicies", "");
+  expect(text).not.toMatch(/reinici/i);
+  expect(screen.queryByRole("button", { name: /reinic/i })).not.toBeInTheDocument();
+
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 5 }));
+  expect(await screen.findByText("Restaurado 1 cambio.")).toBeInTheDocument();
+});
+
+test("con BUSY_ERROR muestra el aviso y no duplica la orden", async () => {
+  vi.mocked(api.applyDebloat).mockRejectedValue(api.BUSY_ERROR);
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Aplicar 3 cambios" }));
+  const yes = screen.getByRole("button", { name: "Sí, aplicar" });
+  fireEvent.click(yes);
+  fireEvent.click(yes);
+  expect(await screen.findByText("Ya hay cambios en marcha. Espera a que terminen.")).toBeInTheDocument();
+  expect(api.applyDebloat).toHaveBeenCalledTimes(1);
+  // Se vuelve a la revisión sin lanzar otra orden.
+  expect(screen.getByRole("button", { name: "Aplicar 3 cambios" })).toBeEnabled();
+  expect(api.applyDebloat).toHaveBeenCalledTimes(1);
+});
+
+test("si falla el historial pide no reiniciar, restaurar todo y exportar los registros", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue({
+    results: [["com.facebook.appmanager", { kind: "uninstalled" }]],
+    batches: [1],
+    stopped: { kind: "journal_failed", detail: "disco lleno" },
+    last_postcheck: { problems: [] },
+  });
+  vi.mocked(api.restoreChanges).mockRejectedValue(api.NOTHING_TO_RESTORE_ERROR);
+  setup("novato");
+  await applyAndConfirm(3);
+  expect(
+    await screen.findByText(
+      "No se pudo guardar el historial de cambios. No reinicies el móvil: restaura todo y exporta los registros.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  expect(await screen.findByText("No hay cambios que restaurar.")).toBeInTheDocument();
+});
+
+test("si se pierde el móvil al preparar la lista vuelve a Conectar el móvil", async () => {
+  vi.mocked(api.debloatPlan).mockRejectedValue(
+    `${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`,
+  );
+  setup("novato");
+  expect(
+    await screen.findByText("Se ha perdido la conexión con el móvil. Vuelve a conectarlo para seguir."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("connect");
+  expect(s.stepStatus.connect).toBe("active");
+  expect(s.device).toBeUndefined();
+});
+
+test("si el móvil conectado no es el de la copia lo dice y vuelve a conectar", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue({
+    results: [],
+    batches: [],
+    stopped: { kind: "wrong_device" },
+    last_postcheck: null,
+  });
+  setup("novato");
+  await applyAndConfirm(3);
+  expect(
+    await screen.findByText(
+      "El móvil conectado no es el de la copia de seguridad. Globbie se ha parado sin tocarlo. Conecta el móvil de la copia.",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
+  expect(useStore.getState().step).toBe("connect");
+});
+
+test("muestra el progreso por lote y, sin alerta, lleva al informe final", async () => {
+  let finish!: (o: api.ApplyOutcome) => void;
+  vi.mocked(api.applyDebloat).mockReturnValue(new Promise((r) => (finish = r)));
+  setup("novato");
+  await applyAndConfirm(3);
+  await waitFor(() => expect(api.applyDebloat).toHaveBeenCalled());
+  act(() =>
+    emitProgress!({ batch: 1, batches: 1, done: 1, total: 3, package: "com.samsung.android.ardrawing" }),
+  );
+  expect(screen.getByText("Lote 1 de 1 · AR Doodle")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+  await act(async () =>
+    finish({
+      results: [
+        ["com.facebook.appmanager", { kind: "uninstalled" }],
+        ["com.samsung.android.ardrawing", { kind: "disabled_fallback" }],
+        ["com.samsung.android.app.tips", { kind: "protected", detail: "Failure [DELETE_FAILED_INTERNAL_ERROR]" }],
+      ],
+      batches: [1],
+      stopped: null,
+      last_postcheck: { problems: [] },
+    }),
+  );
+  const results = screen.getByRole("list", { name: "Resultado" });
+  expect(within(results).getByText("Desinstalada")).toBeInTheDocument();
+  expect(within(results).getByText("Protegida por el sistema")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Ver el informe final" }));
+  const s = useStore.getState();
+  expect(s.stepStatus.debloat).toBe("done");
+  expect(s.stepStatus.report).toBe("active");
+  expect(s.step).toBe("report");
+});

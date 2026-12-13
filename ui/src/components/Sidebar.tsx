@@ -66,6 +66,7 @@ export default function Sidebar() {
                 <span className="num">{i + 1}</span>
                 <span className="label">{t(`step.${id}`)}</span>
                 {status === "locked" && <span className="soon">{t("step.soon")}</span>}
+                {status === "skipped" && <span className="skip">{t("step.not_needed")}</span>}
               </li>
             );
           })}

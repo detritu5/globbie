@@ -62,3 +62,40 @@ test("si guardar el nivel falla, se mantiene el nivel y se muestra el error", as
   );
   expect(useStore.getState().level).toBe("intermedio");
 });
+
+test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
+  render(<Sidebar />);
+  act(() =>
+    useStore.getState().continueAfterBackup({
+      model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
+      soc: "media_tek", package_count: 400, disabled_count: 3, third_party_count: 20,
+      untouchable_present: 44, profile_match: { kind: "supported", profile_id: "samsung-oneui", tested: false },
+      writes_allowed: true, installer_step: false,
+    }),
+  );
+  const installer = screen.getByText("Quitar bloqueo del instalador").closest("li")!;
+  expect(installer).toHaveAttribute("data-status", "skipped");
+  expect(within(installer).getByText("No hace falta en este móvil")).toBeInTheDocument();
+  expect(within(installer).queryByText("Próximamente")).not.toBeInTheDocument();
+  for (const label of ["Instalar apps", "Notificaciones", "Ajustes en el móvil"]) {
+    const li = screen.getByText(label).closest("li")!;
+    expect(li).toHaveAttribute("data-status", "locked");
+    expect(within(li).getByText("Próximamente")).toBeInTheDocument();
+  }
+  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("data-status", "active");
+});
+
+test("con ajustes de instalador el paso 5 sigue como 'Próximamente'", () => {
+  act(() =>
+    useStore.getState().continueAfterBackup({
+      model: "V2507A", market_name: null, rom_version: null, android_release: "16",
+      soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
+      untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: true },
+      writes_allowed: true, installer_step: true,
+    }),
+  );
+  render(<Sidebar />);
+  const installer = screen.getByText("Quitar bloqueo del instalador").closest("li")!;
+  expect(installer).toHaveAttribute("data-status", "locked");
+  expect(within(installer).getByText("Próximamente")).toBeInTheDocument();
+});

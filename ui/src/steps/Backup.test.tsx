@@ -132,3 +132,29 @@ test("si falla la exportación de los registros lo dice en el aviso", async () =
   );
   expect(screen.queryByText(/Registros exportados/)).not.toBeInTheDocument();
 });
+
+test("sin writes_allowed no aparece Continuar con la limpieza", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue(summary);
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con la limpieza" })).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada."),
+  ).toBeInTheDocument();
+});
+
+test("con writes_allowed se continúa a la limpieza", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true, installer_step: false });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar con la limpieza" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+  expect(s.stepStatus.install_apps).toBe("locked");
+  expect(s.stepStatus.notifications).toBe("locked");
+  expect(s.stepStatus.phone_settings).toBe("locked");
+  expect(s.stepStatus.backup).toBe("done");
+});

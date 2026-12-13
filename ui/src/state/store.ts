@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import type { CommandRecord, Level, SnapshotSummary, StepId } from "../api";
 
-export type StepStatus = "locked" | "todo" | "active" | "done" | "error";
+/** `skipped`: el paso no hace falta en este móvil (p. ej. el instalador en Samsung). */
+export type StepStatus = "locked" | "todo" | "active" | "done" | "error" | "skipped";
 
 export const STEP_ORDER: StepId[] = [
   "prepare_pc",
@@ -39,6 +40,13 @@ interface Actions {
   completeConnect: () => void;
   /** Termina «Copia de seguridad»: la marca hecha y se queda en ella para ver el resumen. */
   completeBackup: () => void;
+  /**
+   * Tras la copia (solo si `writes_allowed`): los pasos 4, 7 y 8 quedan «Próximamente», el 5
+   * «No hace falta» si el perfil no tiene ajustes del instalador, y pasa a «Limpieza».
+   */
+  continueAfterBackup: (summary: SnapshotSummary) => void;
+  /** Termina «Limpieza»: la marca hecha y deja activo el «Informe final». */
+  completeDebloat: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil) y olvida el móvil. */
   backToConnect: () => void;
 }
@@ -85,11 +93,40 @@ export const useStore = create<State & Actions>((set) => ({
     })),
   completeBackup: () =>
     set((s) => ({ stepStatus: { ...s.stepStatus, backup: "done" } })),
-  backToConnect: () =>
+  continueAfterBackup: (summary) =>
     set((s) => ({
-      step: "connect",
-      device: undefined,
-      stepStatus: { ...s.stepStatus, connect: "active", backup: "todo" },
+      step: "debloat",
+      stepStatus: {
+        ...s.stepStatus,
+        backup: "done",
+        install_apps: "locked",
+        installer_bypass: summary.installer_step ? "locked" : "skipped",
+        debloat: "active",
+        notifications: "locked",
+        phone_settings: "locked",
+      },
     })),
+  completeDebloat: () =>
+    set((s) => ({
+      step: "report",
+      stepStatus: { ...s.stepStatus, debloat: "done", report: "active" },
+    })),
+  backToConnect: () =>
+    set((s) => {
+      // Lo que va después de la copia se vuelve a abrir al repetirla.
+      const after = initialState().stepStatus;
+      return {
+        step: "connect",
+        device: undefined,
+        stepStatus: {
+          ...s.stepStatus,
+          connect: "active",
+          backup: "todo",
+          installer_bypass: after.installer_bypass,
+          debloat: after.debloat,
+          report: after.report,
+        },
+      };
+    }),
   pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
 }));

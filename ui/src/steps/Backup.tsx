@@ -143,6 +143,19 @@ export default function Backup() {
           {exportedTo && (
             <p role="status">{t("backup.exported", { path: exportedTo })}</p>
           )}
+          {phase.summary.writes_allowed ? (
+            <div className="backup-next">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => useStore.getState().continueAfterBackup(phase.summary)}
+              >
+                {t("backup.continue")}
+              </button>
+            </div>
+          ) : (
+            <p className="muted">{t("backup.read_only")}</p>
+          )}
         </>
       )}
     </div>

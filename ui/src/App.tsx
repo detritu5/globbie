@@ -4,6 +4,7 @@ import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
 import Backup from "./steps/Backup";
 import ConnectPhone from "./steps/ConnectPhone";
+import Debloat from "./steps/Debloat";
 import PreparePc from "./steps/PreparePc";
 import { t } from "./i18n/t";
 import { detail } from "./state/errors";
@@ -64,6 +65,8 @@ export default function App() {
             <ConnectPhone onDone={completeConnect} />
           ) : step === "backup" ? (
             <Backup />
+          ) : step === "debloat" ? (
+            <Debloat />
           ) : (
             <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
           )}
