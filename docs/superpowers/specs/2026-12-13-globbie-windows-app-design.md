@@ -148,6 +148,10 @@ Cada guía de `docs/01-manual-ui-steps.md` y `docs/02-china-rom-alternatives.md`
 
 Las ilustraciones **las dibuja Claude** como SVG/HTML imitando OriginOS en español; no hace falta que sean capturas reales, basta con que guíen bien por los menús (decisión de Detri). Cada perfil de marca tiene su propio juego.
 
+### 6.8 bis Comprobar tras una actualización (OTA)
+
+Decisión de Claude, porque `docs/04-ota-maintenance-checklist.md` es parte del plan: en un móvil ya globalizado la app ofrece "Comprobar tras actualizar". Repite la copia de seguridad, compara con el historial, muestra qué paquetes o ajustes ha devuelto la OTA (por ejemplo `com.vivo.appfilter` reactivado) y vuelve a aplicarlos pasando por el mismo verificador.
+
 ### 6.9 Consola y registros
 
 - Cada comando, con hora, salida, código de salida y paso al que pertenece, se guarda en `%LOCALAPPDATA%\Globbie\sessions\<serial>\<fecha>\` (equivalente a `logs/`).
@@ -158,7 +162,9 @@ Las ilustraciones **las dibuja Claude** como SVG/HTML imitando OriginOS en espa�
 - Historial de todas las acciones por sesión y lote, con "Deshacer" por cambio, por lote y "Restaurar todo".
 - **Al deshacer se usan los valores guardados en la copia inicial** (p. ej. un ajuste que no existía se borra), no valores fijos como hacen hoy `emergency_rollback.ps1` y el agente 07.
 - Aviso destacado: restaurar **antes de reiniciar** si algo va mal.
-- Funciona mientras el móvil responda por ADB.
+- Funciona mientras el móvil responda por ADB. El historial se guarda en el PC y sirve entre sesiones y tras reinicios.
+- **Qué devuelve "Restaurar todo"** (decisión de Claude): todo lo que Globbie cambió en el sistema: limpieza, bloqueo del instalador, Doze y AppOps, y el teclado predeterminado original. Las apps que instaló Globbie se quedan, salvo que el usuario marque "Desinstalar también las apps que instaló Globbie". El orden importa: primero se reactiva y se pone como predeterminado el teclado original, y solo después se quita Gboard, para no dejar el móvil sin teclado.
+- La **copia original** (la de la primera sesión con ese móvil) nunca se sobrescribe; cada sesión posterior guarda además su propia copia.
 
 ## 7. Seguridad: las reglas de `CLAUDE.md` como código
 
@@ -172,6 +178,7 @@ Un módulo **verificador** independiente que todo cambio debe atravesar (equival
 5. Paquetes `com.qti.*`/`com.qualcomm.*`: omitir si no existen o si el SoC es MediaTek.
 6. **Desconocido nunca es seguro:** un paquete que no está en el perfil no se puede preseleccionar.
 7. Sin copia inicial, ninguna escritura.
+8. **Solo se actúa sobre paquetes de las listas del perfil** (decisión de Claude para la v1): no hay un explorador para quitar a mano paquetes desconocidos, en ningún nivel.
 
 **Después de cada lote (post-check):** `pm path` de los paquetes vitales, ninguno en `pm list packages -d`, `pidof com.android.systemui`, `default_input_method` válido, y `logcat -d -b crash` sin crashes repetidos de `system_server`, `com.android.systemui`, `com.android.packageinstaller`, `permissioncontroller` o `com.vivo.upslide`.
 
@@ -195,6 +202,7 @@ profiles/
 ```
 
 - Los JSON parten de los de `data/` de la carpeta local, con el mismo formato salvo lo imprescindible.
+- **Coincidencia del perfil** (decisión de Claude): mismo modelo, OriginOS 7 (cualquier compilación) y Android 17 = soportado. Otra versión mayor de Android u OriginOS = modo solo lectura hasta revisar el perfil, porque una actualización grande puede cambiar qué paquetes son vitales.
 - Un móvil que no coincide con ningún perfil entra en **modo solo lectura**: copia de seguridad e informe, sin cambios, y el aviso "Este móvil todavía no está soportado".
 - Lógica propia de cada marca (p. ej. OPPO sí permite quitar `com.oplus.appdetail`, según `docs/03`) vive en un módulo de marca pequeño; todo lo demás es datos.
 
