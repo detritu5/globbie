@@ -117,6 +117,10 @@ pub struct SnapshotSummary {
     pub third_party_count: usize,
     pub untouchable_present: usize,
     pub profile_match: MatchResult,
+    /// El perfil es compatible con este móvil y tiene modelos confirmados: se puede limpiar.
+    pub writes_allowed: bool,
+    /// El perfil tiene ajustes del instalador (paso 5). Samsung no los necesita.
+    pub installer_step: bool,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -191,8 +195,23 @@ impl Snapshot {
         Ok(fresh)
     }
 
-    pub fn summary(&self) -> SnapshotSummary {
+    /// Perfil con el que se reconoció el móvil (compatible o de otra versión), si está en
+    /// `profiles`.
+    pub fn profile_of<'a>(&self, profiles: &'a [Profile]) -> Option<&'a Profile> {
+        let id = match &self.profile_match {
+            MatchResult::Supported { profile_id, .. }
+            | MatchResult::UnsupportedVersion { profile_id, .. } => profile_id,
+            MatchResult::NoProfile => return None,
+        };
+        profiles.iter().find(|p| p.id == *id)
+    }
+
+    pub fn summary(&self, profiles: &[Profile]) -> SnapshotSummary {
+        let profile = self.profile_of(profiles);
+        let supported = matches!(self.profile_match, MatchResult::Supported { .. });
         SnapshotSummary {
+            writes_allowed: supported && profile.is_some_and(Profile::allows_writes),
+            installer_step: profile.is_some_and(|p| !p.settings.installer_bypass_flags.is_empty()),
             model: self.device.model.clone(),
             market_name: self.device.market_name.clone(),
             rom_version: self.device.rom_version.clone(),
@@ -476,6 +495,17 @@ pub fn save_snapshot(
     })
 }
 
+/// Copia original del móvil `serial` (`original_snapshot.json`); `None` si todavía no hay.
+pub fn load_original(store: &SessionStore, serial: &str) -> io::Result<Option<Snapshot>> {
+    match fs::read(store.original_snapshot_path(serial)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(io::Error::other),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,7 +683,7 @@ mod tests {
             s.package_paths["com.vivo.appfilter"],
             "/system/app/VivoAppFilter/VivoAppFilter.apk"
         );
-        let sum = s.summary();
+        let sum = s.summary(&profiles());
         assert_eq!(sum.package_count, 12);
         assert_eq!(sum.disabled_count, 1);
         assert_eq!(sum.third_party_count, 2);
@@ -975,5 +1005,62 @@ mod tests {
                 .unwrap();
         assert_eq!(orig, snap);
         assert!(!tmp_of(&store).exists());
+    }
+
+    #[test]
+    fn summary_reports_writes_allowed_for_a57() {
+        let a57 = a57_snapshot().summary(&profiles());
+        assert!(a57.writes_allowed);
+        // El perfil de Vivo no tiene modelos confirmados: solo lectura.
+        let x500 = capture(&x500_runner(&fx("getprop.txt"), true)).unwrap();
+        assert!(matches!(x500.profile_match, MatchResult::Supported { .. }));
+        assert!(!x500.summary(&profiles()).writes_allowed);
+        // Sin perfil, o con perfiles que no incluyen el suyo, tampoco.
+        assert!(!a57_snapshot().summary(&[]).writes_allowed);
+        let mut unsupported = a57_snapshot();
+        unsupported.profile_match = MatchResult::UnsupportedVersion {
+            profile_id: "samsung-oneui".into(),
+            reason: "Android 15".into(),
+        };
+        assert!(!unsupported.summary(&profiles()).writes_allowed);
+    }
+
+    #[test]
+    fn summary_installer_step_false_for_samsung() {
+        assert!(!a57_snapshot().summary(&profiles()).installer_step);
+        let x500 = capture(&x500_runner(&fx("getprop.txt"), true)).unwrap();
+        assert!(x500.summary(&profiles()).installer_step);
+        let mut none = a57_snapshot();
+        none.profile_match = MatchResult::NoProfile;
+        assert!(!none.summary(&profiles()).installer_step);
+    }
+
+    #[test]
+    fn profile_of_finds_the_matched_profile() {
+        let all = profiles();
+        let s = a57_snapshot();
+        assert_eq!(
+            s.profile_of(&all).map(|p| p.id.as_str()),
+            Some("samsung-oneui")
+        );
+        let mut none = s.clone();
+        none.profile_match = MatchResult::NoProfile;
+        assert!(none.profile_of(&all).is_none());
+    }
+
+    #[test]
+    fn load_original_reads_the_saved_original_or_none() {
+        let snap = a57_snapshot();
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        assert_eq!(load_original(&store, SERIAL).unwrap(), None);
+        let session = store
+            .open_session(SERIAL, datetime!(2026-12-13 10:00:00 UTC))
+            .unwrap();
+        save_snapshot(&store, &session, &snap).unwrap();
+        assert_eq!(load_original(&store, SERIAL).unwrap(), Some(snap));
+        assert_eq!(load_original(&store, "OTRO").unwrap(), None);
+        std::fs::write(store.original_snapshot_path(SERIAL), "{ roto").unwrap();
+        assert!(load_original(&store, SERIAL).is_err());
     }
 }

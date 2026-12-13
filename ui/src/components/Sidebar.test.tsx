@@ -47,6 +47,7 @@ test("la ficha del móvil refleja el perfil", () => {
       model: "V2307A", market_name: null, rom_version: "OriginOS 7", android_release: "16",
       soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
       untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: false },
+      writes_allowed: false, installer_step: true,
     },
   }));
   expect(screen.getByText("Soportado · en pruebas")).toBeInTheDocument();

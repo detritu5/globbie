@@ -36,6 +36,9 @@ pub fn run() {
                 adb_exe: Mutex::new(None),
                 session,
                 data_root,
+                snapshot: Mutex::new(None),
+                last_postcheck: Mutex::new(None),
+                write_lock: Mutex::new(()),
             });
             Ok(())
         })
@@ -49,6 +52,11 @@ pub fn run() {
             commands::capture_backup,
             commands::export_session,
             commands::get_guide,
+            commands::debloat_plan,
+            commands::apply_debloat,
+            commands::history,
+            commands::restore_changes,
+            commands::final_report,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Globbie");

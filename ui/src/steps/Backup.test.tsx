@@ -19,6 +19,8 @@ const summary: api.SnapshotSummary = {
   third_party_count: 31,
   untouchable_present: 44,
   profile_match: { kind: "supported", profile_id: "vivo-originos7", tested: false },
+  writes_allowed: false,
+  installer_step: true,
 };
 
 beforeEach(() => {

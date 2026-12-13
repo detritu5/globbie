@@ -5,13 +5,21 @@
 //! están probadas abajo.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use globbie_core::adb::{Adb, AdbVersion};
+use globbie_core::debloat::{self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress};
 use globbie_core::device::{connection_state, ConnectionState};
-use globbie_core::profiles::{load_guide, GuideDto, ProfileError};
+use globbie_core::journal::{ChangeEntry, Journal};
+use globbie_core::profiles::{load_guide, GuideDto, Profile, ProfileError};
+use globbie_core::report::{self, FinalReport};
+use globbie_core::restore::{self, restorable, RestoreOutcome, RestoreTarget};
+use globbie_core::safety::{PostCheck, WriteContext};
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
-use globbie_core::snapshot::{capture_snapshot, save_snapshot, SnapshotError, SnapshotSummary};
+use globbie_core::snapshot::{
+    capture_snapshot, load_original, save_snapshot, Snapshot, SnapshotError, SnapshotSummary,
+};
 use globbie_core::toolchain::{
     discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
     stop_foreign_servers, update_target, AdbCandidate, AdbSource, DiscoverEnv, ToolchainState,
@@ -341,11 +349,15 @@ pub async fn capture_backup(app: AppHandle) -> Result<SnapshotSummary, String> {
         let snap = capture_snapshot(&adb, &serial, &st.profiles, OffsetDateTime::now_utc())
             .map_err(snapshot_error_es)?;
         // El bloqueo se toma después de capturar: el sink también lo usa al registrar órdenes.
-        let slot = st.session.lock().unwrap();
-        let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
-        save_snapshot(&st.store, dir, &snap)
-            .map_err(|e| format!("No se pudo guardar la copia: {e}"))?;
-        Ok(snap.summary())
+        {
+            let slot = st.session.lock().unwrap();
+            let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
+            save_snapshot(&st.store, dir, &snap)
+                .map_err(|e| format!("No se pudo guardar la copia: {e}"))?;
+        }
+        let summary = snap.summary(&st.profiles);
+        *st.snapshot.lock().unwrap() = Some(snap);
+        Ok(summary)
     })
     .await
 }
@@ -382,6 +394,271 @@ pub async fn get_guide(
 
 fn guide_error_es(e: ProfileError) -> String {
     format!("No se pudo cargar la guía: {e}")
+}
+
+// ---- Limpieza, historial, restaurar e informe ---------------------------------------
+
+// Textos que la interfaz reconoce (las constantes del mismo nombre en ui/src/api.ts): deben
+// mantenerse sincronizados. Lo comprueba `errors_match_the_ui_contract`.
+pub const NO_BACKUP_ERROR: &str = "Haz primero la copia de seguridad";
+pub const BUSY_ERROR: &str = "Ya hay cambios en marcha; espera a que terminen";
+pub const NOT_IN_PLAN_ERROR: &str = "Hay paquetes que no están en la lista de este nivel";
+pub const NOTHING_TO_RESTORE_ERROR: &str = "No hay cambios que restaurar";
+
+const NO_PHONE_ERROR: &str = "Conecta el móvil para ver y deshacer sus cambios";
+const NO_PROFILE_ERROR: &str =
+    "Globbie no tiene perfil para este móvil: solo se puede mirar, no cambiar.";
+const NO_ADB_ERROR: &str = "No se encontró adb; vuelve al paso «Preparar el PC».";
+
+/// Un cambio del historial y si ya se deshizo.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryItem {
+    pub entry: ChangeEntry,
+    pub restored: bool,
+}
+
+/// Historial del móvil. `skipped_lines`: líneas dañadas que no se pudieron leer (la
+/// interfaz avisa si no es 0).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryView {
+    pub items: Vec<HistoryItem>,
+    pub skipped_lines: usize,
+}
+
+pub fn history_view(journal: &Journal) -> HistoryView {
+    HistoryView {
+        items: journal
+            .changes()
+            .into_iter()
+            .map(|entry| HistoryItem {
+                restored: journal.restored(entry.id),
+                entry,
+            })
+            .collect(),
+        skipped_lines: journal.skipped_lines(),
+    }
+}
+
+/// Solo se aplican paquetes que el plan del nivel guardado ofrece para elegir: el nivel lo
+/// decide el PC, no la petición de la interfaz (un Tier 3 en Novato se rechaza entero).
+pub fn check_selection(plan: &DebloatPlan, packages: &[String]) -> Result<(), String> {
+    let selectable = |pkg: &String| {
+        plan.items
+            .iter()
+            .any(|i| i.package == *pkg && matches!(i.status, ItemStatus::Proposed { .. }))
+    };
+    if packages.iter().all(selectable) {
+        Ok(())
+    } else {
+        Err(NOT_IN_PLAN_ERROR.into())
+    }
+}
+
+/// Restaurar sin nada que restaurar (id desconocido, solo protegidos o ya restaurados) es un
+/// error, no un resultado vacío.
+pub fn check_restore_target(journal: &Journal, target: RestoreTarget) -> Result<(), String> {
+    if restorable(journal, target).is_empty() {
+        Err(NOTHING_TO_RESTORE_ERROR.into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Toma el turno de escritura o devuelve `BUSY_ERROR` si otra limpieza o restauración está en
+/// marcha. Un turno envenenado (pánico en la anterior) no bloquea para siempre.
+fn take_write_lock(lock: &Mutex<()>) -> Result<MutexGuard<'_, ()>, String> {
+    match lock.try_lock() {
+        Ok(guard) => Ok(guard),
+        Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()),
+        Err(TryLockError::WouldBlock) => Err(BUSY_ERROR.into()),
+    }
+}
+
+/// Serial y nombre de la carpeta de la sesión abierta.
+fn session_info(st: &AppState) -> Option<(String, String)> {
+    let slot = st.session.lock().unwrap();
+    let serial = slot.serial.clone()?;
+    let name = slot
+        .dir
+        .as_ref()?
+        .path
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    Some((serial, name))
+}
+
+/// Copia original del móvil `serial`: sin ella no se escribe nada.
+fn original_of(st: &AppState, serial: &str) -> Result<Snapshot, String> {
+    let original = load_original(&st.store, serial)
+        .map_err(|e| format!("No se pudo leer la copia original del móvil: {e}"))?
+        .ok_or(NO_BACKUP_ERROR)?;
+    if original.serial != serial {
+        return Err(NO_BACKUP_ERROR.into());
+    }
+    Ok(original)
+}
+
+fn profile_of<'a>(st: &'a AppState, snap: &Snapshot) -> Result<&'a Profile, String> {
+    snap.profile_of(&st.profiles)
+        .ok_or_else(|| NO_PROFILE_ERROR.to_string())
+}
+
+fn open_journal(st: &AppState, serial: &str) -> Result<Journal, String> {
+    Journal::open(&st.store, serial)
+        .map_err(|e| format!("No se pudo abrir el historial de cambios: {e}"))
+}
+
+fn adb_for<'a>(st: &'a AppState, serial: &str) -> Result<Adb<'a>, String> {
+    let exe = st.adb_exe.lock().unwrap().clone().ok_or(NO_ADB_ERROR)?;
+    Ok(Adb::new(&*st.runner, exe).with_serial(serial.to_string()))
+}
+
+/// Lo que hace falta para limpiar: la copia de esta ejecución y la original, las dos del
+/// móvil de la sesión, y el nombre de la sesión.
+struct Debloat {
+    current: Snapshot,
+    original: Snapshot,
+    session: String,
+}
+
+fn debloat_inputs(st: &AppState) -> Result<Debloat, String> {
+    let current = st.snapshot.lock().unwrap().clone().ok_or(NO_BACKUP_ERROR)?;
+    let (serial, session) = session_info(st).ok_or(NO_BACKUP_ERROR)?;
+    if current.serial != serial {
+        return Err(NO_BACKUP_ERROR.into());
+    }
+    let original = original_of(st, &serial)?;
+    Ok(Debloat {
+        current,
+        original,
+        session,
+    })
+}
+
+fn level(st: &AppState) -> Level {
+    AppSettings::load(&st.store.settings_path()).level
+}
+
+fn remember_postcheck(st: &AppState, pc: Option<&PostCheck>) {
+    if let Some(pc) = pc {
+        *st.last_postcheck.lock().unwrap() = Some(pc.clone());
+    }
+}
+
+/// Plan de limpieza del paso 6 para el nivel guardado en los ajustes. No toca el móvil.
+#[tauri::command]
+pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let d = debloat_inputs(&st)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &d.current)?,
+            current: &d.current,
+            original: Some(&d.original),
+        };
+        Ok(plan_debloat(&ctx, level(&st)))
+    })
+    .await
+}
+
+/// Aplica la selección (solo paquetes del plan del nivel guardado). Emite `debloat-progress`.
+#[tauri::command]
+pub async fn apply_debloat(app: AppHandle, packages: Vec<String>) -> Result<ApplyOutcome, String> {
+    blocking(&app, move |app| apply_blocking(app, &packages)).await
+}
+
+fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, String> {
+    let st = app.state::<AppState>();
+    st.runner.set_step(StepId::Debloat);
+    let _turn = take_write_lock(&st.write_lock)?;
+    let d = debloat_inputs(&st)?;
+    let ctx = WriteContext {
+        profile: profile_of(&st, &d.current)?,
+        current: &d.current,
+        original: Some(&d.original),
+    };
+    check_selection(&plan_debloat(&ctx, level(&st)), packages)?;
+    let mut journal = open_journal(&st, &d.current.serial)?;
+    let adb = adb_for(&st, &d.current.serial)?;
+    let mut progress = |p: &Progress| {
+        let _ = app.emit("debloat-progress", p);
+    };
+    let outcome = debloat::apply_debloat(
+        &adb,
+        &ctx,
+        &mut journal,
+        &d.session,
+        packages,
+        &mut progress,
+    )
+    .map_err(|e| format!("No se pudo aplicar la limpieza: {e}"))?;
+    remember_postcheck(&st, outcome.last_postcheck.as_ref());
+    Ok(outcome)
+}
+
+/// Historial de cambios del móvil de la sesión, con los deshechos marcados.
+#[tauri::command]
+pub async fn history(app: AppHandle) -> Result<HistoryView, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
+        Ok(history_view(&open_journal(&st, &serial)?))
+    })
+    .await
+}
+
+/// Devuelve al estado de la copia original un cambio, un lote o todo.
+#[tauri::command]
+pub async fn restore_changes(
+    app: AppHandle,
+    target: RestoreTarget,
+) -> Result<RestoreOutcome, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
+        let mut journal = open_journal(&st, &serial)?;
+        check_restore_target(&journal, target)?;
+        // Restaurar no pasa por el verificador: sin copia original no se sigue.
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        let adb = adb_for(&st, &serial)?;
+        let outcome = restore::restore(&adb, profile, &original, &mut journal, target)
+            .map_err(|e| format!("No se pudo restaurar: {e}"))?;
+        remember_postcheck(&st, outcome.postcheck.as_ref());
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Informe final (paso 9). También se guarda como `report.json` en la sesión.
+#[tauri::command]
+pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Report);
+        // Con cambios en marcha el veredicto aún no vale.
+        let _turn = take_write_lock(&st.write_lock)?;
+        let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
+        let this_run = st.snapshot.lock().unwrap().clone();
+        let current = match this_run {
+            Some(s) if s.serial == serial => s,
+            _ => original_of(&st, &serial)?,
+        };
+        let journal = open_journal(&st, &serial)?;
+        let last = st.last_postcheck.lock().unwrap().clone();
+        let report = report::final_report(&current, &journal, last.as_ref());
+        let slot = st.session.lock().unwrap();
+        let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
+        dir.write_json("report.json", &report)
+            .map_err(|e| format!("No se pudo guardar el informe: {e}"))?;
+        Ok(report)
+    })
+    .await
 }
 
 /// Carpeta de perfiles: la de recursos empaquetados o, en desarrollo, la del repositorio.
@@ -575,5 +852,241 @@ mod tests {
             license_sha256("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    // ---- Limpieza, historial e informe ----------------------------------------------
+
+    use globbie_core::adb::PackageState;
+    use globbie_core::debloat::plan_debloat;
+    use globbie_core::journal::{ChangeEntry, ChangeStatus, Journal, RestoreEntry};
+    use globbie_core::profiles::{load_profiles, MatchResult, Profile};
+    use globbie_core::restore::RestoreTarget;
+    use globbie_core::safety::{Action, WriteContext};
+    use globbie_core::session::SessionStore;
+    use globbie_core::snapshot::{DeviceFacts, PackageLists, Snapshot, Soc};
+
+    const SERIAL: &str = "R5CT123";
+    const TIER1: &str = "android.autoinstalls.config.samsung";
+    const TIER3: &str = "com.google.android.apps.maps";
+
+    fn samsung() -> Profile {
+        load_profiles(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles"))
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == "samsung-oneui")
+            .unwrap()
+    }
+
+    /// Copia mínima de un Samsung compatible con `installed` instalados.
+    fn snapshot(installed: &[&str]) -> Snapshot {
+        let set: std::collections::BTreeSet<String> =
+            installed.iter().map(|p| p.to_string()).collect();
+        Snapshot {
+            schema: 1,
+            captured_at: "2026-12-13T10:00:00Z".into(),
+            serial: SERIAL.into(),
+            props: Default::default(),
+            device: DeviceFacts {
+                brand: "samsung".into(),
+                model: "SM-A576B".into(),
+                device: "a57".into(),
+                market_name: None,
+                android_release: "16".into(),
+                sdk: 36,
+                build_display: String::new(),
+                rom_version: Some("90000".into()),
+                soc: Soc::Unknown,
+                abi: "arm64-v8a".into(),
+            },
+            packages: PackageLists {
+                all: set.clone(),
+                system: set,
+                disabled: Default::default(),
+                third_party: Default::default(),
+                uninstalled_user0: Default::default(),
+            },
+            ime_enabled: Vec::new(),
+            settings: Vec::new(),
+            listed: Vec::new(),
+            deviceidle_whitelist: Vec::new(),
+            crash_log: String::new(),
+            profile_match: MatchResult::Supported {
+                profile_id: "samsung-oneui".into(),
+                tested: false,
+            },
+            untouchable_present: 0,
+            settings_all: Default::default(),
+            package_paths: Default::default(),
+        }
+    }
+
+    fn pkgs(list: &[&str]) -> Vec<String> {
+        list.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn novato_cannot_apply_a_tier_3_package() {
+        let profile = samsung();
+        let snap = snapshot(&[TIER1, TIER3]);
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &snap,
+            original: Some(&snap),
+        };
+        let novato = plan_debloat(&ctx, Level::Novato);
+        assert_eq!(check_selection(&novato, &pkgs(&[TIER1])), Ok(()));
+        assert_eq!(
+            check_selection(&novato, &pkgs(&[TIER1, TIER3])),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+        // En Intermedio el Tier 3 sí está en la lista (sin marcar), y se puede pedir.
+        let intermedio = plan_debloat(&ctx, Level::Intermedio);
+        assert_eq!(check_selection(&intermedio, &pkgs(&[TIER1, TIER3])), Ok(()));
+        // Fuera del perfil, intocable o sin instalar: tampoco.
+        for pkg in ["com.example.cualquiera", "com.android.systemui"] {
+            assert_eq!(
+                check_selection(&intermedio, &pkgs(&[pkg])),
+                Err(NOT_IN_PLAN_ERROR.to_string()),
+                "{pkg}"
+            );
+        }
+        let without_maps = snapshot(&[TIER1]);
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &without_maps,
+            original: Some(&without_maps),
+        };
+        assert_eq!(
+            check_selection(&plan_debloat(&ctx, Level::Avanzado), &pkgs(&[TIER3])),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+    }
+
+    const ON: PackageState = PackageState {
+        installed: true,
+        disabled: false,
+    };
+
+    fn change(id: u64, batch: u64, status: ChangeStatus) -> ChangeEntry {
+        ChangeEntry {
+            id,
+            batch,
+            ts: "2026-12-13T10:00:00Z".into(),
+            session: "20261213-100000".into(),
+            package: format!("com.example.p{id}"),
+            name: None,
+            action: Action::Uninstall,
+            original: ON,
+            status,
+        }
+    }
+
+    fn done() -> ChangeStatus {
+        ChangeStatus::Done {
+            after: PackageState {
+                installed: false,
+                disabled: false,
+            },
+            fallback: false,
+        }
+    }
+
+    fn restore_ok(journal: &mut Journal, of: u64) {
+        journal
+            .record_restore(&RestoreEntry {
+                of,
+                ts: "2026-12-13T11:00:00Z".into(),
+                ok: true,
+                detail: "Restaurado como en la copia original.".into(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn restoring_nothing_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut j = Journal::open(&store, SERIAL).unwrap();
+        let nothing = Err(NOTHING_TO_RESTORE_ERROR.to_string());
+        assert_eq!(check_restore_target(&j, RestoreTarget::All), nothing);
+        j.record_change(&change(1, 1, done())).unwrap();
+        j.record_change(&change(
+            2,
+            1,
+            ChangeStatus::Protected { detail: "x".into() },
+        ))
+        .unwrap();
+        j.record_change(&change(3, 2, done())).unwrap();
+        restore_ok(&mut j, 3);
+        assert_eq!(check_restore_target(&j, RestoreTarget::Change(99)), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::Change(2)), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::Change(3)), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::Batch(2)), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::Change(1)), Ok(()));
+        assert_eq!(check_restore_target(&j, RestoreTarget::Batch(1)), Ok(()));
+        assert_eq!(check_restore_target(&j, RestoreTarget::All), Ok(()));
+        restore_ok(&mut j, 1);
+        assert_eq!(check_restore_target(&j, RestoreTarget::All), nothing);
+    }
+
+    #[test]
+    fn history_marks_restored_changes_and_counts_damaged_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut j = Journal::open(&store, SERIAL).unwrap();
+        j.record_change(&change(1, 1, ChangeStatus::Pending))
+            .unwrap();
+        j.record_change(&change(1, 1, done())).unwrap();
+        j.record_change(&change(2, 1, done())).unwrap();
+        restore_ok(&mut j, 2);
+        let mut text = std::fs::read_to_string(store.journal_path(SERIAL)).unwrap();
+        text.push_str("{ línea dañada\n");
+        std::fs::write(store.journal_path(SERIAL), text).unwrap();
+
+        let view = history_view(&Journal::open(&store, SERIAL).unwrap());
+        assert_eq!(view.skipped_lines, 1);
+        let ids: Vec<(u64, bool)> = view
+            .items
+            .iter()
+            .map(|i| (i.entry.id, i.restored))
+            .collect();
+        assert_eq!(ids, vec![(1, false), (2, true)]);
+        assert_eq!(view.items[0].entry.status, done());
+    }
+
+    #[test]
+    fn a_second_write_is_refused_while_one_runs() {
+        let lock = std::sync::Mutex::new(());
+        let first = take_write_lock(&lock).unwrap();
+        assert_eq!(take_write_lock(&lock).err(), Some(BUSY_ERROR.to_string()));
+        drop(first);
+        assert!(take_write_lock(&lock).is_ok());
+    }
+
+    /// Contrato con la interfaz: la limpieza, el historial y restaurar (ui/src/api.ts).
+    #[test]
+    fn errors_match_the_ui_contract() {
+        assert_eq!(NO_BACKUP_ERROR, "Haz primero la copia de seguridad");
+        assert_eq!(
+            BUSY_ERROR,
+            "Ya hay cambios en marcha; espera a que terminen"
+        );
+        assert_eq!(
+            NOT_IN_PLAN_ERROR,
+            "Hay paquetes que no están en la lista de este nivel"
+        );
+        assert_eq!(NOTHING_TO_RESTORE_ERROR, "No hay cambios que restaurar");
+        let api_ts = include_str!("../../ui/src/api.ts");
+        for (name, text) in [
+            ("NO_BACKUP_ERROR", NO_BACKUP_ERROR),
+            ("BUSY_ERROR", BUSY_ERROR),
+            ("NOT_IN_PLAN_ERROR", NOT_IN_PLAN_ERROR),
+            ("NOTHING_TO_RESTORE_ERROR", NOTHING_TO_RESTORE_ERROR),
+        ] {
+            assert!(
+                api_ts.contains(&format!(r#"export const {name} = "{text}";"#)),
+                "{name}"
+            );
+        }
     }
 }

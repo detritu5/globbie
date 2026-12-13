@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use globbie_core::http::ReqwestHttp;
 use globbie_core::profiles::Profile;
 use globbie_core::runner::{LoggingRunner, RealRunner};
+use globbie_core::safety::PostCheck;
 use globbie_core::session::{CommandRecord, CommandSink, SessionDir, SessionStore};
+use globbie_core::snapshot::Snapshot;
 use tauri::{AppHandle, Emitter};
 use time::OffsetDateTime;
 
@@ -45,6 +47,12 @@ pub struct AppState {
     pub session: SharedSession,
     /// Raíz de datos (`%LOCALAPPDATA%\Globbie`), para `DiscoverEnv`.
     pub data_root: PathBuf,
+    /// Copia de esta ejecución (la pone `capture_backup`), siempre del móvil de la sesión.
+    pub snapshot: Mutex<Option<Snapshot>>,
+    /// Última comprobación del móvil de la sesión, tras limpiar o restaurar.
+    pub last_postcheck: Mutex<Option<PostCheck>>,
+    /// Solo una limpieza o restauración a la vez.
+    pub write_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -58,6 +66,11 @@ impl AppState {
             .store
             .open_session(serial, OffsetDateTime::now_utc())
             .map_err(|e| format!("No se pudo crear la carpeta de la sesión: {e}"))?;
+        if slot.serial.as_deref() != Some(serial) {
+            // Otro móvil: la copia y la comprobación del anterior no valen para este.
+            *self.snapshot.lock().unwrap() = None;
+            *self.last_postcheck.lock().unwrap() = None;
+        }
         *slot = SessionSlot {
             serial: Some(serial.to_string()),
             dir: Some(dir),

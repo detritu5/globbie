@@ -151,6 +151,24 @@ fn restore_one(adb: &Adb, original: &Snapshot, change: &ChangeEntry) -> Step {
     finished(false, detail, wrote)
 }
 
+/// Cambios del objetivo que `restore` tocaría, del más antiguo al más nuevo: los que siguen
+/// sin restaurar y en `Pending`, `Done` o `Failed` (`Protected` nunca cambió nada). Vacío si
+/// no hay nada que restaurar (id desconocido, solo protegidos o ya restaurados).
+pub fn restorable(journal: &Journal, target: RestoreTarget) -> Vec<ChangeEntry> {
+    journal
+        .changes()
+        .into_iter()
+        .filter(|c| target.covers(c))
+        .filter(|c| {
+            matches!(
+                c.status,
+                ChangeStatus::Pending | ChangeStatus::Done { .. } | ChangeStatus::Failed { .. }
+            )
+        })
+        .filter(|c| !journal.restored(c.id))
+        .collect()
+}
+
 /// Restaura los cambios del objetivo que siguen sin restaurar (`Pending`, `Done` o `Failed`:
 /// en los tres el móvil pudo cambiar; `Protected` nunca cambió nada), del más
 /// nuevo al más antiguo, en lotes de `BATCH_SIZE` con post-check después de cada lote. Cada
@@ -180,18 +198,7 @@ pub fn restore(
         return Ok(outcome);
     };
 
-    let mut todo: Vec<ChangeEntry> = journal
-        .changes()
-        .into_iter()
-        .filter(|c| target.covers(c))
-        .filter(|c| {
-            matches!(
-                c.status,
-                ChangeStatus::Pending | ChangeStatus::Done { .. } | ChangeStatus::Failed { .. }
-            )
-        })
-        .filter(|c| !journal.restored(c.id))
-        .collect();
+    let mut todo = restorable(journal, target);
     todo.reverse();
 
     for chunk in todo.chunks(BATCH_SIZE) {

@@ -81,6 +81,159 @@ export interface SnapshotSummary {
   third_party_count: number;
   untouchable_present: number;
   profile_match: MatchResult;
+  /** Perfil compatible con modelos confirmados: se puede limpiar. */
+  writes_allowed: boolean;
+  /** El perfil tiene ajustes del instalador (paso 5); Samsung no. */
+  installer_step: boolean;
+}
+
+// ---- Limpieza, historial, restaurar e informe (src-tauri/src/commands.rs) ---------------
+// Los enums con dato llegan como `{ kind, detail? }` (serde `tag = "kind", content = "detail"`).
+
+export type Action = "uninstall" | "disable";
+
+export type Rejection =
+  | "no_original_snapshot"
+  | "read_only_device"
+  | "untouchable"
+  | "not_in_profile"
+  | "keep_tier"
+  | "wrong_action"
+  | "not_in_original"
+  | "appfilter_only_disable"
+  | "no_other_browser"
+  | "no_other_keyboard"
+  | "qualcomm_on_media_tek";
+
+export interface PackageState {
+  installed: boolean;
+  disabled: boolean;
+}
+
+export type ItemStatus =
+  | { kind: "proposed"; detail: { selected: boolean } }
+  | { kind: "not_present" }
+  | { kind: "already_done" }
+  | { kind: "blocked"; detail: Rejection };
+
+export interface PlanItem {
+  package: string;
+  name: string | null;
+  notes: string | null;
+  tier: number;
+  action: Action;
+  status: ItemStatus;
+  command: string;
+  undo: string;
+}
+
+export interface DebloatPlan {
+  items: PlanItem[];
+  /** Tier 4 presentes en el móvil: se dejan tal cual. */
+  kept: PlanItem[];
+  protected_count: number;
+}
+
+export type Problem =
+  | { kind: "vital_missing"; detail: string }
+  | { kind: "vital_disabled"; detail: string }
+  | { kind: "system_ui_down" }
+  | { kind: "keyboard_invalid"; detail: string }
+  | { kind: "new_crash"; detail: { process: string; count: number } }
+  | { kind: "device_lost" };
+
+export interface PostCheck {
+  problems: Problem[];
+}
+
+export type ItemResult =
+  | { kind: "uninstalled" }
+  | { kind: "disabled" }
+  | { kind: "disabled_fallback" }
+  | { kind: "protected"; detail: string }
+  | { kind: "already_done" }
+  | { kind: "not_present" }
+  | { kind: "rejected"; detail: Rejection }
+  | { kind: "failed"; detail: string };
+
+export type StopReason =
+  | { kind: "red_alert"; detail: PostCheck }
+  | { kind: "device_lost" }
+  | { kind: "wrong_device" }
+  | { kind: "journal_failed"; detail: string };
+
+export interface ApplyOutcome {
+  /** Paquete y resultado. */
+  results: [string, ItemResult][];
+  batches: number[];
+  stopped: StopReason | null;
+  last_postcheck: PostCheck | null;
+}
+
+export interface DebloatProgress {
+  batch: number;
+  batches: number;
+  done: number;
+  total: number;
+  package: string;
+}
+
+export type ChangeStatus =
+  | { kind: "pending" }
+  | { kind: "done"; detail: { after: PackageState; fallback: boolean } }
+  | { kind: "protected"; detail: { detail: string } }
+  | { kind: "failed"; detail: { detail: string } };
+
+export interface ChangeEntry {
+  id: number;
+  batch: number;
+  ts: string;
+  session: string;
+  package: string;
+  name: string | null;
+  action: Action;
+  original: PackageState;
+  status: ChangeStatus;
+}
+
+export interface HistoryItem {
+  entry: ChangeEntry;
+  restored: boolean;
+}
+
+export interface HistoryView {
+  items: HistoryItem[];
+  /** Líneas dañadas del historial que no se pudieron leer: si no es 0, hay que avisar. */
+  skipped_lines: number;
+}
+
+export type RestoreTarget =
+  | { kind: "change"; detail: number }
+  | { kind: "batch"; detail: number }
+  | { kind: "all" };
+
+export interface RestoreOutcome {
+  restored: string[];
+  /** Paquete y motivo. */
+  failed: [string, string][];
+  postcheck: PostCheck | null;
+  stopped: StopReason | null;
+}
+
+export type Verdict =
+  | { kind: "PASS_READY_TO_REBOOT" }
+  | { kind: "not_ready"; detail: { reasons: string[] } };
+
+export interface FinalReport {
+  verdict: Verdict;
+  model: string;
+  uninstalled: number;
+  disabled: number;
+  protected: string[];
+  failed: string[];
+  pending: string[];
+  restored: number;
+  postcheck: PostCheck | null;
 }
 
 export interface InstallProgress {
@@ -107,12 +260,33 @@ export const exportSession = (dest: string) => invoke<void>("export_session", { 
 export const getGuide = (profileId: string, guideId: string) =>
   invoke<GuideDto>("get_guide", { profileId, guideId });
 
+/**
+ * Errores de la limpieza, el historial y restaurar (src-tauri/src/commands.rs). Deben
+ * mantenerse sincronizados con commands.rs (lo comprueba `errors_match_the_ui_contract`).
+ */
+export const NO_BACKUP_ERROR = "Haz primero la copia de seguridad";
+export const BUSY_ERROR = "Ya hay cambios en marcha; espera a que terminen";
+export const NOT_IN_PLAN_ERROR = "Hay paquetes que no están en la lista de este nivel";
+export const NOTHING_TO_RESTORE_ERROR = "No hay cambios que restaurar";
+
+/** Plan del nivel guardado en los ajustes (el nivel lo decide el PC, no la interfaz). */
+export const debloatPlan = () => invoke<DebloatPlan>("debloat_plan");
+export const applyDebloat = (packages: string[]) =>
+  invoke<ApplyOutcome>("apply_debloat", { packages });
+export const history = () => invoke<HistoryView>("history");
+export const restoreChanges = (target: RestoreTarget) =>
+  invoke<RestoreOutcome>("restore_changes", { target });
+export const finalReport = () => invoke<FinalReport>("final_report");
+
 /** Devuelve la función que cancela la suscripción. */
 export async function onConsoleLine(cb: (rec: CommandRecord) => void): Promise<() => void> {
   return listen<CommandRecord>("console-line", (e) => cb(e.payload));
 }
 export async function onInstallProgress(cb: (p: InstallProgress) => void): Promise<() => void> {
   return listen<InstallProgress>("install-progress", (e) => cb(e.payload));
+}
+export async function onDebloatProgress(cb: (p: DebloatProgress) => void): Promise<() => void> {
+  return listen<DebloatProgress>("debloat-progress", (e) => cb(e.payload));
 }
 
 /** Abre un enlace en el navegador del sistema. */
