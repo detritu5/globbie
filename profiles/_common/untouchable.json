@@ -1,0 +1,17 @@
+{
+  "critical_bootloop_and_permissions": [
+    { "package": "android", "reason": "Framework de Android: quitarlo deja el móvil sin arrancar." },
+    { "package": "com.android.systemui", "reason": "Interfaz del sistema: barra de estado, notificaciones y pantalla de bloqueo." },
+    { "package": "com.android.settings", "reason": "Ajustes del sistema." },
+    { "package": "com.android.providers.settings", "reason": "Almacén de ajustes del sistema: sin él el móvil no arranca bien." },
+    { "package": "com.android.permissioncontroller", "reason": "Gestiona los permisos de las apps." },
+    { "package": "com.google.android.permissioncontroller", "reason": "Gestiona los permisos de las apps (variante de Google)." },
+    { "package": "com.android.phone", "reason": "Llamadas y servicios de telefonía." },
+    { "package": "com.android.packageinstaller", "reason": "Instalador de paquetes del sistema." }
+  ],
+  "critical_google_gms": [
+    { "package": "com.google.android.gms", "reason": "Servicios de Google Play: casi todas las apps dependen de ellos." },
+    { "package": "com.google.android.gsf", "reason": "Estructura de servicios de Google." },
+    { "package": "com.android.vending", "reason": "Google Play Store." }
+  ]
+}

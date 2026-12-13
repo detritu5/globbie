@@ -1,0 +1,19 @@
+{
+  "id": "vivo-originos7",
+  "display_name": "Vivo · OriginOS 7",
+  "tested": false,
+  "match": {
+    "brand": ["vivo"],
+    "models": [],
+    "android_major": 17,
+    "rom_props": ["ro.vivo.os.build.display.id", "ro.vivo.os.version", "ro.build.display.id"],
+    "rom_pattern": "(?i)(origin\\s*os\\s*7|^7(\\.|$))"
+  },
+  "soc_props": ["ro.soc.manufacturer", "ro.hardware", "ro.board.platform"],
+  "files": {
+    "untouchable": "packages_blacklist_untouchable.json",
+    "debloat": "packages_debloat_vivo_cn.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

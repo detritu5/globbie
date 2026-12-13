@@ -3,6 +3,7 @@
 pub mod adb;
 pub mod device;
 pub mod http;
+pub mod profiles;
 pub mod runner;
 pub mod session;
 pub mod settings;

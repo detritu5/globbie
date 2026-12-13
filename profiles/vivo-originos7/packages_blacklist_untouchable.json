@@ -1,0 +1,198 @@
+{
+  "meta": {
+    "schema_version": "2.0",
+    "target_device": "Vivo X500 Pro Max (ROM China)",
+    "target_os": "OriginOS 7 (Android 17)",
+    "policy": "STRICT_DENY",
+    "description": "Paquetes INTOCABLES. Ningun agente puede desinstalar, deshabilitar ni congelar estos paquetes bajo ningun concepto. El agente 02-safety-verifier debe abortar inmediatamente si aparecen en cualquier comando destructivo."
+  },
+  "critical_bootloop_and_permissions": [
+    {
+      "package": "com.android.packageinstaller",
+      "reason": "En Vivo OriginOS esta fusionado con el controlador de permisos del sistema. Borrarlo provoca bootloop inmediato que obliga a restablecer de fabrica."
+    },
+    {
+      "package": "com.vivo.abe",
+      "reason": "Smart Engine / Abnormal Behavior Engine. Clasificado como INTOCABLE en OriginOS sobre Android 17 junto a packageinstaller e iqoo.secure para evitar inestabilidades graves."
+    },
+    {
+      "package": "com.iqoo.secure",
+      "reason": "Centro de seguridad de Vivo/iQOO. Gestiona permisos del sistema, proteccion y opciones de desarrollador."
+    },
+    {
+      "package": "com.vivo.safecenter",
+      "reason": "Requerido para App Lock, Ocultar Apps y dialogos de permisos del sistema."
+    },
+    {
+      "package": "android",
+      "reason": "Nucleo Android Framework."
+    },
+    {
+      "package": "com.android.systemui",
+      "reason": "Interfaz del sistema, barra de estado, notificaciones y pantalla de bloqueo."
+    },
+    {
+      "package": "com.android.settings",
+      "reason": "Aplicacion de Ajustes del sistema."
+    },
+    {
+      "package": "com.android.providers.settings",
+      "reason": "Almacenamiento de configuracion global/segura."
+    },
+    {
+      "package": "com.android.permissioncontroller",
+      "reason": "Controlador de permisos de Android."
+    },
+    {
+      "package": "com.google.android.permissioncontroller",
+      "reason": "Controlador de permisos de Android (variante GMS)."
+    },
+    {
+      "package": "com.android.phone",
+      "reason": "Servicios de telefonia y SIM."
+    },
+    {
+      "package": "com.bbk.launcher2",
+      "reason": "Launcher nativo del sistema. Nunca desinstalar porque rompe el gesto de recientes y la navegacion del sistema incluso al usar launchers de terceros."
+    }
+  ],
+  "critical_ui_hardware_originos": [
+    {
+      "package": "com.vivo.upslide",
+      "reason": "Controla los gestos de navegacion en pantalla completa y el menu de aplicaciones recientes."
+    },
+    {
+      "package": "com.bbk.theme",
+      "reason": "Controla fondos de pantalla, iconos y estilos de pantalla de bloqueo."
+    },
+    {
+      "package": "com.vivo.sps",
+      "reason": "SuperProcessSystem. Planificador de procesos nucleo de OriginOS."
+    },
+    {
+      "package": "com.vivo.musicwidgetmix",
+      "reason": "Origin Player. Controla el reproductor multimedia en el panel de control y pantalla de bloqueo."
+    },
+    {
+      "package": "com.vivo.daemonService",
+      "reason": "Coordina estados de hardware y bateria. Quitarlo provoca retrasos en toggles y fallos de brillo automatico."
+    },
+    {
+      "package": "com.vivo.motionrecognition",
+      "reason": "Controla Doble Toque para Despertar y Levantar para Activar."
+    },
+    {
+      "package": "com.vivo.globalanimation",
+      "reason": "Gestiona animaciones de huella, carga y transiciones de interfaz."
+    },
+    {
+      "package": "com.vivo.audiofx",
+      "reason": "Ajuste de audio del sistema, audio espacial y ecualizadores."
+    },
+    {
+      "package": "com.vivo.vibrator4d",
+      "reason": "Controlador del motor haptico lineal."
+    },
+    {
+      "package": "com.vivo.networkstate",
+      "reason": "Gestion del estado de red y aceleracion Wi-Fi."
+    },
+    {
+      "package": "com.vivo.nightpearl",
+      "reason": "Always On Display. Desinstalarlo rompe el menu de configuracion de AOD."
+    },
+    {
+      "package": "com.vivo.crontab",
+      "reason": "Dispara tareas programadas (Modo Oscuro, No Molestar y encendido/apagado programado)."
+    },
+    {
+      "package": "android.overlay.vivoresrro",
+      "reason": "Overlay estatico de recursos UI de Vivo. Eliminarlo provoca textos faltantes en la interfaz."
+    },
+    {
+      "package": "com.android.cellbroadcast.overlay",
+      "reason": "Overlay de alertas de emergencia."
+    },
+    {
+      "package": "com.android.cellbroadcastservice.overlay",
+      "reason": "Overlay secundario de alertas de emergencia."
+    },
+    {
+      "package": "com.google.android.overlay.modules.healthfitness.forframework",
+      "reason": "Overlay de permisos del framework."
+    },
+    {
+      "package": "com.android.microdroid.empty_payload",
+      "reason": "Placeholder del framework de virtualizacion de Android."
+    },
+    {
+      "package": "com.vivo.monochromeicons",
+      "reason": "Overlay estatico para iconos tematicos."
+    },
+    {
+      "package": "com.android.theme.font.notoserifsource",
+      "reason": "Fuentes tipograficas del sistema."
+    },
+    {
+      "package": "com.vivotouchscreen.synadeltadiff",
+      "reason": "Utilidad de calibracion de pantalla tactil."
+    },
+    {
+      "package": "com.touchscreen.vtstouchscreencheck",
+      "reason": "Verificacion de hardware de pantalla tactil."
+    }
+  ],
+  "critical_google_gms": [
+    {
+      "package": "com.google.android.gms",
+      "reason": "Google Play Services. Imprescindible para notificaciones FCM, Wallet, Gemini y apps globales."
+    },
+    {
+      "package": "com.google.android.gsf",
+      "reason": "Google Services Framework."
+    },
+    {
+      "package": "com.android.vending",
+      "reason": "Google Play Store."
+    }
+  ],
+  "conditional_hardware_keep": [
+    {
+      "package": "com.qualcomm.location",
+      "reason": "Driver GPS/GNSS acelerado en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.server.qtiwifi",
+      "reason": "Servicio Wi-Fi en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.qcolor",
+      "reason": "Calibracion de color en Snapdragon."
+    },
+    {
+      "package": "com.qti.service.colorservice",
+      "reason": "HDR y proteccion ocular en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.uim",
+      "reason": "Autenticacion SIM en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.uimGbaApp",
+      "reason": "Claves de seguridad VoLTE/VoWiFi en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.qms.service.trustzoneaccess",
+      "reason": "Puente hardware Widevine L1 y apps bancarias en Snapdragon."
+    },
+    {
+      "package": "com.qualcomm.qti.qms.service.connectionsecurity",
+      "reason": "Proteccion contra torres celulares falsas en Snapdragon."
+    }
+  ],
+  "dynamic_safety_rules": [
+    "NUNCA eliminar ni deshabilitar ningun teclado del sistema si Gboard (com.google.android.inputmethod.latin) no esta instalado, habilitado y activo como IME predeterminado.",
+    "NUNCA eliminar com.vivo.browser si no existe al menos un navegador alternativo instalado (ej. com.android.chrome).",
+    "NUNCA eliminar com.vivo.appfilter con pm uninstall; usar EXCLUSIVAMENTE pm disable-user --user 0 para facilitar el rollback limpio."
+  ]
+}

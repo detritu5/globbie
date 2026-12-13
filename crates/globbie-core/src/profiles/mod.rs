@@ -1,0 +1,641 @@
+//! Perfiles de marca y ROM: carga, validación y reconocimiento del móvil.
+
+mod validate;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+pub use validate::{validate_profile, ProfileIssue};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("no se pudo leer {path}: {source}")]
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("JSON no válido en {path}: {source}")]
+    Json {
+        path: String,
+        source: serde_json::Error,
+    },
+    #[error("el perfil {profile_id} no es válido: {message}")]
+    Invalid { profile_id: String, message: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PkgReason {
+    pub package: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UntouchableList {
+    #[serde(default)]
+    pub critical_bootloop_and_permissions: Vec<PkgReason>,
+    #[serde(default)]
+    pub critical_ui_hardware_originos: Vec<PkgReason>,
+    #[serde(default)]
+    pub critical_google_gms: Vec<PkgReason>,
+    #[serde(default)]
+    pub conditional_hardware_keep: Vec<PkgReason>,
+}
+
+impl UntouchableList {
+    fn iter(&self) -> impl Iterator<Item = &PkgReason> {
+        self.critical_bootloop_and_permissions
+            .iter()
+            .chain(&self.critical_ui_hardware_originos)
+            .chain(&self.critical_google_gms)
+            .chain(&self.conditional_hardware_keep)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebloatPackage {
+    pub package: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub soc: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub policy: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebloatTier {
+    #[serde(default)]
+    pub auto_execute: bool,
+    #[serde(default)]
+    pub packages: Vec<DebloatPackage>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebloatList {
+    #[serde(default)]
+    pub tier_1_telemetry_and_active_cn_bloat: DebloatTier,
+    #[serde(default)]
+    pub tier_2_cn_plugins_and_setup_junk: DebloatTier,
+    #[serde(default)]
+    pub tier_3_optional_ask_user: DebloatTier,
+    #[serde(default)]
+    pub tier_4_keep_or_restrict_only: DebloatTier,
+}
+
+impl DebloatList {
+    pub(crate) fn tiers(&self) -> [(&DebloatTier, &'static str); 4] {
+        [
+            (
+                &self.tier_1_telemetry_and_active_cn_bloat,
+                "tier_1_telemetry_and_active_cn_bloat",
+            ),
+            (
+                &self.tier_2_cn_plugins_and_setup_junk,
+                "tier_2_cn_plugins_and_setup_junk",
+            ),
+            (&self.tier_3_optional_ask_user, "tier_3_optional_ask_user"),
+            (
+                &self.tier_4_keep_or_restrict_only,
+                "tier_4_keep_or_restrict_only",
+            ),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Namespace {
+    Global,
+    Secure,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingFlag {
+    pub namespace: Namespace,
+    pub key: String,
+    pub target_value: String,
+    pub default_rollback_value: String,
+    #[serde(default)]
+    pub purpose: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsFlags {
+    #[serde(default)]
+    pub installer_bypass_flags: Vec<SettingFlag>,
+    #[serde(default)]
+    pub default_pem_whitelist_candidates: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchRules {
+    pub brand: Vec<String>,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub android_major: u32,
+    pub rom_props: Vec<String>,
+    pub rom_pattern: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub display_name: String,
+    pub tested: bool,
+    #[serde(rename = "match")]
+    pub match_rules: MatchRules,
+    pub soc_props: Vec<String>,
+    pub untouchable: UntouchableList,
+    /// Intocables genéricos de `_common`, que se suman a los del perfil.
+    #[serde(default)]
+    pub common_untouchable: UntouchableList,
+    pub debloat: DebloatList,
+    pub settings: SettingsFlags,
+    pub apps: serde_json::Value,
+}
+
+impl Profile {
+    /// Intocables del perfil más los genéricos de `_common`.
+    pub fn all_untouchable(&self) -> BTreeSet<String> {
+        self.untouchable
+            .iter()
+            .chain(self.common_untouchable.iter())
+            .map(|p| p.package.clone())
+            .collect()
+    }
+
+    /// Todo paquete que el perfil menciona en alguna lista.
+    pub fn listed_packages(&self) -> BTreeSet<String> {
+        let mut set = self.all_untouchable();
+        for (tier, _) in self.debloat.tiers() {
+            set.extend(tier.packages.iter().map(|p| p.package.clone()));
+        }
+        set.insert("com.vivo.appfilter".to_string());
+        collect_packages(&self.apps, &mut set);
+        set
+    }
+
+    /// Ajustes que la app puede tocar (y por tanto debe guardar para restaurar).
+    pub fn setting_keys(&self) -> Vec<(Namespace, String)> {
+        let mut keys: Vec<_> = self
+            .settings
+            .installer_bypass_flags
+            .iter()
+            .map(|f| (f.namespace, f.key.clone()))
+            .collect();
+        keys.push((Namespace::Secure, "default_input_method".to_string()));
+        keys
+    }
+
+    /// Un perfil sin modelos confirmados no puede habilitar escrituras.
+    pub fn allows_writes(&self) -> bool {
+        !self.match_rules.models.is_empty()
+    }
+}
+
+/// Recoge cada cadena bajo una clave `package` y cada cadena de los arrays bajo `packages`.
+fn collect_packages(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, child) in map {
+                match (k.as_str(), child) {
+                    ("package", serde_json::Value::String(s)) => {
+                        out.insert(s.clone());
+                    }
+                    ("packages", serde_json::Value::Array(items)) => {
+                        for item in items {
+                            if let serde_json::Value::String(s) = item {
+                                out.insert(s.clone());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                collect_packages(child, out);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|i| collect_packages(i, out)),
+        _ => {}
+    }
+}
+
+#[derive(Deserialize)]
+struct ProfileFile {
+    id: String,
+    display_name: String,
+    #[serde(default)]
+    tested: bool,
+    #[serde(rename = "match")]
+    match_rules: MatchRules,
+    #[serde(default)]
+    soc_props: Vec<String>,
+    files: ProfileFiles,
+}
+
+#[derive(Deserialize)]
+struct ProfileFiles {
+    untouchable: String,
+    debloat: String,
+    settings: String,
+    apps: String,
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ProfileError> {
+    let shown = path.display().to_string();
+    let text = std::fs::read_to_string(path).map_err(|source| ProfileError::Io {
+        path: shown.clone(),
+        source,
+    })?;
+    serde_json::from_str(&text).map_err(|source| ProfileError::Json {
+        path: shown,
+        source,
+    })
+}
+
+/// Carga cada subcarpeta con `profile.json` (salvo `_common`) y la valida.
+pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
+    let common_path = dir.join("_common").join("untouchable.json");
+    let common: UntouchableList = if common_path.exists() {
+        read_json(&common_path)?
+    } else {
+        UntouchableList::default()
+    };
+
+    let entries = std::fs::read_dir(dir).map_err(|source| ProfileError::Io {
+        path: dir.display().to_string(),
+        source,
+    })?;
+    let mut folders: Vec<_> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name().is_some_and(|n| n != "_common")
+                && p.join("profile.json").is_file()
+        })
+        .collect();
+    folders.sort();
+
+    let mut profiles = Vec::new();
+    for folder in folders {
+        let file: ProfileFile = read_json(&folder.join("profile.json"))?;
+        let profile = Profile {
+            id: file.id,
+            display_name: file.display_name,
+            tested: file.tested,
+            match_rules: file.match_rules,
+            soc_props: file.soc_props,
+            untouchable: read_json(&folder.join(&file.files.untouchable))?,
+            common_untouchable: common.clone(),
+            debloat: read_json(&folder.join(&file.files.debloat))?,
+            settings: read_json(&folder.join(&file.files.settings))?,
+            apps: read_json(&folder.join(&file.files.apps))?,
+        };
+        if let Some(issue) = validate_profile(&profile).into_iter().next() {
+            return Err(ProfileError::Invalid {
+                profile_id: issue.profile_id,
+                message: issue.message,
+            });
+        }
+        profiles.push(profile);
+    }
+    Ok(profiles)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MatchResult {
+    Supported { profile_id: String, tested: bool },
+    UnsupportedVersion { profile_id: String, reason: String },
+    NoProfile,
+}
+
+fn android_major(release: &str) -> Option<u32> {
+    let digits: String = release
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+fn check_profile(p: &Profile, props: &BTreeMap<String, String>) -> Option<MatchResult> {
+    let get = |k: &str| props.get(k).map(|v| v.trim()).unwrap_or("");
+    let brand = get("ro.product.brand");
+    if !p
+        .match_rules
+        .brand
+        .iter()
+        .any(|b| b.eq_ignore_ascii_case(brand))
+    {
+        return None;
+    }
+    let unsupported = |reason: String| {
+        Some(MatchResult::UnsupportedVersion {
+            profile_id: p.id.clone(),
+            reason,
+        })
+    };
+
+    let model = get("ro.product.model");
+    if !p.match_rules.models.is_empty() && !p.match_rules.models.iter().any(|m| m == model) {
+        return unsupported(format!(
+            "El modelo {model} no está confirmado todavía para este perfil."
+        ));
+    }
+
+    let wanted = p.match_rules.android_major;
+    match android_major(get("ro.build.version.release")) {
+        Some(v) if v == wanted => {}
+        Some(v) => {
+            return unsupported(format!(
+                "Android {v} no está soportado todavía (este perfil es para Android {wanted})."
+            ))
+        }
+        None => {
+            return unsupported(format!(
+                "No se pudo leer la versión de Android (este perfil es para Android {wanted})."
+            ))
+        }
+    }
+
+    let rom = p
+        .match_rules
+        .rom_props
+        .iter()
+        .map(|k| get(k))
+        .find(|v| !v.is_empty())
+        .unwrap_or("");
+    let matches = Regex::new(&p.match_rules.rom_pattern)
+        .map(|re| re.is_match(rom))
+        .unwrap_or(false);
+    if !matches {
+        return unsupported(if rom.is_empty() {
+            "No se reconoce la versión del sistema del móvil todavía.".to_string()
+        } else {
+            format!("La versión del sistema «{rom}» no está soportada todavía.")
+        });
+    }
+
+    Some(MatchResult::Supported {
+        profile_id: p.id.clone(),
+        tested: p.tested,
+    })
+}
+
+/// Busca el perfil que encaja con las propiedades del móvil.
+pub fn match_profile(profiles: &[Profile], props: &BTreeMap<String, String>) -> MatchResult {
+    let mut first_unsupported = None;
+    for p in profiles {
+        match check_profile(p, props) {
+            Some(m @ MatchResult::Supported { .. }) => return m,
+            Some(m) => {
+                first_unsupported.get_or_insert(m);
+            }
+            None => {}
+        }
+    }
+    first_unsupported.unwrap_or(MatchResult::NoProfile)
+}
+
+#[cfg(test)]
+pub(crate) fn test_profile() -> Profile {
+    let pr = |p: &str| PkgReason {
+        package: p.into(),
+        reason: "motivo".into(),
+    };
+    Profile {
+        id: "test".into(),
+        display_name: "Test".into(),
+        tested: false,
+        match_rules: MatchRules {
+            brand: vec!["vivo".into()],
+            models: vec![],
+            android_major: 17,
+            rom_props: vec!["ro.vivo.os.version".into()],
+            rom_pattern: r"(?i)(origin\s*os\s*7|^7(\.|$))".into(),
+        },
+        soc_props: vec![],
+        untouchable: UntouchableList {
+            critical_ui_hardware_originos: vec![pr("com.vivo.abe")],
+            ..Default::default()
+        },
+        common_untouchable: UntouchableList {
+            critical_google_gms: vec![pr("com.google.android.gms")],
+            ..Default::default()
+        },
+        debloat: DebloatList::default(),
+        settings: SettingsFlags::default(),
+        apps: serde_json::json!({}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROFILES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../profiles");
+
+    fn props(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn vivo() -> Vec<Profile> {
+        load_profiles(Path::new(PROFILES_DIR)).unwrap()
+    }
+
+    #[test]
+    fn bundled_profiles_load_and_validate() {
+        let profiles = vivo();
+        assert_eq!(profiles.len(), 1);
+        let p = &profiles[0];
+        assert_eq!(p.id, "vivo-originos7");
+        assert!(validate_profile(p).is_empty());
+        let untouchable = p.all_untouchable();
+        assert!(untouchable.contains("com.vivo.abe"));
+        assert!(untouchable.contains("com.android.systemui"));
+        let listed = p.listed_packages();
+        assert!(listed.contains("com.vivo.appfilter"));
+        assert!(listed.contains("com.kitsumed.shizucallrecorder"));
+        assert!(listed.contains("com.baba.callvault"));
+        assert!(p
+            .setting_keys()
+            .contains(&(Namespace::Secure, "default_input_method".to_string())));
+        assert!(p.setting_keys().len() > 1);
+    }
+
+    #[test]
+    fn load_skips_common_and_folders_without_profile_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("_common")).unwrap();
+        std::fs::create_dir(tmp.path().join("vacia")).unwrap();
+        assert!(load_profiles(tmp.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn matches_vivo_android17_originos7() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "vivo"),
+                ("ro.build.version.release", "17"),
+                ("ro.vivo.os.version", "7.0"),
+            ]),
+        );
+        assert_eq!(
+            m,
+            MatchResult::Supported {
+                profile_id: "vivo-originos7".into(),
+                tested: false
+            }
+        );
+    }
+
+    #[test]
+    fn brand_is_case_insensitive() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "Vivo"),
+                ("ro.build.version.release", "17"),
+                ("ro.build.display.id", "OriginOS 7.0"),
+            ]),
+        );
+        assert!(matches!(m, MatchResult::Supported { .. }));
+    }
+
+    #[test]
+    fn android_16_is_unsupported_version() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "vivo"),
+                ("ro.build.version.release", "16"),
+                ("ro.vivo.os.version", "6.0"),
+            ]),
+        );
+        assert_eq!(
+            m,
+            MatchResult::UnsupportedVersion {
+                profile_id: "vivo-originos7".into(),
+                reason: "Android 16 no está soportado todavía (este perfil es para Android 17)."
+                    .into(),
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_rom_is_unsupported_version() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "vivo"),
+                ("ro.build.version.release", "17"),
+                ("ro.vivo.os.version", "6.1"),
+            ]),
+        );
+        assert!(matches!(m, MatchResult::UnsupportedVersion { .. }));
+    }
+
+    #[test]
+    fn model_not_in_list_is_unsupported() {
+        let mut profiles = vivo();
+        profiles[0].match_rules.models = vec!["V2500".into()];
+        let m = match_profile(
+            &profiles,
+            &props(&[
+                ("ro.product.brand", "vivo"),
+                ("ro.product.model", "V9999"),
+                ("ro.build.version.release", "17"),
+                ("ro.vivo.os.version", "7.0"),
+            ]),
+        );
+        assert!(matches!(m, MatchResult::UnsupportedVersion { .. }));
+    }
+
+    #[test]
+    fn other_brand_is_no_profile() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "samsung"),
+                ("ro.build.version.release", "17"),
+            ]),
+        );
+        assert_eq!(m, MatchResult::NoProfile);
+    }
+
+    #[test]
+    fn profile_without_models_disallows_writes() {
+        let mut p = test_profile();
+        assert!(!p.allows_writes());
+        p.match_rules.models.push("V2500".into());
+        assert!(p.allows_writes());
+    }
+
+    #[test]
+    fn listed_packages_collects_package_and_packages_keys() {
+        let mut p = test_profile();
+        p.apps = serde_json::json!({
+            "a": [{"package": "com.a.one", "x": {"packages": ["com.b.two", "com.b.three"]}}],
+            "packages": ["com.c.four", 5]
+        });
+        let listed = p.listed_packages();
+        for k in ["com.a.one", "com.b.two", "com.b.three", "com.c.four"] {
+            assert!(listed.contains(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn optional_call_recorders_are_exclusive() {
+        let p = &vivo()[0];
+        let opt = p.apps["optional_apps"].as_array().unwrap();
+        assert_eq!(opt.len(), 2);
+        assert_eq!(opt[0]["exclusive_group"], opt[1]["exclusive_group"]);
+        assert_eq!(opt[0]["exclusive_group"], "call_recording");
+        let cv = opt.iter().find(|a| a["id"] == "callvault").unwrap();
+        assert_eq!(cv["level_min"], "avanzado");
+        assert_eq!(cv["warning"], "fork_flagged_by_upstream");
+        let sc = opt.iter().find(|a| a["id"] == "shizucallrecorder").unwrap();
+        assert_eq!(sc["requires"], "com.hamondev.shevery");
+    }
+
+    #[test]
+    fn invalid_bundled_style_profile_fails_load_with_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = Path::new(PROFILES_DIR);
+        let dst = tmp.path().join("vivo-originos7");
+        std::fs::create_dir_all(&dst).unwrap();
+        for f in std::fs::read_dir(src.join("vivo-originos7")).unwrap() {
+            let f = f.unwrap().path();
+            if f.is_file() {
+                std::fs::copy(&f, dst.join(f.file_name().unwrap())).unwrap();
+            }
+        }
+        let pj = dst.join("profile.json");
+        let text = std::fs::read_to_string(&pj)
+            .unwrap()
+            .replace("(?i)(origin", "((origin");
+        std::fs::write(&pj, text).unwrap();
+        match load_profiles(tmp.path()) {
+            Err(ProfileError::Invalid {
+                profile_id,
+                message,
+            }) => {
+                assert_eq!(profile_id, "vivo-originos7");
+                assert!(message.contains("rom_pattern"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
