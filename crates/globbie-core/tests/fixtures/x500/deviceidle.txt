@@ -1,0 +1,4 @@
+system-excidle,com.android.systemui,10080
+system,com.google.android.gms,10040
+system,com.vivo.abe,10021
+user,org.mozilla.firefox,10150

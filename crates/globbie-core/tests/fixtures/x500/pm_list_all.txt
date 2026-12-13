@@ -1,0 +1,12 @@
+package:android
+package:com.android.systemui
+package:com.android.settings
+package:com.google.android.gms
+package:com.android.vending
+package:com.vivo.abe
+package:com.vivo.appfilter
+package:com.vivo.browser
+package:com.vivo.weather
+package:com.bbk.theme
+package:org.mozilla.firefox
+package:com.example.notes

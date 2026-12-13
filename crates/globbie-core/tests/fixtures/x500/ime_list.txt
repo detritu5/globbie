@@ -1,0 +1,2 @@
+com.vivo.ime/.service.VivoInputMethodService
+com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME

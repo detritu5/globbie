@@ -7,6 +7,7 @@ pub mod profiles;
 pub mod runner;
 pub mod session;
 pub mod settings;
+pub mod snapshot;
 pub mod toolchain;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

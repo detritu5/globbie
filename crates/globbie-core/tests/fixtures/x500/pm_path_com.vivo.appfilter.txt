@@ -1,0 +1,1 @@
+package:/system/app/VivoAppFilter/VivoAppFilter.apk
