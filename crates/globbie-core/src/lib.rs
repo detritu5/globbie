@@ -1,5 +1,6 @@
 //! Núcleo de Globbie: lógica sin dependencias de Tauri.
 
+pub mod adb;
 pub mod runner;
 pub mod session;
 pub mod settings;

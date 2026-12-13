@@ -1,0 +1,140 @@
+//! Lista cerrada de órdenes de `adb shell` de solo lectura.
+//! Todo lo que no esté exactamente aquí se rechaza.
+
+const SHELL_META: &[char] = &[';', '|', '&', '>', '<', '`', '$', '(', ')', '\n', '\r'];
+const PM_FLAGS: &[&str] = &["-s", "-d", "-3", "-u", "-e"];
+const NAMESPACES: &[&str] = &["global", "secure", "system"];
+
+fn is_key(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+fn is_pidof_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-' | '/'))
+}
+
+/// `^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`
+fn is_package(s: &str) -> bool {
+    let mut segments = s.split('.');
+    let Some(first) = segments.next() else {
+        return false;
+    };
+    let mut chars = first.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let mut rest = 0;
+    for seg in segments {
+        rest += 1;
+        if seg.is_empty() || !seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return false;
+        }
+    }
+    rest > 0
+}
+
+fn pm_flags_ok(flags: &[&str]) -> bool {
+    flags
+        .iter()
+        .enumerate()
+        .all(|(i, f)| PM_FLAGS.contains(f) && !flags[..i].contains(f))
+}
+
+pub fn is_read_only_shell(argv: &[&str]) -> bool {
+    if argv.is_empty() || argv.iter().any(|a| a.contains(SHELL_META)) {
+        return false;
+    }
+    match argv {
+        ["getprop"] => true,
+        ["getprop", key] => is_key(key),
+        ["pm", "list", "packages", flags @ ..] => pm_flags_ok(flags),
+        ["pm", "path", pkg] => is_package(pkg),
+        ["ime", "list", "-s"] => true,
+        ["settings", "get", ns, key] => NAMESPACES.contains(ns) && is_key(key),
+        ["settings", "list", ns] => NAMESPACES.contains(ns),
+        ["dumpsys", "deviceidle", "whitelist"] => true,
+        ["dumpsys", "package", pkg] => is_package(pkg),
+        ["logcat", "-d", "-b", "crash"] => true,
+        ["pidof", name] => is_pidof_name(name),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guard_allows_read_commands() {
+        let allowed: &[&[&str]] = &[
+            &["getprop"],
+            &["getprop", "ro.product.brand"],
+            &["pm", "list", "packages"],
+            &["pm", "list", "packages", "-s", "-3", "-u"],
+            &["pm", "path", "com.vivo.abe"],
+            &["ime", "list", "-s"],
+            &["settings", "get", "global", "package_verifier_enable"],
+            &["settings", "get", "secure", "default_input_method"],
+            &["settings", "list", "system"],
+            &["dumpsys", "deviceidle", "whitelist"],
+            &["dumpsys", "package", "com.vivo.abe"],
+            &["logcat", "-d", "-b", "crash"],
+            &["pidof", "com.android.systemui"],
+        ];
+        for argv in allowed {
+            assert!(is_read_only_shell(argv), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn guard_blocks_writes() {
+        let blocked: &[&[&str]] = &[
+            &["pm", "uninstall", "-k", "--user", "0", "com.vivo.abe"],
+            &["pm", "disable-user", "--user", "0", "x.y"],
+            &["settings", "put", "global", "package_verifier_enable", "0"],
+            &["cmd", "appops", "set", "x.y", "WAKE_LOCK", "allow"],
+            &["getprop;reboot"],
+            &["dumpsys", "deviceidle", "whitelist", "+x.y"],
+            &["logcat", "-c"],
+            &["reboot"],
+            &["pm", "install", "/x.apk"],
+        ];
+        for argv in blocked {
+            assert!(!is_read_only_shell(argv), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn guard_rejects_malformed_arguments() {
+        let blocked: &[&[&str]] = &[
+            &[],
+            &["pm", "list", "packages", "-s", "-s"],
+            &["pm", "list", "packages", "--user", "0"],
+            &["pm", "list", "packages", "x"],
+            &["pm", "path", "nodots"],
+            &["pm", "path", "1a.b"],
+            &["pm", "path", "a..b"],
+            &["pm", "path", "a.b."],
+            &["settings", "get", "other", "k"],
+            &["settings", "get", "global", "k k"],
+            &["settings", "list", "global", "extra"],
+            &["getprop", "a", "b"],
+            &["getprop", "a$(reboot)"],
+            &["pidof", "a b"],
+            &["pidof", "a\nreboot"],
+            &["dumpsys", "package", "com.a|b"],
+            &["dumpsys", "battery"],
+        ];
+        for argv in blocked {
+            assert!(!is_read_only_shell(argv), "{argv:?}");
+        }
+    }
+}
