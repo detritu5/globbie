@@ -1,18 +1,110 @@
 {
-  "_nota": "Lista TEÓRICA (13 dic 2026): se revisa con la copia de solo lectura del Samsung A57 de Detri antes de usarla. Se suma a los intocables de _common. Ante la duda, un paquete se queda aquí.",
+  "_nota": "Revisada el 13 dic 2026 con la copia de solo lectura del Galaxy A57 (SM-A576B, One UI 9, Android 17): todos estos paquetes existen en el móvil. Se suma a los intocables de _common. Los que UAD-ng marca como 'Unsafe' en Samsung están aquí. Ante la duda, un paquete se queda aquí.",
   "critical_bootloop_and_permissions": [
-    { "package": "com.sec.android.app.SecSetupWizard", "reason": "Asistente de configuración de Samsung: sin él el móvil se queda atascado tras un restablecimiento." },
-    { "package": "com.samsung.android.app.telephonyui", "reason": "Interfaz de telefonía de Samsung: SIM, red móvil y llamadas." },
-    { "package": "com.samsung.android.incallui", "reason": "Pantalla de llamada de Samsung: sin ella no se pueden atender llamadas." }
+    {
+      "package": "com.sec.android.app.SecSetupWizard",
+      "reason": "Asistente de configuración de Samsung: sin él el móvil se queda atascado tras un restablecimiento."
+    },
+    {
+      "package": "com.samsung.android.app.telephonyui",
+      "reason": "Interfaz de telefonía de Samsung: SIM, red móvil y llamadas."
+    },
+    {
+      "package": "com.samsung.android.incallui",
+      "reason": "Pantalla de llamada de Samsung: sin ella no se pueden atender llamadas."
+    },
+    {
+      "package": "com.samsung.android.kgclient",
+      "reason": "Servicio de pagos de Samsung: quitarlo puede BLOQUEAR el móvil por completo (UAD-ng: Unsafe)."
+    },
+    {
+      "package": "com.sec.imsservice",
+      "reason": "Servicio IMS: llamadas VoLTE y SMS por la red 4G/5G."
+    },
+    {
+      "package": "com.sec.phone",
+      "reason": "Servicio de teléfono de Samsung."
+    },
+    {
+      "package": "com.sec.epdg",
+      "reason": "Llamadas por Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.providers.contacts",
+      "reason": "Almacén de contactos de Samsung."
+    },
+    {
+      "package": "com.samsung.android.providers.media",
+      "reason": "Almacén de fotos, vídeos y música de Samsung."
+    }
   ],
   "critical_ui_hardware_originos": [
-    { "package": "com.sec.android.app.launcher", "reason": "One UI Home, la pantalla de inicio: sin otro launcher el móvil se queda sin escritorio." },
-    { "package": "com.samsung.android.honeyboard", "reason": "Teclado Samsung: el único teclado hasta que Gboard esté instalado y activo (regla 5)." },
-    { "package": "com.samsung.android.dialer", "reason": "App Teléfono de Samsung: llamadas y marcador." }
+    {
+      "package": "com.sec.android.app.launcher",
+      "reason": "One UI Home, la pantalla de inicio: sin otro launcher el móvil se queda sin escritorio."
+    },
+    {
+      "package": "com.samsung.android.honeyboard",
+      "reason": "Teclado Samsung: el único teclado hasta que Gboard esté instalado y activo (regla 5)."
+    },
+    {
+      "package": "com.samsung.android.dialer",
+      "reason": "App Teléfono de Samsung: llamadas y marcador."
+    },
+    {
+      "package": "com.samsung.android.networkstack",
+      "reason": "Red de Samsung (Wi-Fi)."
+    },
+    {
+      "package": "com.samsung.android.ConnectivityOverlay",
+      "reason": "Necesario para el Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.ConnectivityUxOverlay",
+      "reason": "Icono y pantallas del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.resources",
+      "reason": "Recursos del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.h2e.resources",
+      "reason": "Configuración del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.resources.wifilock",
+      "reason": "Necesario para el Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.softap.resources",
+      "reason": "Zona Wi-Fi (compartir datos)."
+    },
+    {
+      "package": "com.samsung.android.mtp",
+      "reason": "Transferencia de archivos por USB de Samsung."
+    },
+    {
+      "package": "com.samsung.android.app.soundpicker",
+      "reason": "Elegir tono de llamada y de alarma."
+    }
   ],
   "critical_google_gms": [],
   "conditional_hardware_keep": [
-    { "package": "com.samsung.android.biometrics.app.setting", "reason": "Huella y reconocimiento facial." },
-    { "package": "com.sec.android.app.camera", "reason": "Cámara de Samsung: la única que usa todos los sensores del móvil." }
+    {
+      "package": "com.samsung.android.biometrics.app.setting",
+      "reason": "Huella y reconocimiento facial."
+    },
+    {
+      "package": "com.sec.android.app.camera",
+      "reason": "Cámara de Samsung: la única que usa todos los sensores del móvil."
+    },
+    {
+      "package": "com.samsung.android.cidmanager",
+      "reason": "Ajusta la región (CSC) según la SIM."
+    },
+    {
+      "package": "com.samsung.ssu",
+      "reason": "Desbloqueo de red y SIM."
+    }
   ]
 }

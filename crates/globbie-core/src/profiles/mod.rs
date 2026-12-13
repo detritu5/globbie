@@ -824,23 +824,34 @@ mod tests {
         }
     }
     #[test]
-    fn samsung_profile_is_read_only_and_has_no_vivo_packages() {
+    fn samsung_profile_confirms_a57_and_has_no_vivo_packages() {
         let p = bundled("samsung-oneui");
         assert!(!p.tested);
-        assert!(!p.allows_writes());
+        assert_eq!(p.match_rules.models, ["SM-A576B"]);
         assert!(validate_profile(&p).is_empty());
         let untouchable = p.all_untouchable();
         assert!(untouchable.contains("com.sec.android.app.launcher"));
         assert!(untouchable.contains("com.android.systemui"));
         let listed = p.listed_packages();
         assert!(!listed.iter().any(|pkg| pkg.starts_with("com.vivo.")));
-        for (tier, name) in p.debloat.tiers() {
-            assert!(
-                tier.packages.is_empty(),
-                "{name} debe esperar a la captura del A57"
-            );
-        }
         assert!(p.settings.installer_bypass_flags.is_empty());
+    }
+
+    #[test]
+    fn common_untouchables_cover_core_packages_seen_on_real_phones() {
+        let common = bundled("vivo-originos7").common_untouchable;
+        let names: BTreeSet<_> = common.iter().map(|p| p.package.as_str()).collect();
+        for pkg in [
+            "com.google.android.packageinstaller",
+            "com.android.shell",
+            "com.android.server.telecom",
+            "com.android.providers.telephony",
+            "com.google.android.ext.services",
+            "com.google.android.networkstack",
+            "com.google.android.connectivity.resources",
+        ] {
+            assert!(names.contains(pkg), "{pkg}");
+        }
     }
 
     #[test]

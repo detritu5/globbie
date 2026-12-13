@@ -437,8 +437,13 @@ mod tests {
     const SERIAL: &str = "R5CT123";
 
     fn fx(name: &str) -> String {
+        fx_in("x500", name)
+    }
+
+    fn fx_in(dir: &str, name: &str) -> String {
         let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/x500")
+            .join("tests/fixtures")
+            .join(dir)
             .join(name);
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
     }
@@ -451,11 +456,12 @@ mod tests {
         .unwrap()
     }
 
+    fn bundled_profile(id: &str) -> Profile {
+        profiles().into_iter().find(|p| p.id == id).unwrap()
+    }
+
     fn vivo_profile() -> Profile {
-        profiles()
-            .into_iter()
-            .find(|p| p.id == "vivo-originos7")
-            .unwrap()
+        bundled_profile("vivo-originos7")
     }
 
     fn key(args: &str) -> String {
@@ -473,6 +479,18 @@ mod tests {
         with_profile: bool,
         overrides: &[(&str, CommandOutput)],
     ) -> FakeRunner {
+        fixture_runner("x500", "vivo-originos7", getprop, with_profile, overrides)
+    }
+
+    /// Registra las salidas de `tests/fixtures/<dir>` con el perfil `profile_id`.
+    fn fixture_runner(
+        dir: &str,
+        profile_id: &str,
+        getprop: &str,
+        with_profile: bool,
+        overrides: &[(&str, CommandOutput)],
+    ) -> FakeRunner {
+        let fx = |name: &str| fx_in(dir, name);
         let r = FakeRunner::new();
         for (args, out) in overrides {
             r.on(&key(args), out.clone());
@@ -497,7 +515,7 @@ mod tests {
                 &fx(&format!("settings_list_{ns}.txt")),
             );
         }
-        let p = &vivo_profile();
+        let p = &bundled_profile(profile_id);
         let keys = if with_profile {
             p.setting_keys()
         } else {
@@ -511,7 +529,8 @@ mod tests {
             };
             let out = std::fs::read_to_string(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/fixtures/x500")
+                    .join("tests/fixtures")
+                    .join(dir)
                     .join(format!("settings_{ns}_{k}.txt")),
             )
             .unwrap_or_else(|_| "null\n".into());
@@ -522,7 +541,8 @@ mod tests {
             for pkg in p.listed_packages().intersection(&all) {
                 let out = std::fs::read_to_string(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("tests/fixtures/x500")
+                        .join("tests/fixtures")
+                        .join(dir)
                         .join(format!("pm_path_{pkg}.txt")),
                 )
                 .unwrap_or_else(|_| format!("package:/system/app/{pkg}/base.apk\n"));
@@ -530,7 +550,8 @@ mod tests {
                 if is_read_only_shell(&["dumpsys", "package", pkg]) {
                     let out = std::fs::read_to_string(
                         Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("tests/fixtures/x500")
+                            .join("tests/fixtures")
+                            .join(dir)
                             .join(format!("dumpsys_package_{pkg}.txt")),
                     )
                     .unwrap_or_else(|_| format!("Packages:\n  Package [{pkg}] (0):\n"));
@@ -551,6 +572,72 @@ mod tests {
             &profiles(),
             datetime!(2026-12-13 10:00:00 UTC),
         )
+    }
+
+    #[test]
+    fn captures_real_a57_fixture() {
+        let r = fixture_runner(
+            "a57",
+            "samsung-oneui",
+            &fx_in("a57", "getprop.txt"),
+            true,
+            &[],
+        );
+        let s = capture(&r).unwrap();
+        assert_eq!(
+            s.profile_match,
+            MatchResult::Supported {
+                profile_id: "samsung-oneui".into(),
+                tested: false
+            }
+        );
+        assert_eq!(s.device.model, "SM-A576B");
+        assert_eq!(s.device.rom_version.as_deref(), Some("90000"));
+        assert_eq!(s.packages.all.len(), 649);
+        assert_eq!(s.packages.system.len(), 473);
+        assert_eq!(s.packages.third_party.len(), 176);
+        assert_eq!(s.packages.disabled.len(), 14);
+        // Todos los intocables propios del perfil Samsung existen en el móvil real.
+        let p = bundled_profile("samsung-oneui");
+        for pkg in p
+            .untouchable
+            .critical_bootloop_and_permissions
+            .iter()
+            .chain(&p.untouchable.critical_ui_hardware_originos)
+            .chain(&p.untouchable.conditional_hardware_keep)
+        {
+            assert!(s.packages.all.contains(&pkg.package), "{}", pkg.package);
+        }
+        // El instalador de paquetes de este móvil es el de Google, y es intocable.
+        assert!(s
+            .packages
+            .all
+            .contains("com.google.android.packageinstaller"));
+        assert!(!s.packages.all.contains("com.android.packageinstaller"));
+        assert!(p
+            .all_untouchable()
+            .contains("com.google.android.packageinstaller"));
+    }
+
+    #[test]
+    fn samsung_debloat_lists_only_name_packages_seen_on_the_a57() {
+        let all = crate::adb::parse_package_list(&fx_in("a57", "pm_list_all.txt"));
+        let p = bundled_profile("samsung-oneui");
+        let mut total = 0;
+        for (tier, name) in p.debloat.tiers() {
+            for pkg in &tier.packages {
+                total += 1;
+                assert!(all.contains(&pkg.package), "{name}: {}", pkg.package);
+            }
+        }
+        assert!(total > 0);
+        assert!(!p
+            .debloat
+            .tier_1_telemetry_and_active_cn_bloat
+            .packages
+            .is_empty());
+        assert!(!p.debloat.tier_3_optional_ask_user.auto_execute);
+        assert!(!p.debloat.tier_4_keep_or_restrict_only.auto_execute);
     }
 
     #[test]

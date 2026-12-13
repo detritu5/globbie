@@ -8,9 +8,9 @@ Un perfil sin `models` confirmados no puede habilitar escrituras.
 Perfiles actuales:
 
 - `vivo-originos7`: Vivo con OriginOS 7 y Android 17 (ROM china). Listas teóricas.
-- `samsung-oneui`: Samsung con One UI 9 y Android 17 (móvil global). Solo reconoce
-  el móvil y guarda la copia: listas de limpieza vacías hasta revisar la copia del
-  Galaxy A57.
+- `samsung-oneui`: Samsung con One UI 9 y Android 17 (móvil global). Modelo confirmado:
+  Galaxy A57 (SM-A576B). Listas escritas con la copia real del A57 y cruzadas con
+  UAD-ng; teóricas hasta probarlas en el móvil.
 
 Las claves de las listas de intocables son las mismas en todos los perfiles aunque
 alguna lleve el nombre de Vivo (`critical_ui_hardware_originos` = interfaz y hardware

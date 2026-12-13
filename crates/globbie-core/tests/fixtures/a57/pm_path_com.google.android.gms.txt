@@ -1,0 +1,13 @@
+package:/data/app/~~x==/com.google.android.gms-x==/base.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_AdsDynamite_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_CronetDynamite_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_DynamiteLoader_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_DynamiteModulesA_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_DynamiteModulesC_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_GoogleCertificates_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_MapsDynamite_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_MeasurementDynamite_installtime.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_config.en.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_config.es.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_config.xxhdpi.apk
+package:/data/app/~~x==/com.google.android.gms-x==/split_maps_core_dynamite_ondemand.apk
