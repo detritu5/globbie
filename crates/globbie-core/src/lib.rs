@@ -1,0 +1,11 @@
+//! Núcleo de Globbie: lógica sin dependencias de Tauri.
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_is_set() {
+        assert!(!crate::VERSION.is_empty());
+    }
+}
