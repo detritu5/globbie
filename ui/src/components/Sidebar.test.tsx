@@ -99,3 +99,14 @@ test("con ajustes de instalador el paso 5 sigue como 'Próximamente'", () => {
   expect(installer).toHaveAttribute("data-status", "locked");
   expect(within(installer).getByText("Próximamente")).toBeInTheDocument();
 });
+
+test("el enlace a Restaurar e historial se activa en cuanto hay copia y abre el historial", () => {
+  render(<Sidebar />);
+  const link = screen.getByRole("button", { name: "Restaurar e historial" });
+  expect(link).toBeDisabled();
+  expect(screen.queryByText(/Restaurar e historial · Próximamente/)).not.toBeInTheDocument();
+  act(() => useStore.getState().completeBackup());
+  expect(link).toBeEnabled();
+  fireEvent.click(link);
+  expect(useStore.getState().historyOpen).toBe(true);
+});

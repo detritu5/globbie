@@ -14,12 +14,13 @@ import {
   type ItemResult,
   type Level,
   type PlanItem,
-  type Problem,
   type RestoreOutcome,
   type RestoreTarget,
   type StopReason,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
+import LostPanel from "../components/LostPanel";
+import RedAlertPanel, { Problems, RestoreButtons } from "../components/RedAlertPanel";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { useStore } from "../state/store";
@@ -58,23 +59,6 @@ function initialSelection(plan: DebloatPlan): Set<string> {
       .filter((it) => it.status.kind === "proposed" && it.status.detail.selected)
       .map((it) => it.package),
   );
-}
-
-export function problemText(p: Problem): string {
-  switch (p.kind) {
-    case "vital_missing":
-    case "vital_disabled":
-    case "keyboard_invalid":
-      return t(`problem.${p.kind}`, { pkg: p.detail });
-    case "new_crash":
-      return plural("problem.new_crash", p.detail.count, {
-        process: p.detail.process,
-        count: p.detail.count,
-      });
-    case "system_ui_down":
-    case "device_lost":
-      return t(`problem.${p.kind}`);
-  }
 }
 
 function resultText(r: ItemResult, level: Level): string {
@@ -258,28 +242,6 @@ function Results({ plan, outcome, level }: { plan: DebloatPlan; outcome: ApplyOu
   );
 }
 
-function Problems({ problems }: { problems: Problem[] }) {
-  return (
-    <ul className="problems">
-      {problems.map((p, i) => (
-        <li key={i}>{problemText(p)}</li>
-      ))}
-    </ul>
-  );
-}
-
-function LostPanel({ message }: { message: string }) {
-  return (
-    <div role="alert" className="debloat-lost">
-      <p>{message}</p>
-      <button type="button" className="primary" onClick={() => useStore.getState().backToConnect()}>
-        {t("debloat.reconnect")}
-      </button>
-      <ExportLogsButton />
-    </div>
-  );
-}
-
 /** Mensaje del motivo de parada, o `undefined` si no hay que volver a conectar. */
 function lostMessage(stop: StopReason | null): string | undefined {
   if (stop?.kind === "device_lost") return t("debloat.lost_applying");
@@ -459,20 +421,12 @@ export default function Debloat() {
       {phase.kind === "done" && (
         <>
           {stopped?.kind === "red_alert" && (
-            <div role="alert" className="red-alert">
-              <h3>{t("debloat.alert_title")}</h3>
-              <p>
-                <strong>{t("debloat.alert_no_reboot")}</strong>
-              </p>
-              <Problems problems={stopped.detail.problems} />
-              <p>{t("debloat.alert_hint")}</p>
-              <RestoreButtons
-                lastBatch={phase.outcome.batches.at(-1)}
-                working={restore.kind === "working"}
-                onRestore={(target) => void runRestore(target)}
-              />
-              <ExportLogsButton />
-            </div>
+            <RedAlertPanel
+              problems={stopped.detail.problems}
+              lastBatch={phase.outcome.batches.at(-1)}
+              working={restore.kind === "working"}
+              onRestore={(target) => void runRestore(target)}
+            />
           )}
           {stopped?.kind === "journal_failed" && (
             <div role="alert" className="stop-panel">
@@ -535,35 +489,6 @@ function ApplyingView({ plan, progress }: { plan: DebloatPlan; progress?: Debloa
           <p className="muted">{t("debloat.starting")}</p>
         </>
       )}
-    </div>
-  );
-}
-
-function RestoreButtons({
-  lastBatch,
-  working,
-  onRestore,
-}: {
-  lastBatch?: number;
-  working: boolean;
-  onRestore: (target: RestoreTarget) => void;
-}) {
-  return (
-    <div className="restore-actions">
-      {lastBatch !== undefined && (
-        <button
-          type="button"
-          className="primary"
-          disabled={working}
-          onClick={() => onRestore({ kind: "batch", detail: lastBatch })}
-        >
-          {t("debloat.restore_batch")}
-        </button>
-      )}
-      <button type="button" disabled={working} onClick={() => onRestore({ kind: "all" })}>
-        {t("debloat.restore_all")}
-      </button>
-      {working && <p className="muted">{t("debloat.restoring")}</p>}
     </div>
   );
 }

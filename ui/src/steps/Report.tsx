@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from "react";
+import { BUSY_ERROR, DEVICE_LOST_PREFIX, finalReport, type FinalReport } from "../api";
+import ExportLogsButton from "../components/ExportLogsButton";
+import LostPanel from "../components/LostPanel";
+import { t } from "../i18n/t";
+import { detail } from "../state/errors";
+import { useStore } from "../state/store";
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "failed"; message: string; detail?: string }
+  | { kind: "lost" }
+  | { kind: "ready"; report: FinalReport };
+
+/** Clave con plural: `<key>_one` o `<key>_other`. */
+const plural = (key: string, n: number) => t(`${key}_${n === 1 ? "one" : "other"}`, { n });
+
+/**
+ * Paso 9. Es el único sitio de la app que dice que se puede reiniciar, y solo con el
+ * veredicto `PASS_READY_TO_REBOOT`.
+ */
+export default function Report() {
+  const level = useStore((s) => s.level);
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const loadId = useRef(0);
+
+  const load = async () => {
+    const id = ++loadId.current;
+    setPhase({ kind: "loading" });
+    try {
+      const report = await finalReport();
+      if (id === loadId.current) setPhase({ kind: "ready", report });
+    } catch (e) {
+      if (id !== loadId.current) return;
+      const msg = detail(e);
+      if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost" });
+      else if (msg === BUSY_ERROR) setPhase({ kind: "failed", message: t("debloat.busy") });
+      else setPhase({ kind: "failed", message: t("report.failed"), detail: msg });
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    return () => {
+      loadId.current++;
+    };
+  }, []);
+
+  return (
+    <div className="debloat report">
+      {phase.kind === "loading" && (
+        <>
+          <div role="progressbar" aria-label={t("report.loading")} className="progress indeterminate" />
+          <p className="muted">{t("report.loading")}</p>
+        </>
+      )}
+
+      {phase.kind === "lost" && <LostPanel message={t("report.lost")} />}
+
+      {phase.kind === "failed" && (
+        <div role="alert">
+          <p>{phase.message}</p>
+          {phase.detail && level !== "novato" && (
+            <p className="muted">{t("debloat.failed_detail", { detail: phase.detail })}</p>
+          )}
+          <button type="button" className="primary" onClick={() => void load()}>
+            {t("report.retry")}
+          </button>
+          <ExportLogsButton />
+        </div>
+      )}
+
+      {phase.kind === "ready" && <Ready report={phase.report} />}
+    </div>
+  );
+}
+
+function Ready({ report }: { report: FinalReport }) {
+  const v = report.verdict;
+  return (
+    <>
+      {v.kind === "PASS_READY_TO_REBOOT" ? (
+        <section role="status" className="report-card pass">
+          <h3>{t("report.pass")}</h3>
+          <p className="muted">{t("report.model", { model: report.model })}</p>
+          <ul>
+            <li>{plural("report.uninstalled", report.uninstalled)}</li>
+            <li>{plural("report.disabled", report.disabled)}</li>
+            <li>{plural("report.restored", report.restored)}</li>
+          </ul>
+        </section>
+      ) : (
+        <section role="alert" className="report-card not-ready">
+          <h3>{t("report.not_ready")}</h3>
+          <p className="muted">{t("report.model", { model: report.model })}</p>
+          <p>{t("report.not_ready_hint")}</p>
+          <ul>
+            {v.detail.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <button type="button" className="primary" onClick={() => useStore.getState().setHistoryOpen(true)}>
+            {t("report.open_history")}
+          </button>
+        </section>
+      )}
+
+      {report.protected.length > 0 && (
+        <section className="tier-card protected">
+          <h3>{t("report.protected_title")}</h3>
+          <p className="muted">{t("report.protected_hint")}</p>
+          <ul>
+            {report.protected.map((pkg) => (
+              <li key={pkg}>
+                <code>{pkg}</code>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ExportLogsButton label={t("report.export")} hint={t("report.export_hint")} />
+    </>
+  );
+}

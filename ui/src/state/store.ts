@@ -25,6 +25,8 @@ interface State {
   device?: DeviceInfo;
   console: CommandRecord[];
   error?: string;
+  /** «Restaurar e historial» está abierto en lugar del paso actual. */
+  historyOpen: boolean;
 }
 
 interface Actions {
@@ -34,6 +36,7 @@ interface Actions {
   setDevice: (device?: DeviceInfo) => void;
   pushConsole: (rec: CommandRecord) => void;
   setError: (error?: string) => void;
+  setHistoryOpen: (open: boolean) => void;
   /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
   completePreparePc: () => void;
   /** Termina «Conectar el móvil»: lo marca hecho y deja activa «Copia de seguridad». */
@@ -47,7 +50,7 @@ interface Actions {
   continueAfterBackup: (summary: SnapshotSummary) => void;
   /** Termina «Limpieza»: la marca hecha y deja activo el «Informe final». */
   completeDebloat: () => void;
-  /** Vuelve a «Conectar el móvil» (se perdió el móvil) y olvida el móvil. */
+  /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
   backToConnect: () => void;
 }
 
@@ -70,6 +73,7 @@ export function initialState(): State {
     device: undefined,
     console: [],
     error: undefined,
+    historyOpen: false,
   };
 }
 
@@ -81,6 +85,7 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({ stepStatus: { ...s.stepStatus, [step]: status } })),
   setDevice: (device) => set({ device }),
   setError: (error) => set({ error }),
+  setHistoryOpen: (historyOpen) => set({ historyOpen }),
   completePreparePc: () =>
     set((s) => ({
       step: "connect",
@@ -118,6 +123,7 @@ export const useStore = create<State & Actions>((set) => ({
       return {
         step: "connect",
         device: undefined,
+        historyOpen: false,
         stepStatus: {
           ...s.stepStatus,
           connect: "active",

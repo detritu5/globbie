@@ -157,3 +157,18 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
 .results li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--border); }
 .results li:first-child { border-top: 0; }
 .results li[data-result="failed"] .muted { color: var(--danger); }
+
+.history-link:not(:disabled):hover, .history-link[aria-current="page"] { color: var(--accent); }
+.history .plan-row { align-items: center; }
+.history .plan-row button, .history .restore-actions button:not(.primary), .history .debloat-actions > button,
+.report .report-card button:not(.primary) { background: none; border: 1px solid var(--border); border-radius: 10px; padding: 6px 14px; }
+.history .plan-row[data-status="restored"] strong, .history .plan-row[data-status="protected"] strong { color: var(--muted); }
+.history .plan-row[data-status="pending"] .tag, .history .plan-row[data-status="failed"] .tag { color: var(--amber); border-color: var(--amber); }
+.report-card { border-radius: 14px; padding: 16px 20px; }
+.report-card h3 { font-family: var(--font-head); font-size: 20px; margin: 0 0 6px; }
+.report-card ul { margin: 8px 0; padding-left: 20px; }
+.report-card.pass { border: 2px solid var(--accent); background: rgba(61, 220, 151, 0.08); }
+.report-card.pass h3 { color: var(--accent); }
+.report-card.not-ready { border: 2px solid var(--amber); background: rgba(240, 180, 91, 0.08); }
+.report-card.not-ready h3 { color: var(--amber); }
+.tier-card.protected ul { margin: 6px 0 0; padding-left: 18px; }

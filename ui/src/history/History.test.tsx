@@ -1,0 +1,205 @@
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { beforeEach, vi } from "vitest";
+import History from "./History";
+import * as api from "../api";
+import { useStore, initialState } from "../state/store";
+
+vi.mock("../api");
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+
+const installed = { installed: true, disabled: false };
+
+function change(
+  id: number,
+  batch: number,
+  pkg: string,
+  name: string | null,
+  status: api.ChangeStatus,
+  restored = false,
+  action: api.Action = "uninstall",
+): api.HistoryItem {
+  return {
+    entry: {
+      id,
+      batch,
+      ts: `2026-12-13T1${batch}:00:00Z`,
+      session: "20261213-100000",
+      package: pkg,
+      name,
+      action,
+      original: installed,
+      status,
+    },
+    restored,
+  };
+}
+
+const done = (fallback = false): api.ChangeStatus => ({
+  kind: "done",
+  detail: { after: { installed: fallback, disabled: fallback }, fallback },
+});
+
+const view: api.HistoryView = {
+  items: [
+    change(1, 1, "com.facebook.appmanager", "Facebook App Manager", done()),
+    change(2, 1, "com.samsung.android.ardrawing", "AR Doodle", done(true)),
+    change(3, 1, "com.samsung.android.app.tips", "Consejos", {
+      kind: "protected",
+      detail: { detail: "Failure [DELETE_FAILED_INTERNAL_ERROR]" },
+    }),
+    change(4, 2, "com.samsung.android.bixby.agent", "Bixby", { kind: "pending" }, false, "disable"),
+    change(5, 2, "com.samsung.android.game.gos", "Game Optimizing", done(), true),
+    change(6, 2, "com.samsung.android.kidsinstaller", null, { kind: "failed", detail: { detail: "timeout" } }),
+    // Lote sin nada que deshacer: protegido y ya restaurado.
+    change(7, 3, "com.samsung.android.app.spage", "Samsung Free", {
+      kind: "protected",
+      detail: { detail: "SecurityException" },
+    }),
+    change(8, 3, "com.samsung.android.arzone", "AR Zone", done(), true),
+  ],
+  skipped_lines: 0,
+};
+
+const okOutcome = (restored: string[]): api.RestoreOutcome => ({
+  restored,
+  failed: [],
+  postcheck: { problems: [] },
+  stopped: null,
+});
+
+function setup() {
+  useStore.setState({ ...initialState(), historyOpen: true });
+  render(<History />);
+}
+
+const row = (name: string) => screen.getByText(name).closest("li")!;
+const batchCard = (n: number) => screen.getByRole("heading", { name: new RegExp(`^Lote ${n} ·`) }).closest("section")!;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.history).mockResolvedValue(view);
+});
+
+test("los cambios pendientes salen como 'Sin confirmar'", async () => {
+  setup();
+  expect(await screen.findByText("Bixby")).toBeInTheDocument();
+  expect(
+    screen.getByText("Restaura antes de reiniciar si algo va mal. Funciona mientras el móvil esté conectado."),
+  ).toBeInTheDocument();
+  expect(within(row("Bixby")).getByText("Sin confirmar")).toBeInTheDocument();
+  expect(within(row("Facebook App Manager")).getByText("Desinstalado")).toBeInTheDocument();
+  expect(within(row("AR Doodle")).getByText("Desactivado (no se dejó desinstalar)")).toBeInTheDocument();
+  expect(within(row("Consejos")).getByText("Protegido por el sistema")).toBeInTheDocument();
+  expect(within(row("Game Optimizing")).getByText("Restaurado")).toBeInTheDocument();
+  // Sin nombre sale el paquete.
+  expect(within(row("com.samsung.android.kidsinstaller")).getByText("No se pudo cambiar")).toBeInTheDocument();
+  // Lotes de más reciente a más antiguo.
+  const headings = screen.getAllByRole("heading", { name: /^Lote \d+ ·/ }).map((h) => h.textContent);
+  expect(headings.map((h) => h!.split(" ·")[0])).toEqual(["Lote 3", "Lote 2", "Lote 1"]);
+  expect(screen.queryByText(/líneas? del historial/)).not.toBeInTheDocument();
+});
+
+test("deshacer un cambio llama a restore_changes con {kind:'change', id}", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["com.samsung.android.ardrawing"]));
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Deshacer AR Doodle" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "change", detail: 2 }));
+  expect(await screen.findByText("Restaurado 1 cambio.")).toBeInTheDocument();
+  // Tras restaurar se vuelve a leer el historial.
+  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(2));
+});
+
+test("los protegidos y los ya restaurados no tienen 'Deshacer'", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome([]));
+  setup();
+  await screen.findByText("Bixby");
+  for (const name of ["Consejos", "Game Optimizing", "Samsung Free", "AR Zone"]) {
+    expect(within(row(name)).queryByRole("button")).not.toBeInTheDocument();
+  }
+  for (const name of ["Facebook App Manager", "AR Doodle", "Bixby", "com.samsung.android.kidsinstaller"]) {
+    expect(within(row(name)).getByRole("button", { name: `Deshacer ${name}` })).toHaveTextContent("Deshacer");
+  }
+  // El lote 3 no tiene nada que deshacer.
+  expect(within(batchCard(3)).queryByRole("button", { name: "Deshacer este lote" })).not.toBeInTheDocument();
+  fireEvent.click(within(batchCard(1)).getByRole("button", { name: "Deshacer este lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 1 }));
+});
+
+test("restaurar todo pide confirmación", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["a", "b"]));
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar todo" }));
+  expect(api.restoreChanges).not.toHaveBeenCalled();
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Volver" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(api.restoreChanges).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar todo" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sí, restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  expect(api.restoreChanges).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("Restaurados 2 cambios.")).toBeInTheDocument();
+});
+
+test("avisa de las líneas dañadas del historial", async () => {
+  vi.mocked(api.history).mockResolvedValue({ ...view, skipped_lines: 3 });
+  setup();
+  expect(
+    await screen.findByText(
+      "Hay 3 líneas del historial dañadas que no se pueden mostrar. Exporta los registros si necesitas revisarlas.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
+});
+
+test("una alerta roja al restaurar muestra el panel rojo y nunca invita a reiniciar", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValueOnce({
+    restored: ["com.samsung.android.ardrawing"],
+    failed: [],
+    postcheck: null,
+    stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+  });
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Deshacer AR Doodle" }));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
+  expect(
+    screen.getByText("La pantalla del sistema (barra de estado y ajustes rápidos) no está funcionando."),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(2));
+  const text = (document.body.textContent ?? "").replaceAll("No reinicies", "");
+  expect(text).not.toMatch(/reinici/i);
+
+  vi.mocked(api.restoreChanges).mockResolvedValueOnce(okOutcome([]));
+  const panel = screen.getByText("Algo no va bien.").closest("[role=alert]") as HTMLElement;
+  // El último lote con algo que deshacer es el 2.
+  fireEvent.click(within(panel).getByRole("button", { name: "Restaurar el último lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenLastCalledWith({ kind: "batch", detail: 2 }));
+});
+
+test("si se pierde el móvil vuelve a Conectar el móvil y cierra el historial", async () => {
+  vi.mocked(api.history).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo.`);
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("connect");
+  expect(s.historyOpen).toBe(false);
+});
+
+test("con BUSY_ERROR o nada que restaurar muestra el aviso sin romperse", async () => {
+  vi.mocked(api.restoreChanges).mockRejectedValueOnce(api.BUSY_ERROR);
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Deshacer Bixby" }));
+  expect(await screen.findByText("Ya hay cambios en marcha. Espera a que terminen.")).toBeInTheDocument();
+  vi.mocked(api.restoreChanges).mockRejectedValueOnce(api.NOTHING_TO_RESTORE_ERROR);
+  fireEvent.click(screen.getByRole("button", { name: "Deshacer Bixby" }));
+  expect(await screen.findByText("No hay cambios que restaurar.")).toBeInTheDocument();
+  expect(screen.getByText("Bixby")).toBeInTheDocument();
+});
+
+test("'Cerrar el historial' vuelve al paso", async () => {
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Cerrar el historial" }));
+  expect(useStore.getState().historyOpen).toBe(false);
+});

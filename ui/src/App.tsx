@@ -6,6 +6,8 @@ import Backup from "./steps/Backup";
 import ConnectPhone from "./steps/ConnectPhone";
 import Debloat from "./steps/Debloat";
 import PreparePc from "./steps/PreparePc";
+import Report from "./steps/Report";
+import History from "./history/History";
 import { t } from "./i18n/t";
 import { detail } from "./state/errors";
 import { useStore } from "./state/store";
@@ -20,6 +22,7 @@ export default function App() {
   const step = useStore((s) => s.step);
   const lines = useStore((s) => s.console);
   const error = useStore((s) => s.error);
+  const historyOpen = useStore((s) => s.historyOpen);
   const setError = useStore((s) => s.setError);
   const completePreparePc = useStore((s) => s.completePreparePc);
   const completeConnect = useStore((s) => s.completeConnect);
@@ -58,8 +61,10 @@ export default function App() {
           </div>
         )}
         <main className="stage">
-          <h2>{t(`step.${step}`)}</h2>
-          {step === "prepare_pc" ? (
+          <h2>{historyOpen ? t("history.link") : t(`step.${step}`)}</h2>
+          {historyOpen ? (
+            <History />
+          ) : step === "prepare_pc" ? (
             <PreparePc onDone={completePreparePc} />
           ) : step === "connect" ? (
             <ConnectPhone onDone={completeConnect} />
@@ -67,6 +72,8 @@ export default function App() {
             <Backup />
           ) : step === "debloat" ? (
             <Debloat />
+          ) : step === "report" ? (
+            <Report />
           ) : (
             <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
           )}

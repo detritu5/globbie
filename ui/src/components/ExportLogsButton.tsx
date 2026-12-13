@@ -25,8 +25,14 @@ export async function exportSessionTo(defaultPath: string): Promise<string | nul
   return dest;
 }
 
-/** Exportar los registros para pedir ayuda cuando algo falla. Lo ven todos los niveles. */
-export default function ExportLogsButton() {
+/**
+ * Exportar los registros (la sesión entera, con `report.json` si ya hay informe). Por defecto,
+ * para pedir ayuda cuando algo falla. Lo ven todos los niveles.
+ */
+export default function ExportLogsButton({
+  label = t("export_logs.button"),
+  hint = t("export_logs.hint"),
+}: { label?: string; hint?: string } = {}) {
   const [exportedTo, setExportedTo] = useState<string | undefined>();
 
   const run = async () => {
@@ -40,9 +46,9 @@ export default function ExportLogsButton() {
 
   return (
     <div className="export-logs">
-      <p className="muted">{t("export_logs.hint")}</p>
+      <p className="muted">{hint}</p>
       <button type="button" onClick={() => void run()}>
-        {t("export_logs.button")}
+        {label}
       </button>
       {exportedTo && <p role="status">{t("export_logs.done", { path: exportedTo })}</p>}
     </div>

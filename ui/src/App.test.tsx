@@ -51,3 +51,17 @@ test("si fallan los ajustes o la consola se avisa con un aviso que se puede cerr
   fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+test("el enlace de la barra lateral abre Restaurar e historial y se puede cerrar", async () => {
+  vi.mocked(api.history).mockResolvedValue({ items: [], skipped_lines: 0 });
+  useStore.setState({ ...initialState(), step: "debloat" });
+  useStore.getState().completeBackup();
+  vi.mocked(api.debloatPlan).mockReturnValue(new Promise(() => {}));
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar e historial" }));
+  expect(await screen.findByRole("heading", { name: "Restaurar e historial" })).toBeInTheDocument();
+  await waitFor(() => expect(api.history).toHaveBeenCalled());
+  expect(await screen.findByText("Todavía no hay cambios en este móvil.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar el historial" }));
+  expect(screen.getByRole("heading", { name: "Limpieza" })).toBeInTheDocument();
+});

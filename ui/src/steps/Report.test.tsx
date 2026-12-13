@@ -1,0 +1,96 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { beforeEach, vi } from "vitest";
+import Report from "./Report";
+import * as api from "../api";
+import { useStore, initialState } from "../state/store";
+
+vi.mock("../api");
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+
+const base: api.FinalReport = {
+  verdict: { kind: "PASS_READY_TO_REBOOT" },
+  model: "SM-A576B",
+  uninstalled: 12,
+  disabled: 1,
+  protected: ["com.samsung.android.app.tips", "com.samsung.android.app.spage"],
+  failed: [],
+  pending: [],
+  restored: 2,
+  postcheck: { problems: [] },
+};
+
+const notReady: api.FinalReport = {
+  ...base,
+  verdict: {
+    kind: "not_ready",
+    detail: {
+      reasons: [
+        "Todavía no se ha comprobado el móvil después de los cambios.",
+        "Hay cambios que fallaron: com.samsung.android.kidsinstaller.",
+      ],
+    },
+  },
+};
+
+/** El texto de la página sin «No reinicies»: no debe quedar ninguna otra mención a reiniciar. */
+const rebootMentions = () => (document.body.textContent ?? "").replaceAll("No reinicies", "");
+
+function setup() {
+  useStore.setState({ ...initialState(), step: "report" });
+  render(<Report />);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+test("el informe solo dice que se puede reiniciar con PASS_READY_TO_REBOOT", async () => {
+  vi.mocked(api.finalReport).mockResolvedValue(base);
+  setup();
+  expect(await screen.findByText("Todo en orden. Ya puedes reiniciar el móvil.")).toBeInTheDocument();
+  expect(api.finalReport).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("12 apps desinstaladas")).toBeInTheDocument();
+  expect(screen.getByText("1 app desactivada")).toBeInTheDocument();
+  expect(screen.getByText("2 cambios restaurados")).toBeInTheDocument();
+  expect(screen.getByText("Protegidos por el sistema")).toBeInTheDocument();
+  expect(screen.getByText("One UI no deja quitar estas apps sin root; se quedan como estaban.")).toBeInTheDocument();
+  expect(screen.getByText("com.samsung.android.app.spage")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar los registros" })).toBeInTheDocument();
+});
+
+test("el informe NotReady lista los motivos y abre el historial", async () => {
+  vi.mocked(api.finalReport).mockResolvedValue(notReady);
+  setup();
+  expect(
+    await screen.findByText("Todavía no se ha comprobado el móvil después de los cambios."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Hay cambios que fallaron: com.samsung.android.kidsinstaller.")).toBeInTheDocument();
+  expect(screen.queryByText("Todo en orden. Ya puedes reiniciar el móvil.")).not.toBeInTheDocument();
+  expect(rebootMentions()).not.toMatch(/reinici/i);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Restaurar e historial" }));
+  expect(useStore.getState().historyOpen).toBe(true);
+});
+
+test("sin protegidos no sale la lista", async () => {
+  vi.mocked(api.finalReport).mockResolvedValue({ ...base, protected: [] });
+  setup();
+  await screen.findByText("Todo en orden. Ya puedes reiniciar el móvil.");
+  expect(screen.queryByText("Protegidos por el sistema")).not.toBeInTheDocument();
+});
+
+test("con BUSY_ERROR lo dice y deja reintentar", async () => {
+  vi.mocked(api.finalReport).mockRejectedValueOnce(api.BUSY_ERROR).mockResolvedValueOnce(base);
+  setup();
+  expect(await screen.findByText("Ya hay cambios en marcha. Espera a que terminen.")).toBeInTheDocument();
+  expect(rebootMentions()).not.toMatch(/reinici/i);
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByText("Todo en orden. Ya puedes reiniciar el móvil.")).toBeInTheDocument();
+  await waitFor(() => expect(api.finalReport).toHaveBeenCalledTimes(2));
+});
+
+test("si se pierde el móvil ofrece volver a conectar", async () => {
+  vi.mocked(api.finalReport).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo.`);
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
+  expect(useStore.getState().step).toBe("connect");
+});
