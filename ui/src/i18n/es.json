@@ -73,6 +73,7 @@
   "guide.progress": "Progreso de la guía",
   "guide.go_to": "Ir a la diapositiva {n}",
   "guide.illustration_frame": "Pantalla del móvil",
+  "connect.brand": "¿Qué móvil tienes?",
   "connect.status": "Estado del móvil",
   "connect.waiting": "Esperando a que el móvil responda…",
   "connect.no_device": "Conecta el móvil con un cable de datos",

@@ -1,0 +1,18 @@
+{
+  "_nota": "Lista TEÓRICA (13 dic 2026): se revisa con la copia de solo lectura del Samsung A57 de Detri antes de usarla. Se suma a los intocables de _common. Ante la duda, un paquete se queda aquí.",
+  "critical_bootloop_and_permissions": [
+    { "package": "com.sec.android.app.SecSetupWizard", "reason": "Asistente de configuración de Samsung: sin él el móvil se queda atascado tras un restablecimiento." },
+    { "package": "com.samsung.android.app.telephonyui", "reason": "Interfaz de telefonía de Samsung: SIM, red móvil y llamadas." },
+    { "package": "com.samsung.android.incallui", "reason": "Pantalla de llamada de Samsung: sin ella no se pueden atender llamadas." }
+  ],
+  "critical_ui_hardware_originos": [
+    { "package": "com.sec.android.app.launcher", "reason": "One UI Home, la pantalla de inicio: sin otro launcher el móvil se queda sin escritorio." },
+    { "package": "com.samsung.android.honeyboard", "reason": "Teclado Samsung: el único teclado hasta que Gboard esté instalado y activo (regla 5)." },
+    { "package": "com.samsung.android.dialer", "reason": "App Teléfono de Samsung: llamadas y marcador." }
+  ],
+  "critical_google_gms": [],
+  "conditional_hardware_keep": [
+    { "package": "com.samsung.android.biometrics.app.setting", "reason": "Huella y reconocimiento facial." },
+    { "package": "com.sec.android.app.camera", "reason": "Cámara de Samsung: la única que usa todos los sensores del móvil." }
+  ]
+}

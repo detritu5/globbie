@@ -1,0 +1,19 @@
+{
+  "id": "samsung-oneui",
+  "display_name": "Samsung · One UI 9",
+  "tested": false,
+  "match": {
+    "brand": ["samsung"],
+    "models": [],
+    "android_major": 17,
+    "rom_props": ["ro.build.version.oneui"],
+    "rom_pattern": "^9\\d{4}$"
+  },
+  "soc_props": ["ro.soc.manufacturer", "ro.hardware", "ro.board.platform"],
+  "files": {
+    "untouchable": "packages_untouchable_samsung.json",
+    "debloat": "packages_debloat_samsung.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

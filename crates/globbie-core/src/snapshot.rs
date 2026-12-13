@@ -451,6 +451,13 @@ mod tests {
         .unwrap()
     }
 
+    fn vivo_profile() -> Profile {
+        profiles()
+            .into_iter()
+            .find(|p| p.id == "vivo-originos7")
+            .unwrap()
+    }
+
     fn key(args: &str) -> String {
         format!("adb -s {SERIAL} shell {args}")
     }
@@ -490,7 +497,7 @@ mod tests {
                 &fx(&format!("settings_list_{ns}.txt")),
             );
         }
-        let p = &profiles()[0];
+        let p = &vivo_profile();
         let keys = if with_profile {
             p.setting_keys()
         } else {
@@ -794,7 +801,7 @@ mod tests {
         let calls = r.calls();
         assert!(calls.contains(&key("dumpsys package com.vivo.appfilter")));
         let all = &s.packages.all;
-        let listed = profiles()[0].listed_packages();
+        let listed = vivo_profile().listed_packages();
         let missing: Vec<_> = listed.difference(all).collect();
         assert!(!missing.is_empty());
         for pkg in missing {

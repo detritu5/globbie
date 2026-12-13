@@ -177,7 +177,15 @@ impl Profile {
         for (tier, _) in self.debloat.tiers() {
             set.extend(tier.packages.iter().map(|p| p.package.clone()));
         }
-        set.insert("com.vivo.appfilter".to_string());
+        // El filtro de instalación de Vivo se lee siempre en los perfiles de Vivo.
+        if self
+            .match_rules
+            .brand
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case("vivo"))
+        {
+            set.insert("com.vivo.appfilter".to_string());
+        }
         collect_packages(&self.apps, &mut set);
         set
     }
@@ -575,12 +583,16 @@ mod tests {
         load_profiles(Path::new(PROFILES_DIR)).unwrap()
     }
 
+    fn bundled(id: &str) -> Profile {
+        vivo().into_iter().find(|p| p.id == id).unwrap()
+    }
+
     #[test]
     fn bundled_profiles_load_and_validate() {
         let profiles = vivo();
-        assert_eq!(profiles.len(), 1);
-        let p = &profiles[0];
-        assert_eq!(p.id, "vivo-originos7");
+        let ids: Vec<_> = profiles.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["samsung-oneui", "vivo-originos7"]);
+        let p = &bundled("vivo-originos7");
         assert!(validate_profile(p).is_empty());
         let untouchable = p.all_untouchable();
         assert!(untouchable.contains("com.vivo.abe"));
@@ -729,7 +741,7 @@ mod tests {
 
     #[test]
     fn model_not_in_list_is_unsupported() {
-        let mut profiles = vivo();
+        let mut profiles = vec![bundled("vivo-originos7")];
         profiles[0].match_rules.models = vec!["V2500".into()];
         let m = match_profile(
             &profiles,
@@ -748,7 +760,7 @@ mod tests {
         let m = match_profile(
             &vivo(),
             &props(&[
-                ("ro.product.brand", "samsung"),
+                ("ro.product.brand", "xiaomi"),
                 ("ro.build.version.release", "17"),
             ]),
         );
@@ -778,7 +790,7 @@ mod tests {
 
     #[test]
     fn optional_call_recorders_are_exclusive() {
-        let p = &vivo()[0];
+        let p = &bundled("vivo-originos7");
         let opt = p.apps["optional_apps"].as_array().unwrap();
         assert_eq!(opt.len(), 2);
         assert_eq!(opt[0]["exclusive_group"], opt[1]["exclusive_group"]);
@@ -811,6 +823,85 @@ mod tests {
             other => panic!("{other:?}"),
         }
     }
+    #[test]
+    fn samsung_profile_is_read_only_and_has_no_vivo_packages() {
+        let p = bundled("samsung-oneui");
+        assert!(!p.tested);
+        assert!(!p.allows_writes());
+        assert!(validate_profile(&p).is_empty());
+        let untouchable = p.all_untouchable();
+        assert!(untouchable.contains("com.sec.android.app.launcher"));
+        assert!(untouchable.contains("com.android.systemui"));
+        let listed = p.listed_packages();
+        assert!(!listed.iter().any(|pkg| pkg.starts_with("com.vivo.")));
+        for (tier, name) in p.debloat.tiers() {
+            assert!(
+                tier.packages.is_empty(),
+                "{name} debe esperar a la captura del A57"
+            );
+        }
+        assert!(p.settings.installer_bypass_flags.is_empty());
+    }
+
+    #[test]
+    fn matches_samsung_android17_oneui9() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "samsung"),
+                ("ro.product.model", "SM-A576B"),
+                ("ro.build.version.release", "17"),
+                ("ro.build.version.oneui", "90000"),
+            ]),
+        );
+        assert_eq!(
+            m,
+            MatchResult::Supported {
+                profile_id: "samsung-oneui".into(),
+                tested: false
+            }
+        );
+    }
+
+    #[test]
+    fn samsung_on_android_16_is_unsupported_version() {
+        let m = match_profile(
+            &vivo(),
+            &props(&[
+                ("ro.product.brand", "samsung"),
+                ("ro.build.version.release", "16"),
+                ("ro.build.version.oneui", "80500"),
+            ]),
+        );
+        assert!(matches!(
+            m,
+            MatchResult::UnsupportedVersion { ref profile_id, .. } if profile_id == "samsung-oneui"
+        ));
+    }
+
+    #[test]
+    fn bundled_samsung_guide_loads() {
+        let g = load_guide(Path::new(PROFILES_DIR), "samsung-oneui", "connect-usb").unwrap();
+        assert_eq!(g.id, "connect-usb");
+        assert_eq!(g.slides.len(), 5);
+        for s in &g.slides {
+            assert!(s.svg.starts_with("<svg"), "{}", s.illustration);
+            assert!(
+                !s.svg.contains("vivo") && !s.svg.contains("OriginOS"),
+                "{}",
+                s.illustration
+            );
+            assert!(!s.title.is_empty() && !s.body.is_empty());
+            if let Some(r) = &s.highlight {
+                assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 100.0 && r.y + r.h <= 100.0);
+            }
+        }
+        assert!(g
+            .slides
+            .iter()
+            .any(|s| s.body.iter().any(|l| l.contains("Bloqueador automático"))));
+    }
+
     #[test]
     fn bundled_guides_load() {
         let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "connect-usb").unwrap();

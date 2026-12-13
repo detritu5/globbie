@@ -1,0 +1,7 @@
+{
+  "_nota": "Vacío a propósito: las listas de limpieza de Samsung (One UI) se escriben con la copia de solo lectura del A57 y se contrastan con UAD-ng antes de usarlas. Un móvil global no tiene bloatware chino; aquí irán apps de Samsung, de Microsoft o del operador que se puedan quitar.",
+  "tier_1_telemetry_and_active_cn_bloat": { "auto_execute": false, "packages": [] },
+  "tier_2_cn_plugins_and_setup_junk": { "auto_execute": false, "packages": [] },
+  "tier_3_optional_ask_user": { "auto_execute": false, "packages": [] },
+  "tier_4_keep_or_restrict_only": { "auto_execute": false, "packages": [] }
+}

@@ -85,6 +85,9 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
 
 .connect { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
 .connect-guide { flex: 2 1 560px; min-width: 0; }
+.brand-picker { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
+.brand-picker button { padding: 6px 16px; background: none; border: 0; }
+.brand-picker button.on { background: var(--accent); color: var(--bg); font-weight: 600; }
 .connect-status { flex: 1 1 260px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
   padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .connect-status p { margin: 0; line-height: 1.5; }
