@@ -14,6 +14,7 @@ use state::{AppState, SessionSlot, TauriSink};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // %LOCALAPPDATA%\Globbie en Windows (no la carpeta con el identificador).
             let data_root = app.path().local_data_dir()?.join("Globbie");

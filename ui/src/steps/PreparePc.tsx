@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   acceptSdkLicense,
   installPlatformTools,
+  openExternal,
   onInstallProgress,
   toolchainStatus,
   type CandidateDto,
@@ -16,12 +17,12 @@ const TERMS_URL = "https://developer.android.com/studio/terms";
 
 type Phase =
   | { kind: "checking" }
-  | { kind: "selecting" }
+  | { kind: "selecting"; status: ToolchainStatusDto }
   | { kind: "result"; status: ToolchainStatusDto }
   | { kind: "downloading"; status: ToolchainStatusDto }
   | { kind: "check_error"; message: string }
   | { kind: "download_error"; status: ToolchainStatusDto; message: string }
-  | { kind: "done" };
+  | { kind: "done"; status: ToolchainStatusDto };
 
 /** Sin descarga: el adb que hay ya sirve (al día, o no se sabe la última pero hay uno con versión). */
 function usableAsIs(s: ToolchainStatusDto): boolean {
@@ -73,9 +74,9 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
-  const finish = useCallback(() => {
+  const finish = useCallback((status: ToolchainStatusDto) => {
     if (!mounted.current) return;
-    setPhase({ kind: "done" });
+    setPhase({ kind: "done", status });
     onDoneRef.current();
   }, []);
 
@@ -86,9 +87,9 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
       if (!mounted.current) return;
       if (usableAsIs(status)) {
         // El backend elige el adb y para los servidores ajenos; en este estado no descarga nada.
-        setPhase({ kind: "selecting" });
+        setPhase({ kind: "selecting", status });
         await installPlatformTools();
-        finish();
+        finish(status);
       } else {
         setPhase({ kind: "result", status });
       }
@@ -106,7 +107,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
           await acceptSdkLicense(status.license_sha256);
         }
         await installPlatformTools();
-        finish();
+        finish(status);
       } catch (e) {
         if (mounted.current) setPhase({ kind: "download_error", status, message: detail(e) });
       }
@@ -141,9 +142,21 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
     case "checking":
       return <p className="muted">{t("prepare.checking")}</p>;
     case "selecting":
-      return <p className="muted">{t("prepare.selecting")}</p>;
+      return (
+        <div>
+          <p>{resultSentence(phase.status)}</p>
+          {showList && <CandidateList candidates={phase.status.candidates} />}
+          <p className="muted">{t("prepare.selecting")}</p>
+        </div>
+      );
     case "done":
-      return <p>{t("prepare.done")}</p>;
+      return (
+        <div>
+          <p>{resultSentence(phase.status)}</p>
+          {showList && <CandidateList candidates={phase.status.candidates} />}
+          <p>{t("prepare.done")}</p>
+        </div>
+      );
     case "check_error":
       return (
         <div>
@@ -218,7 +231,15 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
           {needsDownload && !hasLicense && (
             <section>
               <p>{t("prepare.license.unavailable")}</p>
-              <a href={TERMS_URL} target="_blank" rel="noreferrer">
+              <a
+                href={TERMS_URL}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void openExternal(TERMS_URL).catch((err) =>
+                    useStore.getState().setError(t("error.open_link", { detail: detail(err) })),
+                  );
+                }}
+              >
                 {t("prepare.license.link")}
               </a>
               <button type="button" onClick={() => void check()}>

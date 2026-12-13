@@ -1,6 +1,7 @@
 // Envoltorio tipado de los comandos y eventos de Tauri (src-tauri/src/commands.rs).
 // Tauri convierte los argumentos camelCase a snake_case de Rust.
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 
 export type Level = "novato" | "intermedio" | "avanzado";
@@ -106,3 +107,6 @@ export async function onConsoleLine(cb: (rec: CommandRecord) => void): Promise<(
 export async function onInstallProgress(cb: (p: InstallProgress) => void): Promise<() => void> {
   return listen<InstallProgress>("install-progress", (e) => cb(e.payload));
 }
+
+/** Abre un enlace en el navegador del sistema. */
+export const openExternal = (url: string) => openUrl(url);

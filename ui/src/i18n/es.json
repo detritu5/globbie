@@ -37,6 +37,7 @@
   "error.level": "No se pudo guardar el nivel: {detail}",
   "error.settings": "No se pudieron leer los ajustes: {detail}",
   "error.console": "No se pudo abrir la consola: {detail}",
+  "error.open_link": "No se pudo abrir el enlace: {detail}",
   "error.dismiss": "Cerrar aviso",
   "console.exit": "código {code}",
   "prepare.checking": "Comprobando las herramientas de Android…",

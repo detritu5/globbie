@@ -104,3 +104,53 @@ test("intermedio ve las rutas de los adb encontrados; novato no", async () => {
   expect(await screen.findByText(studio.path)).toBeInTheDocument();
   expect(screen.getByText(/Android Studio \(no se toca\)/)).toBeInTheDocument();
 });
+
+test("al estar al día muestra la frase del resultado", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "up_to_date", current: cand(), candidates: [cand()], license_text: null }),
+  );
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText("Ya tienes la última versión (37.0.3)")).toBeInTheDocument();
+});
+
+test("en la ruta automática intermedio ve las rutas", async () => {
+  useStore.setState({ level: "intermedio" });
+  vi.mocked(api.installPlatformTools).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "up_to_date", current: cand(), candidates: [cand()], license_text: null }),
+  );
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText(cand().path)).toBeInTheDocument();
+});
+
+test("si no se sabe la última, lo dice", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "latest_unknown", latest: null, current: cand({ version: "33.0.1" }), candidates: [cand({ version: "33.0.1" })] }),
+  );
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(
+    await screen.findByText("No he podido saber cuál es la última; usaré la que tienes"),
+  ).toBeInTheDocument();
+});
+
+test("si falla la selección del adb muestra el error y Reintentar sin llamar a onDone", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "up_to_date", current: cand(), candidates: [cand()], license_text: null }),
+  );
+  vi.mocked(api.installPlatformTools).mockRejectedValue("no se pudo elegir el adb");
+  const onDone = vi.fn();
+  render(<PreparePc onDone={onDone} />);
+  expect(await screen.findByText(/no se pudo elegir el adb/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+test("sin texto de licencia ofrece el enlace oficial y Reintentar, sin Descargar", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_text: null, license_sha256: null }));
+  render(<PreparePc onDone={vi.fn()} />);
+  const link = await screen.findByRole("link", { name: "Ver los términos oficiales" });
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Descargar" })).not.toBeInTheDocument();
+  fireEvent.click(link);
+  expect(api.openExternal).toHaveBeenCalledWith("https://developer.android.com/studio/terms");
+});
