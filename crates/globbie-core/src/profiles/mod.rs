@@ -644,7 +644,37 @@ mod tests {
         for pkg in UAD_RECOMMENDED_NOT_LISTED_ON_A57 {
             assert!(listed.contains(*pkg), "{pkg} sin clasificar");
         }
-        assert!(p.all_untouchable().contains("com.samsung.faceservice"));
+        let tier4: Vec<&str> = p
+            .debloat
+            .tier_4_keep_or_restrict_only
+            .packages
+            .iter()
+            .map(|e| e.package.as_str())
+            .collect();
+        let tier3: Vec<&str> = p
+            .debloat
+            .tier_3_optional_ask_user
+            .packages
+            .iter()
+            .map(|e| e.package.as_str())
+            .collect();
+        for pkg in [
+            "com.samsung.ipservice",
+            "com.skms.android.agent",
+            "com.monotype.android.font.foundation",
+        ] {
+            assert!(tier4.contains(&pkg), "{pkg} debe estar en el Tier 4");
+            assert!(!tier3.contains(&pkg), "{pkg} no debe estar en el Tier 3");
+        }
+        let untouchable = p.all_untouchable();
+        for pkg in [
+            "com.samsung.faceservice",
+            "com.sec.location.nsflp2",
+            "com.samsung.android.samsungpositioning",
+            "com.samsung.sec.android.teegris.tui_service",
+        ] {
+            assert!(untouchable.contains(pkg), "{pkg} debe ser intocable");
+        }
         assert!(validate_profile(&p).is_empty());
     }
 

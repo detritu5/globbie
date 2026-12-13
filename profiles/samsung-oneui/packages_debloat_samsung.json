@@ -602,12 +602,6 @@
         "notes": "Desenfoque y fondos en videollamadas; solo funciona con unas pocas apps (Meet, WhatsApp, Zoom). UAD-ng: Recomendado."
       },
       {
-        "package": "com.samsung.ipservice",
-        "name": "Ajustes ocultos de red",
-        "notes": "Menú oculto de red y bandas que usan Galaxy Finder y otros servicios de Samsung. Comparte identificador con el servicio facial; por eso se desactiva en lugar de desinstalar. UAD-ng: Recomendado.",
-        "policy": "DISABLE"
-      },
-      {
         "package": "com.google.android.ondevicepersonalization.services",
         "name": "Personalización en el dispositivo (Google)",
         "notes": "Parte del sandbox de privacidad de anuncios de Android; aprende hábitos de uso en el móvil. UAD-ng: Recomendado."
@@ -883,6 +877,12 @@
         "package": "com.monotype.android.font.foundation",
         "name": "Fuentes base de Monotype",
         "notes": "Fuente base del sistema. UAD-ng lo da por quitable, pero una fuente que falte puede descuadrar los textos; se mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.samsung.ipservice",
+        "name": "Ajustes ocultos de red",
+        "notes": "Menú oculto de red y bandas. Comparte identificador con el desbloqueo facial (com.samsung.faceservice); no se toca porque podría romperlo. UAD-ng lo da por quitable.",
         "policy": "KEEP"
       }
     ]
