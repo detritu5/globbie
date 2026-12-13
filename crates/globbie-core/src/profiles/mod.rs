@@ -262,11 +262,14 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ProfileEr
 /// Carga cada subcarpeta con `profile.json` (salvo `_common`) y la valida.
 pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
     let common_path = dir.join("_common").join("untouchable.json");
-    let common: UntouchableList = if common_path.exists() {
-        read_json(&common_path)?
-    } else {
-        UntouchableList::default()
-    };
+    // Los intocables comunes son obligatorios: sin ellos la carga falla.
+    let common: UntouchableList = read_json(&common_path)?;
+    if common.iter().next().is_none() {
+        return Err(ProfileError::Invalid {
+            profile_id: "_common".into(),
+            message: "la lista de intocables comunes está vacía".into(),
+        });
+    }
 
     let entries = std::fs::read_dir(dir).map_err(|source| ProfileError::Io {
         path: dir.display().to_string(),
@@ -474,10 +477,69 @@ mod tests {
         assert!(p.setting_keys().len() > 1);
     }
 
+    fn write_common(root: &Path) {
+        std::fs::create_dir_all(root.join("_common")).unwrap();
+        std::fs::copy(
+            Path::new(PROFILES_DIR).join("_common/untouchable.json"),
+            root.join("_common/untouchable.json"),
+        )
+        .unwrap();
+    }
+
+    fn copy_vivo_into(dst_root: &Path) {
+        let src = Path::new(PROFILES_DIR).join("vivo-originos7");
+        let dst = dst_root.join("vivo-originos7");
+        std::fs::create_dir_all(&dst).unwrap();
+        for f in std::fs::read_dir(src).unwrap() {
+            let f = f.unwrap().path();
+            if f.is_file() {
+                std::fs::copy(&f, dst.join(f.file_name().unwrap())).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn missing_common_untouchable_fails_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        copy_vivo_into(tmp.path());
+        assert!(matches!(
+            load_profiles(tmp.path()),
+            Err(ProfileError::Io { .. })
+        ));
+    }
+
+    #[test]
+    fn unparsable_common_untouchable_fails_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        copy_vivo_into(tmp.path());
+        std::fs::create_dir(tmp.path().join("_common")).unwrap();
+        std::fs::write(tmp.path().join("_common/untouchable.json"), "no es json").unwrap();
+        assert!(matches!(
+            load_profiles(tmp.path()),
+            Err(ProfileError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn empty_common_untouchable_fails_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        copy_vivo_into(tmp.path());
+        std::fs::create_dir(tmp.path().join("_common")).unwrap();
+        std::fs::write(
+            tmp.path().join("_common/untouchable.json"),
+            r#"{"critical_google_gms": []}"#,
+        )
+        .unwrap();
+        match load_profiles(tmp.path()) {
+            Err(ProfileError::Invalid { profile_id, .. }) => assert_eq!(profile_id, "_common"),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn load_skips_common_and_folders_without_profile_json() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::create_dir(tmp.path().join("_common")).unwrap();
+        write_common(tmp.path());
         std::fs::create_dir(tmp.path().join("vacia")).unwrap();
         assert!(load_profiles(tmp.path()).unwrap().is_empty());
     }
@@ -613,16 +675,9 @@ mod tests {
     #[test]
     fn invalid_bundled_style_profile_fails_load_with_id() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = Path::new(PROFILES_DIR);
-        let dst = tmp.path().join("vivo-originos7");
-        std::fs::create_dir_all(&dst).unwrap();
-        for f in std::fs::read_dir(src.join("vivo-originos7")).unwrap() {
-            let f = f.unwrap().path();
-            if f.is_file() {
-                std::fs::copy(&f, dst.join(f.file_name().unwrap())).unwrap();
-            }
-        }
-        let pj = dst.join("profile.json");
+        write_common(tmp.path());
+        copy_vivo_into(tmp.path());
+        let pj = tmp.path().join("vivo-originos7/profile.json");
         let text = std::fs::read_to_string(&pj)
             .unwrap()
             .replace("(?i)(origin", "((origin");
