@@ -5,10 +5,14 @@ pub mod device;
 pub mod http;
 pub mod profiles;
 pub mod runner;
+pub mod safety;
 pub mod session;
 pub mod settings;
 pub mod snapshot;
 pub mod toolchain;
+
+#[cfg(test)]
+mod test_support;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

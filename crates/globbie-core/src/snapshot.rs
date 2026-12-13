@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use crate::adb::guard::is_read_only_shell;
 use crate::adb::{
     parse_getprop, parse_package_list, parse_package_paths, parse_settings_list, Adb, AdbError,
+    PackageState,
 };
 use crate::profiles::{match_profile, MatchResult, Namespace, Profile};
 use crate::session::{SessionDir, SessionStore};
@@ -134,6 +135,20 @@ impl From<AdbError> for SnapshotError {
             AdbError::DeviceLost(s) => SnapshotError::DeviceLost(s),
             other => SnapshotError::Adb(other),
         }
+    }
+}
+
+impl PackageState {
+    /// Estado de un paquete según las listas de una copia: `None` si el móvil nunca lo tuvo
+    /// (ni instalado ni desinstalado solo para el usuario 0).
+    pub fn from_lists(l: &PackageLists, pkg: &str) -> Option<PackageState> {
+        if !l.all.contains(pkg) && !l.uninstalled_user0.contains(pkg) {
+            return None;
+        }
+        Some(PackageState {
+            installed: l.all.contains(pkg),
+            disabled: l.disabled.contains(pkg),
+        })
     }
 }
 
@@ -428,47 +443,13 @@ mod tests {
     use super::*;
     use crate::adb::guard::is_read_only_shell;
     use crate::adb::Adb;
-    use crate::profiles::{load_profiles, MatchResult, Namespace, Profile};
+    use crate::profiles::{MatchResult, Namespace};
     use crate::runner::{CommandOutput, FakeRunner};
     use crate::session::SessionStore;
-    use std::path::{Path, PathBuf};
+    use crate::test_support::*;
+    use std::path::PathBuf;
     use time::macros::datetime;
 
-    const SERIAL: &str = "R5CT123";
-
-    fn fx(name: &str) -> String {
-        fx_in("x500", name)
-    }
-
-    fn fx_in(dir: &str, name: &str) -> String {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(dir)
-            .join(name);
-        std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
-    }
-
-    fn profiles() -> Vec<Profile> {
-        load_profiles(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../profiles"
-        )))
-        .unwrap()
-    }
-
-    fn bundled_profile(id: &str) -> Profile {
-        profiles().into_iter().find(|p| p.id == id).unwrap()
-    }
-
-    fn vivo_profile() -> Profile {
-        bundled_profile("vivo-originos7")
-    }
-
-    fn key(args: &str) -> String {
-        format!("adb -s {SERIAL} shell {args}")
-    }
-
-    /// Registra las salidas de x500; con perfil, también ajustes y `pm path`.
     fn x500_runner(getprop: &str, with_profile: bool) -> FakeRunner {
         x500_runner_with(getprop, with_profile, &[])
     }
@@ -480,88 +461,6 @@ mod tests {
         overrides: &[(&str, CommandOutput)],
     ) -> FakeRunner {
         fixture_runner("x500", "vivo-originos7", getprop, with_profile, overrides)
-    }
-
-    /// Registra las salidas de `tests/fixtures/<dir>` con el perfil `profile_id`.
-    fn fixture_runner(
-        dir: &str,
-        profile_id: &str,
-        getprop: &str,
-        with_profile: bool,
-        overrides: &[(&str, CommandOutput)],
-    ) -> FakeRunner {
-        let fx = |name: &str| fx_in(dir, name);
-        let r = FakeRunner::new();
-        for (args, out) in overrides {
-            r.on(&key(args), out.clone());
-        }
-        let skip: Vec<String> = overrides.iter().map(|(a, _)| key(a)).collect();
-        let on_ok = |k: &str, out: &str| {
-            if !skip.iter().any(|s| s == k) {
-                r.on_ok(k, out);
-            }
-        };
-        on_ok(&key("getprop"), getprop);
-        on_ok(&key("pm list packages"), &fx("pm_list_all.txt"));
-        on_ok(&key("pm list packages -s"), &fx("pm_list_s.txt"));
-        on_ok(&key("pm list packages -d"), &fx("pm_list_d.txt"));
-        on_ok(&key("pm list packages -3"), &fx("pm_list_3.txt"));
-        on_ok(&key("pm list packages -u"), &fx("pm_list_u.txt"));
-        on_ok(&key("pm list packages -f"), &fx("pm_list_f.txt"));
-        on_ok(&key("ime list -s"), &fx("ime_list.txt"));
-        for ns in ["global", "secure", "system"] {
-            on_ok(
-                &key(&format!("settings list {ns}")),
-                &fx(&format!("settings_list_{ns}.txt")),
-            );
-        }
-        let p = &bundled_profile(profile_id);
-        let keys = if with_profile {
-            p.setting_keys()
-        } else {
-            vec![(Namespace::Secure, "default_input_method".to_string())]
-        };
-        for (ns, k) in keys {
-            let ns = match ns {
-                Namespace::Global => "global",
-                Namespace::Secure => "secure",
-                Namespace::System => "system",
-            };
-            let out = std::fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/fixtures")
-                    .join(dir)
-                    .join(format!("settings_{ns}_{k}.txt")),
-            )
-            .unwrap_or_else(|_| "null\n".into());
-            on_ok(&key(&format!("settings get {ns} {k}")), &out);
-        }
-        if with_profile {
-            let all = crate::adb::parse_package_list(&fx("pm_list_all.txt"));
-            for pkg in p.listed_packages().intersection(&all) {
-                let out = std::fs::read_to_string(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("tests/fixtures")
-                        .join(dir)
-                        .join(format!("pm_path_{pkg}.txt")),
-                )
-                .unwrap_or_else(|_| format!("package:/system/app/{pkg}/base.apk\n"));
-                on_ok(&key(&format!("pm path {pkg}")), &out);
-                if is_read_only_shell(&["dumpsys", "package", pkg]) {
-                    let out = std::fs::read_to_string(
-                        Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("tests/fixtures")
-                            .join(dir)
-                            .join(format!("dumpsys_package_{pkg}.txt")),
-                    )
-                    .unwrap_or_else(|_| format!("Packages:\n  Package [{pkg}] (0):\n"));
-                    on_ok(&key(&format!("dumpsys package {pkg}")), &out);
-                }
-            }
-        }
-        on_ok(&key("dumpsys deviceidle whitelist"), &fx("deviceidle.txt"));
-        on_ok(&key("logcat -d -b crash"), &fx("logcat_crash.txt"));
-        r
     }
 
     fn capture(r: &FakeRunner) -> Result<Snapshot, SnapshotError> {
