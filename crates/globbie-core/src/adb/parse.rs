@@ -131,6 +131,28 @@ pub fn parse_package_list(stdout: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Líneas `package:<ruta del apk>=<paquete>` de `pm list packages -f`. La ruta puede llevar
+/// `=` (`/data/app/~~abc==/...`), así que se parte por el **último** `=`.
+pub fn parse_package_paths(stdout: &str) -> BTreeMap<String, String> {
+    stdout
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("package:")?.rsplit_once('='))
+        .filter(|(path, pkg)| !path.is_empty() && !pkg.is_empty())
+        .map(|(path, pkg)| (pkg.to_string(), path.to_string()))
+        .collect()
+}
+
+/// Líneas `clave=valor` de `settings list <ns>`. El valor puede llevar `=` (se parte por el
+/// primero) o estar vacío; las líneas sin `=` o sin clave se ignoran.
+pub fn parse_settings_list(stdout: &str) -> BTreeMap<String, String> {
+    stdout
+        .lines()
+        .filter_map(|l| l.trim_end_matches('\r').split_once('='))
+        .filter(|(key, _)| !key.is_empty())
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +225,31 @@ mod tests {
         let pk = parse_package_list(PACKAGES);
         assert!(pk.contains("com.vivo.abe"));
         assert_eq!(pk.len(), 4);
+    }
+
+    #[test]
+    fn package_paths_split_at_last_equals() {
+        let out = "package:/system/app/VivoAbe/VivoAbe.apk=com.vivo.abe\r\n\
+                   package:/data/app/~~Qx9_b2Lk3A==/org.mozilla.firefox-Zm9v==/base.apk=org.mozilla.firefox\n\
+                   basura sin prefijo\n\
+                   package:/sin/paquete.apk=\n\
+                   package:sin-igual\n";
+        let m = parse_package_paths(out);
+        assert_eq!(m.len(), 2, "{m:?}");
+        assert_eq!(m["com.vivo.abe"], "/system/app/VivoAbe/VivoAbe.apk");
+        assert_eq!(
+            m["org.mozilla.firefox"],
+            "/data/app/~~Qx9_b2Lk3A==/org.mozilla.firefox-Zm9v==/base.apk"
+        );
+    }
+
+    #[test]
+    fn settings_list_keeps_empty_values_and_equals_in_value() {
+        let out = "adb_enabled=1\r\nurl=https://x/y?a=b\nandroid_id=\n=sin_clave\nsin igual\n";
+        let m = parse_settings_list(out);
+        assert_eq!(m.len(), 3, "{m:?}");
+        assert_eq!(m["adb_enabled"], "1");
+        assert_eq!(m["url"], "https://x/y?a=b");
+        assert_eq!(m["android_id"], "");
     }
 }

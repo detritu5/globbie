@@ -4,7 +4,7 @@
 //! `save_snapshot`. Así un fallo a mitad (móvil desconectado, `unauthorized`) no deja nada guardado.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -14,7 +14,9 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::adb::guard::is_read_only_shell;
-use crate::adb::{parse_getprop, parse_package_list, Adb, AdbError};
+use crate::adb::{
+    parse_getprop, parse_package_list, parse_package_paths, parse_settings_list, Adb, AdbError,
+};
 use crate::profiles::{match_profile, MatchResult, Namespace, Profile};
 use crate::session::{SessionDir, SessionStore};
 
@@ -93,6 +95,13 @@ pub struct Snapshot {
     /// no tiene acceso al perfil.
     #[serde(default)]
     pub untouchable_present: usize,
+    /// `settings list <ns>` completo: espacio de nombres (`global`, `secure`, `system`) →
+    /// clave → valor. Añadido sin cambiar `schema`: las copias anteriores lo leen vacío.
+    #[serde(default)]
+    pub settings_all: BTreeMap<String, BTreeMap<String, String>>,
+    /// `pm list packages -f`: paquete → ruta de su apk.
+    #[serde(default)]
+    pub package_paths: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -223,6 +232,16 @@ fn parse_pm_path(out: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Lectura que no es imprescindible para la copia: si falla se sigue sin ella (`None`); la
+/// orden ya queda en `commands.jsonl`. Un móvil perdido sí aborta: nunca se guarda a medias.
+fn best_effort(r: Result<String, AdbError>) -> Result<Option<String>, SnapshotError> {
+    match r {
+        Ok(out) => Ok(Some(out)),
+        Err(AdbError::DeviceLost(s)) => Err(SnapshotError::DeviceLost(s)),
+        Err(_) => Ok(None),
+    }
+}
+
 /// Lee el estado del móvil sin escribir nada. Todo queda en memoria hasta `save_snapshot`.
 pub fn capture_snapshot(
     adb: &Adb,
@@ -253,6 +272,7 @@ pub fn capture_snapshot(
     let disabled = list(&["-d"])?;
     let third_party = list(&["-3"])?;
     let with_uninstalled = list(&["-u"])?;
+    let package_paths = parse_package_paths(&adb.shell_read(&["pm", "list", "packages", "-f"])?);
     if all.is_empty() {
         return Err(SnapshotError::Empty("pm list packages"));
     }
@@ -274,7 +294,8 @@ pub fn capture_snapshot(
     for (ns, key) in keys {
         let out = adb.shell_read(&["settings", "get", ns_str(ns), &key])?;
         let v = out.trim();
-        let value = if v == "null" || v.is_empty() {
+        // Solo la salida literal `null` significa «sin valor»; un valor vacío es un valor.
+        let value = if v == "null" {
             SettingValue::Absent
         } else {
             SettingValue::Value(v.to_string())
@@ -284,6 +305,12 @@ pub fn capture_snapshot(
             key,
             value,
         });
+    }
+
+    let mut settings_all = BTreeMap::new();
+    for ns in [Namespace::Global, Namespace::Secure, Namespace::System] {
+        let out = adb.shell_read(&["settings", "list", ns_str(ns)])?;
+        settings_all.insert(ns_str(ns).to_string(), parse_settings_list(&out));
     }
 
     let mut listed = Vec::new();
@@ -299,6 +326,12 @@ pub fn capture_snapshot(
             } else {
                 None
             };
+            // `dumpsys package` solo queda en `commands.jsonl` (lo registra el runner); no va en
+            // snapshot.json. Si falla, se sigue con el siguiente paquete.
+            let dump = ["dumpsys", "package", pkg.as_str()];
+            if installed && is_read_only_shell(&dump) {
+                best_effort(adb.shell_read(&dump))?;
+            }
             listed.push(PackagePresence {
                 disabled: disabled.contains(&pkg),
                 package: pkg,
@@ -310,8 +343,11 @@ pub fn capture_snapshot(
     }
 
     let deviceidle_whitelist =
-        parse_deviceidle(&adb.shell_read(&["dumpsys", "deviceidle", "whitelist"])?);
-    let crash_log = adb.shell_read(&["logcat", "-d", "-b", "crash"])?;
+        best_effort(adb.shell_read(&["dumpsys", "deviceidle", "whitelist"]))?
+            .map(|out| parse_deviceidle(&out))
+            .unwrap_or_default();
+    let crash_log =
+        best_effort(adb.shell_read(&["logcat", "-d", "-b", "crash"]))?.unwrap_or_default();
 
     Ok(Snapshot {
         schema: 1,
@@ -335,7 +371,15 @@ pub fn capture_snapshot(
         crash_log,
         profile_match,
         untouchable_present,
+        settings_all,
+        package_paths,
     })
+}
+
+fn write_synced(path: &std::path::Path, data: &[u8]) -> io::Result<()> {
+    let mut f = File::create(path)?;
+    f.write_all(data)?;
+    f.sync_all()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,15 +407,13 @@ pub fn save_snapshot(
         fs::create_dir_all(dir)?;
     }
     let data = serde_json::to_vec_pretty(snap).map_err(io::Error::other)?;
-    let original_written = match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&original)
-    {
-        Ok(mut f) => {
-            f.write_all(&data)?;
-            true
-        }
+    // Se escribe entero en un temporal y se enlaza con el nombre final: el enlace falla con
+    // AlreadyExists si ya hay original y, si no, deja un original completo (nunca a medias).
+    let tmp = original.with_file_name("original_snapshot.json.tmp");
+    let linked = write_synced(&tmp, &data).and_then(|()| fs::hard_link(&tmp, &original));
+    let _ = fs::remove_file(&tmp);
+    let original_written = match linked {
+        Ok(()) => true,
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
         Err(e) => return Err(e),
     };
@@ -440,7 +482,14 @@ mod tests {
         on_ok(&key("pm list packages -d"), &fx("pm_list_d.txt"));
         on_ok(&key("pm list packages -3"), &fx("pm_list_3.txt"));
         on_ok(&key("pm list packages -u"), &fx("pm_list_u.txt"));
+        on_ok(&key("pm list packages -f"), &fx("pm_list_f.txt"));
         on_ok(&key("ime list -s"), &fx("ime_list.txt"));
+        for ns in ["global", "secure", "system"] {
+            on_ok(
+                &key(&format!("settings list {ns}")),
+                &fx(&format!("settings_list_{ns}.txt")),
+            );
+        }
         let p = &profiles()[0];
         let keys = if with_profile {
             p.setting_keys()
@@ -471,6 +520,15 @@ mod tests {
                 )
                 .unwrap_or_else(|_| format!("package:/system/app/{pkg}/base.apk\n"));
                 on_ok(&key(&format!("pm path {pkg}")), &out);
+                if is_read_only_shell(&["dumpsys", "package", pkg]) {
+                    let out = std::fs::read_to_string(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("tests/fixtures/x500")
+                            .join(format!("dumpsys_package_{pkg}.txt")),
+                    )
+                    .unwrap_or_else(|_| format!("Packages:\n  Package [{pkg}] (0):\n"));
+                    on_ok(&key(&format!("dumpsys package {pkg}")), &out);
+                }
             }
         }
         on_ok(&key("dumpsys deviceidle whitelist"), &fx("deviceidle.txt"));
@@ -531,6 +589,26 @@ mod tests {
             .contains(&"org.mozilla.firefox".to_string()));
         assert!(s.deviceidle_whitelist.contains(&"com.vivo.abe".to_string()));
         assert!(s.crash_log.contains("FATAL EXCEPTION"));
+        assert_eq!(
+            s.settings_all.keys().collect::<Vec<_>>(),
+            vec!["global", "secure", "system"]
+        );
+        assert_eq!(s.settings_all["global"]["package_verifier_enable"], "1");
+        assert_eq!(
+            s.settings_all["global"]["captive_portal_https_url"],
+            "https://connectivitycheck.gstatic.com/generate_204?a=b"
+        );
+        assert_eq!(s.settings_all["secure"]["android_id"], "");
+        assert_eq!(s.settings_all["system"]["font_scale"], "1.0");
+        assert_eq!(s.package_paths.len(), 12);
+        assert_eq!(
+            s.package_paths["org.mozilla.firefox"],
+            "/data/app/~~Qx9_b2Lk3A==/org.mozilla.firefox-Zm9v==/base.apk"
+        );
+        assert_eq!(
+            s.package_paths["com.vivo.appfilter"],
+            "/system/app/VivoAppFilter/VivoAppFilter.apk"
+        );
         let sum = s.summary();
         assert_eq!(sum.package_count, 12);
         assert_eq!(sum.disabled_count, 1);
@@ -622,6 +700,7 @@ mod tests {
             .unwrap();
         let a = save_snapshot(&store, &s1, &first).unwrap();
         assert!(a.original_written);
+        assert!(!tmp_of(&store).exists());
         assert!(s1.path.join("snapshot.json").exists());
         assert!(s1.path.join("getprop.txt").exists());
         let b = save_snapshot(&store, &s2, &second).unwrap();
@@ -647,6 +726,9 @@ mod tests {
         assert!(!s.packages.disabled.is_empty());
         assert!(!s.packages.third_party.is_empty());
         assert!(r.calls().iter().all(|c| !c.contains("pm path")));
+        assert!(r.calls().iter().all(|c| !c.contains("dumpsys package")));
+        assert_eq!(s.settings_all.len(), 3);
+        assert_eq!(s.package_paths.len(), 12);
     }
 
     #[test]
@@ -670,5 +752,184 @@ mod tests {
         let props = fx("getprop.txt").replace("[ro.soc.manufacturer]: [Mediatek]\n", "");
         let r = x500_runner(&props, true);
         assert_eq!(capture(&r).unwrap().device.soc, Soc::MediaTek);
+    }
+
+    fn tmp_of(store: &SessionStore) -> PathBuf {
+        store
+            .original_snapshot_path(SERIAL)
+            .with_file_name("original_snapshot.json.tmp")
+    }
+
+    fn timeout() -> CommandOutput {
+        let mut t = CommandOutput::ok("");
+        t.timed_out = true;
+        t.exit_code = None;
+        t
+    }
+
+    #[test]
+    fn empty_setting_is_value_not_absent() {
+        let r = x500_runner_with(
+            &fx("getprop.txt"),
+            true,
+            &[(
+                "settings get global package_verifier_enable",
+                CommandOutput::ok("\n"),
+            )],
+        );
+        let s = capture(&r).unwrap();
+        let enable = s
+            .settings
+            .iter()
+            .find(|x| x.key == "package_verifier_enable")
+            .unwrap();
+        assert_eq!(enable.value, SettingValue::Value(String::new()));
+        assert_eq!(consent_of(&s), SettingValue::Absent);
+    }
+
+    #[test]
+    fn dumpsys_package_runs_for_installed_listed_packages_and_is_not_stored() {
+        let r = x500_runner(&fx("getprop.txt"), true);
+        let s = capture(&r).unwrap();
+        let calls = r.calls();
+        assert!(calls.contains(&key("dumpsys package com.vivo.appfilter")));
+        let all = &s.packages.all;
+        let listed = profiles()[0].listed_packages();
+        let missing: Vec<_> = listed.difference(all).collect();
+        assert!(!missing.is_empty());
+        for pkg in missing {
+            assert!(
+                !calls.contains(&key(&format!("dumpsys package {pkg}"))),
+                "{pkg}"
+            );
+        }
+        for pkg in listed.intersection(all) {
+            let argv = ["dumpsys", "package", pkg.as_str()];
+            assert_eq!(
+                calls.contains(&key(&format!("dumpsys package {pkg}"))),
+                is_read_only_shell(&argv),
+                "{pkg}"
+            );
+        }
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            !json.contains("ceDataInode"),
+            "la salida de dumpsys no va en snapshot.json"
+        );
+    }
+
+    #[test]
+    fn dumpsys_package_failure_is_skipped() {
+        let r = x500_runner_with(
+            &fx("getprop.txt"),
+            true,
+            &[
+                (
+                    "dumpsys package com.vivo.appfilter",
+                    CommandOutput::fail(1, "Error: boom\n"),
+                ),
+                ("dumpsys package com.vivo.abe", timeout()),
+            ],
+        );
+        let s = capture(&r).unwrap();
+        assert!(s.listed.iter().any(|p| p.package == "com.vivo.appfilter"));
+        assert!(!s.packages.all.is_empty());
+    }
+
+    #[test]
+    fn dumpsys_package_device_lost_aborts() {
+        let r = x500_runner_with(
+            &fx("getprop.txt"),
+            true,
+            &[(
+                "dumpsys package com.vivo.appfilter",
+                CommandOutput::fail(1, "error: device offline\n"),
+            )],
+        );
+        let err = capture(&r).unwrap_err();
+        assert!(matches!(err, SnapshotError::DeviceLost(_)), "{err:?}");
+    }
+
+    #[test]
+    fn deviceidle_and_crash_log_are_best_effort() {
+        let r = x500_runner_with(
+            &fx("getprop.txt"),
+            true,
+            &[
+                (
+                    "dumpsys deviceidle whitelist",
+                    CommandOutput::fail(1, "Can't find service: deviceidle\n"),
+                ),
+                ("logcat -d -b crash", timeout()),
+            ],
+        );
+        let s = capture(&r).unwrap();
+        assert!(s.deviceidle_whitelist.is_empty());
+        assert_eq!(s.crash_log, "");
+    }
+
+    #[test]
+    fn best_effort_reads_still_abort_on_device_lost() {
+        for args in ["dumpsys deviceidle whitelist", "logcat -d -b crash"] {
+            let r = x500_runner_with(
+                &fx("getprop.txt"),
+                true,
+                &[(args, CommandOutput::fail(1, "error: device offline\n"))],
+            );
+            let err = capture(&r).unwrap_err();
+            assert!(
+                matches!(err, SnapshotError::DeviceLost(_)),
+                "{args}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn snapshot_without_new_fields_still_loads() {
+        let r = x500_runner(&fx("getprop.txt"), true);
+        let s = capture(&r).unwrap();
+        let mut v = serde_json::to_value(&s).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("settings_all").unwrap();
+        obj.remove("package_paths").unwrap();
+        let old: Snapshot = serde_json::from_value(v).unwrap();
+        assert_eq!(old.schema, 1);
+        assert!(old.settings_all.is_empty() && old.package_paths.is_empty());
+    }
+
+    #[test]
+    fn existing_original_is_kept_and_tmp_removed() {
+        let r = x500_runner(&fx("getprop.txt"), true);
+        let snap = capture(&r).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let session = store
+            .open_session(SERIAL, datetime!(2026-12-13 10:00:00 UTC))
+            .unwrap();
+        let original = store.original_snapshot_path(SERIAL);
+        std::fs::write(&original, "previo").unwrap();
+        let saved = save_snapshot(&store, &session, &snap).unwrap();
+        assert!(!saved.original_written);
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), "previo");
+        assert!(!tmp_of(&store).exists());
+    }
+
+    #[test]
+    fn leftover_tmp_from_a_crash_is_replaced_and_removed() {
+        let r = x500_runner(&fx("getprop.txt"), true);
+        let snap = capture(&r).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let session = store
+            .open_session(SERIAL, datetime!(2026-12-13 10:00:00 UTC))
+            .unwrap();
+        std::fs::write(tmp_of(&store), "{ a medias").unwrap();
+        let saved = save_snapshot(&store, &session, &snap).unwrap();
+        assert!(saved.original_written);
+        let orig: Snapshot =
+            serde_json::from_slice(&std::fs::read(store.original_snapshot_path(SERIAL)).unwrap())
+                .unwrap();
+        assert_eq!(orig, snap);
+        assert!(!tmp_of(&store).exists());
     }
 }

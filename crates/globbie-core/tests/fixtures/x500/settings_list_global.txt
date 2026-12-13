@@ -1,0 +1,6 @@
+adb_enabled=1
+adb_wifi_enabled=0
+development_settings_enabled=1
+package_verifier_enable=1
+verifier_verify_adb_installs=1
+captive_portal_https_url=https://connectivitycheck.gstatic.com/generate_204?a=b

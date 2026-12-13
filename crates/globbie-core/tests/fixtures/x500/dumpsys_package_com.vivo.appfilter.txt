@@ -1,0 +1,9 @@
+Packages:
+  Package [com.vivo.appfilter] (5c1e2f0):
+    userId=1000
+    pkg=Package{8a3b9d1 com.vivo.appfilter}
+    codePath=/system/app/VivoAppFilter
+    versionCode=170000 minSdk=37 targetSdk=37
+    versionName=17.0.0
+    flags=[ SYSTEM HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    User 0: ceDataInode=0 installed=true hidden=false suspended=false enabled=0

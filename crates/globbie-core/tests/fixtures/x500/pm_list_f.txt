@@ -1,0 +1,12 @@
+package:/system/framework/framework-res.apk=android
+package:/system_ext/priv-app/SystemUI/SystemUI.apk=com.android.systemui
+package:/system/priv-app/Settings/Settings.apk=com.android.settings
+package:/product/priv-app/GmsCore/GmsCore.apk=com.google.android.gms
+package:/product/priv-app/Phonesky/Phonesky.apk=com.android.vending
+package:/system/app/VivoAbe/VivoAbe.apk=com.vivo.abe
+package:/system/app/VivoAppFilter/VivoAppFilter.apk=com.vivo.appfilter
+package:/system/app/VivoBrowser/VivoBrowser.apk=com.vivo.browser
+package:/system/app/VivoWeather/VivoWeather.apk=com.vivo.weather
+package:/system/app/BBKTheme/BBKTheme.apk=com.bbk.theme
+package:/data/app/~~Qx9_b2Lk3A==/org.mozilla.firefox-Zm9v==/base.apk=org.mozilla.firefox
+package:/data/app/~~p0Lq==/com.example.notes-1/base.apk=com.example.notes

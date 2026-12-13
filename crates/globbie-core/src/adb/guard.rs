@@ -2,7 +2,7 @@
 //! Todo lo que no esté exactamente aquí se rechaza.
 
 const SHELL_META: &[char] = &[';', '|', '&', '>', '<', '`', '$', '(', ')', '\n', '\r'];
-const PM_FLAGS: &[&str] = &["-s", "-d", "-3", "-u", "-e"];
+const PM_FLAGS: &[&str] = &["-f", "-s", "-d", "-3", "-u", "-e"];
 const NAMESPACES: &[&str] = &["global", "secure", "system"];
 
 fn is_key(s: &str) -> bool {
@@ -79,6 +79,7 @@ mod tests {
             &["getprop", "ro.product.brand"],
             &["pm", "list", "packages"],
             &["pm", "list", "packages", "-s", "-3", "-u"],
+            &["pm", "list", "packages", "-f"],
             &["pm", "path", "com.vivo.abe"],
             &["ime", "list", "-s"],
             &["settings", "get", "global", "package_verifier_enable"],
@@ -119,6 +120,12 @@ mod tests {
             &["pm", "list", "packages", "-s", "-s"],
             &["pm", "list", "packages", "--user", "0"],
             &["pm", "list", "packages", "x"],
+            &["pm", "list", "packages", "-f", "-f"],
+            &["pm", "list", "packages", "-f", "x"],
+            &["pm", "list", "packages", "-f", "--user", "0"],
+            &["pm", "list", "packages", "-f;reboot"],
+            &["pm", "list", "packages", "-f", "-F"],
+            &["pm", "list", "packages", "-fx"],
             &["pm", "path", "nodots"],
             &["pm", "path", "1a.b"],
             &["pm", "path", "a..b"],

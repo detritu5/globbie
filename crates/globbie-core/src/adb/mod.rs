@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::runner::{CommandOutput, CommandRunner};
 pub use parse::{
-    parse_adb_version, parse_devices, parse_getprop, parse_package_list, AdbVersion, DeviceEntry,
-    DeviceState, Transport,
+    parse_adb_version, parse_devices, parse_getprop, parse_package_list, parse_package_paths,
+    parse_settings_list, AdbVersion, DeviceEntry, DeviceState, Transport,
 };
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
