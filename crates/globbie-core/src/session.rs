@@ -119,6 +119,14 @@ impl SessionStore {
             .join("original_snapshot.json")
     }
 
+    /// Historial de cambios del móvil; sirve entre sesiones.
+    pub fn journal_path(&self, serial: &str) -> PathBuf {
+        self.root
+            .join("sessions")
+            .join(sanitize_serial(serial))
+            .join("journal.jsonl")
+    }
+
     pub fn settings_path(&self) -> PathBuf {
         self.root.join("settings.json")
     }

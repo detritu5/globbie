@@ -3,6 +3,7 @@
 pub mod adb;
 pub mod device;
 pub mod http;
+pub mod journal;
 pub mod profiles;
 pub mod runner;
 pub mod safety;
