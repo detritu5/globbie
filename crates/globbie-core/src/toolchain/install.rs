@@ -345,7 +345,10 @@ mod tests {
         r.on_ok(
             &format!(
                 "{} version",
-                work.join("staging/platform-tools").join(ADB_EXE).display()
+                work.join("staging")
+                    .join("platform-tools")
+                    .join(ADB_EXE)
+                    .display()
             ),
             out,
         );
