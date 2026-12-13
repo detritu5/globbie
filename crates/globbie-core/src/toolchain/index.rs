@@ -31,6 +31,12 @@ pub struct SdkIndex {
     pub license_text: Option<String>,
 }
 
+/// SHA-256 (hex) del texto de la licencia del SDK; es lo que se guarda al aceptarla.
+pub fn license_sha256(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
     #[error("el índice no es un XML válido: {0}")]

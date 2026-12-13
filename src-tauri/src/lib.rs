@@ -1,6 +1,51 @@
+mod commands;
+mod state;
+
+use std::sync::{Arc, Mutex};
+
+use globbie_core::http::ReqwestHttp;
+use globbie_core::profiles::load_profiles;
+use globbie_core::runner::{LoggingRunner, RealRunner};
+use globbie_core::session::SessionStore;
+use tauri::Manager;
+
+use state::{AppState, SessionSlot, TauriSink};
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // %LOCALAPPDATA%\Globbie en Windows (no la carpeta con el identificador).
+            let data_root = app.path().local_data_dir()?.join("Globbie");
+            let store = Arc::new(SessionStore::new(data_root.clone()));
+            let session = Arc::new(Mutex::new(SessionSlot::default()));
+            let sink = Arc::new(TauriSink {
+                app: app.handle().clone(),
+                store: store.clone(),
+                session: session.clone(),
+            });
+            let profiles = load_profiles(&commands::profiles_dir(app.handle()))?;
+            app.manage(AppState {
+                store,
+                profiles,
+                http: ReqwestHttp::new(),
+                runner: Arc::new(LoggingRunner::new(RealRunner, sink)),
+                adb_exe: Mutex::new(None),
+                session,
+                data_root,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::set_level,
+            commands::toolchain_status,
+            commands::accept_sdk_license,
+            commands::install_platform_tools,
+            commands::device_state,
+            commands::capture_backup,
+            commands::export_session,
+        ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Globbie");
 }

@@ -1186,9 +1186,11 @@ name = "globbie-app"
 version = "0.1.0"
 dependencies = [
  "globbie-core",
+ "serde",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "time",
 ]
 
 [[package]]
