@@ -226,6 +226,9 @@ pub const WATCHED_PROCESSES: &[&str] = &[
     "com.sec.android.app.launcher",
 ];
 
+/// Proceso de un crash Java cuyo bloque no dice cuál es: se trata como alerta.
+pub const UNKNOWN_PROCESS: &str = "desconocido";
+
 /// Un cierre brusco leído de `logcat -d -b crash`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrashEntry {
@@ -245,17 +248,22 @@ pub fn parse_crashes(log: &str) -> Vec<CrashEntry> {
                 header: line.trim_end().to_string(),
             });
         } else if line.contains("FATAL EXCEPTION") {
-            let process = lines.iter().skip(i + 1).take(6).find_map(|l| {
-                let rest = l.split_once("Process: ")?.1;
-                let name = rest.split(',').next()?.trim();
-                (!name.is_empty()).then(|| name.to_string())
+            // La búsqueda para en el siguiente bloque: no se toma su `Process:` prestado.
+            let process = lines
+                .iter()
+                .skip(i + 1)
+                .take(6)
+                .take_while(|l| !l.contains("FATAL EXCEPTION"))
+                .find_map(|l| {
+                    let rest = l.split_once("Process: ")?.1;
+                    let name = rest.split(',').next()?.trim();
+                    (!name.is_empty()).then(|| name.to_string())
+                })
+                .unwrap_or_else(|| UNKNOWN_PROCESS.to_string());
+            out.push(CrashEntry {
+                process,
+                header: line.trim_end().to_string(),
             });
-            if let Some(process) = process {
-                out.push(CrashEntry {
-                    process,
-                    header: line.trim_end().to_string(),
-                });
-            }
         } else if let Some((_, rest)) = line.split_once(">>>") {
             if let Some((name, _)) = rest.split_once("<<<") {
                 let name = name.trim();
@@ -388,16 +396,27 @@ pub fn postcheck(
         return lost();
     };
     let ime = ime.trim();
-    if let Some(kb) = ime
-        .split('/')
-        .next()
-        .filter(|k| !k.is_empty() && *k != "null")
-    {
-        let Ok(all) = adb.shell_read(&["pm", "list", "packages"]) else {
-            return lost();
-        };
-        if !parse_package_list(&all).contains(kb) || disabled.contains(kb) {
-            problems.push(Problem::KeyboardInvalid(kb.to_string()));
+    let pkg_of = |v: &str| {
+        v.split('/')
+            .next()
+            .filter(|k| !k.is_empty() && *k != "null")
+            .map(str::to_string)
+    };
+    let was = default_keyboard(original).and_then(|v| pkg_of(&v));
+    match pkg_of(ime) {
+        Some(kb) => {
+            let Ok(all) = adb.shell_read(&["pm", "list", "packages"]) else {
+                return lost();
+            };
+            if !parse_package_list(&all).contains(&kb) || disabled.contains(&kb) {
+                problems.push(Problem::KeyboardInvalid(kb));
+            }
+        }
+        // Sin teclado predeterminado ahora, pero la copia original tenía uno.
+        None => {
+            if let Some(kb) = was {
+                problems.push(Problem::KeyboardInvalid(kb));
+            }
         }
     }
 
@@ -414,7 +433,7 @@ pub fn postcheck(
         .into_iter()
         .filter(|c| !old.contains(&c.header) && seen.insert(c.header.clone()))
         .collect();
-    for process in WATCHED_PROCESSES {
+    for process in WATCHED_PROCESSES.iter().chain(&[UNKNOWN_PROCESS]) {
         let count = new.iter().filter(|c| c.process == *process).count();
         if count > 0 {
             problems.push(Problem::NewCrash {
@@ -971,6 +990,61 @@ mod tests {
         };
         let back: PostCheck = serde_json::from_str(&serde_json::to_string(&pc).unwrap()).unwrap();
         assert_eq!(back, pc);
+    }
+
+    #[test]
+    fn crash_block_without_process_is_unknown_and_red() {
+        let log = "12-13 20:00:00.000  9  9 E AndroidRuntime: FATAL EXCEPTION: main\n12-13 20:00:00.001  9  9 E AndroidRuntime: java.lang.Error\n";
+        let c = parse_crashes(log);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].process, UNKNOWN_PROCESS);
+        let r = a57_runner(&[("logcat -d -b crash", CommandOutput::ok(log))]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![Problem::NewCrash {
+                process: "desconocido".into(),
+                count: 1
+            }]
+        );
+    }
+
+    #[test]
+    fn consecutive_blocks_do_not_borrow_process() {
+        let log = "12-13 20:00:00.000  9  9 E AndroidRuntime: FATAL EXCEPTION: a\n12-13 20:00:01.000  9  9 E AndroidRuntime: FATAL EXCEPTION: main\n12-13 20:00:01.001  9  9 E AndroidRuntime: Process: com.android.systemui, PID: 9\n";
+        let c: Vec<_> = parse_crashes(log).into_iter().map(|c| c.process).collect();
+        assert_eq!(c, ["desconocido", "com.android.systemui"]);
+        let r = a57_runner(&[("logcat -d -b crash", CommandOutput::ok(log))]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![
+                Problem::NewCrash {
+                    process: "com.android.systemui".into(),
+                    count: 1
+                },
+                Problem::NewCrash {
+                    process: "desconocido".into(),
+                    count: 1
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_keyboard_is_red_only_if_original_had_one() {
+        let r = a57_runner(&[(
+            "settings get secure default_input_method",
+            CommandOutput::ok("null\n"),
+        )]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![Problem::KeyboardInvalid("com.example.userapp083".into())]
+        );
+        // Original sin teclado: no hay nada que exigir.
+        let mut orig = a57_snapshot();
+        orig.settings.retain(|s| s.key != "default_input_method");
+        let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let profile = bundled_profile("samsung-oneui");
+        assert!(postcheck(&adb, &profile, &orig, "").ok());
     }
 
     #[test]
