@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
+import Backup from "./steps/Backup";
 import ConnectPhone from "./steps/ConnectPhone";
 import PreparePc from "./steps/PreparePc";
 import { t } from "./i18n/t";
@@ -61,6 +62,8 @@ export default function App() {
             <PreparePc onDone={completePreparePc} />
           ) : step === "connect" ? (
             <ConnectPhone onDone={completeConnect} />
+          ) : step === "backup" ? (
+            <Backup />
           ) : (
             <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
           )}

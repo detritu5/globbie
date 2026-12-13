@@ -37,6 +37,10 @@ interface Actions {
   completePreparePc: () => void;
   /** Termina «Conectar el móvil»: lo marca hecho y deja activa «Copia de seguridad». */
   completeConnect: () => void;
+  /** Termina «Copia de seguridad»: la marca hecha y se queda en ella para ver el resumen. */
+  completeBackup: () => void;
+  /** Vuelve a «Conectar el móvil» (se perdió el móvil) y olvida el móvil. */
+  backToConnect: () => void;
 }
 
 export function initialState(): State {
@@ -78,6 +82,14 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({
       step: "backup",
       stepStatus: { ...s.stepStatus, connect: "done", backup: "active" },
+    })),
+  completeBackup: () =>
+    set((s) => ({ stepStatus: { ...s.stepStatus, backup: "done" } })),
+  backToConnect: () =>
+    set((s) => ({
+      step: "connect",
+      device: undefined,
+      stepStatus: { ...s.stepStatus, connect: "active", backup: "todo" },
     })),
   pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
 }));

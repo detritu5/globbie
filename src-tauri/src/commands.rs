@@ -99,6 +99,8 @@ pub fn toolchain_dto(
     }
 }
 
+// Los textos de DeviceLost y «Conecta el móvil antes de hacer la copia» los reconoce la interfaz
+// (DEVICE_LOST_PREFIX y NOT_READY_ERROR en ui/src/api.ts): deben mantenerse sincronizados.
 fn snapshot_error_es(e: SnapshotError) -> String {
     match e {
         SnapshotError::DeviceLost(_) => "Se perdió la conexión con el móvil durante la copia; no se guardó nada. Vuelve a conectarlo y repite la copia.".into(),

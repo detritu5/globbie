@@ -94,6 +94,14 @@ export const toolchainStatus = () => invoke<ToolchainStatusDto>("toolchain_statu
 export const acceptSdkLicense = (sha256: string) => invoke<void>("accept_sdk_license", { sha256 });
 export const installPlatformTools = () => invoke<CandidateDto>("install_platform_tools");
 export const deviceState = () => invoke<ConnectionState>("device_state");
+/**
+ * Mensajes de `capture_backup` que significan «el móvil ya no está»
+ * (src-tauri/src/commands.rs: `snapshot_error_es` y el «Conecta el móvil…» de `capture_backup`).
+ * Deben mantenerse sincronizados con commands.rs.
+ */
+export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";
+export const NOT_READY_ERROR = "Conecta el móvil antes de hacer la copia";
+
 export const captureBackup = () => invoke<SnapshotSummary>("capture_backup");
 export const exportSession = (dest: string) => invoke<void>("export_session", { dest });
 export const getGuide = (profileId: string, guideId: string) =>
