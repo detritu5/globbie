@@ -141,8 +141,11 @@ pub fn install_plan(
     }
 }
 
-// Los textos de DeviceLost y «Conecta el móvil antes de hacer la copia» los reconoce la interfaz
-// (DEVICE_LOST_PREFIX y NOT_READY_ERROR en ui/src/api.ts): deben mantenerse sincronizados.
+// Los textos de DeviceLost y `NOT_READY_ERROR` los reconoce la interfaz (DEVICE_LOST_PREFIX y
+// NOT_READY_ERROR en ui/src/api.ts): deben mantenerse sincronizados. Lo comprueba
+// `backup_errors_match_the_ui_contract`.
+const NOT_READY_ERROR: &str = "Conecta el móvil antes de hacer la copia";
+
 fn snapshot_error_es(e: SnapshotError) -> String {
     match e {
         SnapshotError::DeviceLost(_) => "Se perdió la conexión con el móvil durante la copia; no se guardó nada. Vuelve a conectarlo y repite la copia.".into(),
@@ -330,14 +333,9 @@ pub async fn capture_backup(app: AppHandle) -> Result<SnapshotSummary, String> {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Backup);
         let ConnectionState::Ready { serial, .. } = current_state(&st)? else {
-            return Err("Conecta el móvil antes de hacer la copia".into());
+            return Err(NOT_READY_ERROR.into());
         };
-        let exe = st
-            .adb_exe
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or("Conecta el móvil antes de hacer la copia")?;
+        let exe = st.adb_exe.lock().unwrap().clone().ok_or(NOT_READY_ERROR)?;
         st.ensure_session(&serial)?;
         let adb = Adb::new(&*st.runner, exe).with_serial(serial.clone());
         let snap = capture_snapshot(&adb, &serial, &st.profiles, OffsetDateTime::now_utc())
@@ -538,6 +536,24 @@ mod tests {
                 InstallPlan::Download
             );
         }
+    }
+
+    /// Contrato con la interfaz: Backup reconoce estos textos (ui/src/api.ts).
+    #[test]
+    fn backup_errors_match_the_ui_contract() {
+        let lost = snapshot_error_es(SnapshotError::DeviceLost("error: closed".into()));
+        assert!(
+            lost.starts_with("Se perdió la conexión con el móvil"),
+            "{lost}"
+        );
+        assert_eq!(NOT_READY_ERROR, "Conecta el móvil antes de hacer la copia");
+        let api_ts = include_str!("../../ui/src/api.ts");
+        assert!(api_ts.contains(
+            r#"export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";"#
+        ));
+        assert!(api_ts.contains(&format!(
+            r#"export const NOT_READY_ERROR = "{NOT_READY_ERROR}";"#
+        )));
     }
 
     #[test]

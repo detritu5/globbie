@@ -28,10 +28,10 @@
       "title": "Activa la depuración USB",
       "body": [
         "Vuelve a Ajustes › Gestión del sistema › Opciones de desarrollador.",
-        "Activa Depuración USB, Depuración inalámbrica e Instalación mediante USB.",
-        "Desactiva Verificar aplicaciones por USB."
+        "Activa Depuración USB. Para esta prueba es lo único que hace falta.",
+        "Depuración inalámbrica, Instalación mediante USB y Verificar aplicaciones por USB: lo usaremos más adelante; si te pide iniciar sesión en la cuenta vivo, sáltalo por ahora."
       ],
-      "highlight": { "x": 77.8, "y": 23.8, "w": 18.9, "h": 35.4 },
+      "highlight": { "x": 3.3, "y": 23.8, "w": 93.3, "h": 7.7 },
       "only_novato": false
     },
     {

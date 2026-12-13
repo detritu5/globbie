@@ -97,7 +97,7 @@ export const deviceState = () => invoke<ConnectionState>("device_state");
 /**
  * Mensajes de `capture_backup` que significan «el móvil ya no está»
  * (src-tauri/src/commands.rs: `snapshot_error_es` y el «Conecta el móvil…» de `capture_backup`).
- * Deben mantenerse sincronizados con commands.rs.
+ * Deben mantenerse sincronizados con commands.rs (lo comprueba `backup_errors_match_the_ui_contract`).
  */
 export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";
 export const NOT_READY_ERROR = "Conecta el móvil antes de hacer la copia";

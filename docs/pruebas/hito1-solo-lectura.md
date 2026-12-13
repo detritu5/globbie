@@ -27,17 +27,18 @@ El instalador lo construye GitHub automáticamente. Hay que iniciar sesión en G
 1. En el selector **Nivel** elige **Avanzado**. Así ves la consola con todo lo que hace la app.
 2. Paso **Preparar el PC**:
    - Globbie comprueba las herramientas de Android ("Comprobando las herramientas de Android…").
-   - Si no las tienes o hay una versión más nueva, aparece la **Licencia de las herramientas de Android**. Léela y pulsa **Acepto**.
-   - Pulsa **Descargar** y espera a ver **Herramientas de Android listas**.
+   - **Si ya las tienes al día**, verás «Ya tienes la última versión (…)» y la app pasa sola al paso **Conectar el móvil**. No tienes que pulsar nada. Si no ha podido saber cuál es la última, verás «No he podido saber cuál es la última; usaré la que tienes» y también sigue sola.
+   - **Si no las tienes o hay una versión más nueva** («No tienes las herramientas de Android» o «Tienes la … y hay una nueva (…)»), aparece la **Licencia de las herramientas de Android**. Léela, marca **Acepto** y pulsa **Descargar**. Al terminar la descarga, la app pasa sola al paso **Conectar el móvil**.
 3. Paso **Conectar el móvil**:
-   - Verás una guía en diapositivas. En el móvil: Ajustes › Gestión del sistema › Acerca del teléfono › Información de software, toca 7 veces **Número de compilación**, y en Opciones de desarrollador activa **Depuración USB**, **Depuración inalámbrica** e **Instalación mediante USB** y desactiva **Verificar aplicaciones por USB**.
+   - Verás una guía en diapositivas. En el móvil: Ajustes › Gestión del sistema › Acerca del teléfono › Información de software, toca 7 veces **Número de compilación**, y en Opciones de desarrollador activa **Depuración USB**. Para esta prueba es lo único que hace falta: **Depuración inalámbrica**, **Instalación mediante USB** y **Verificar aplicaciones por USB** las usaremos más adelante; si te pide iniciar sesión en la cuenta vivo, sáltalo por ahora.
    - Conecta el cable de datos. En el móvil aparece el aviso de depuración USB («¿Permitir depuración USB?»): marca **Permitir siempre desde este ordenador** y pulsa **Permitir**.
    - Usa **Siguiente** y **Hecho** en la guía. No tienes que escribir nada en el PC: Globbie detecta el móvil sola.
    - Cuando salga "Conectado: …", pulsa **Continuar**.
 4. Paso **Copia de seguridad**:
    - Pulsa **Hacer la copia**. Tarda cerca de un minuto ("Leyendo el móvil…").
-   - Al terminar verás el **Resumen de la copia** con el móvil, ROM, Android, SoC, apps y perfil.
+   - Al terminar verás un resumen con el móvil, ROM, Android, SoC, apps y perfil.
    - Pulsa **Exportar para revisar** y guarda el archivo `.zip` donde quieras.
+   - **Exporta la copia antes de cerrar la app.**
 
 ## 4. Enviar el resultado
 
@@ -56,4 +57,5 @@ Envía el `.zip` exportado **en el hilo del proyecto**. Con él se revisará:
 - **Hay dos dispositivos conectados:** Globbie no te deja seguir («Hay 2 dispositivos conectados. Deja solo el móvil que quieres globalizar»). Desconecta el otro móvil o el emulador, y si el mismo móvil está por USB y por Wi-Fi, deja solo uno.
 - **No sale la licencia:** verás «No he podido cargar la licencia de Google. Inténtalo más tarde.». La app necesita llegar a los servidores de Google para mostrar la licencia. Comprueba la conexión a internet (sin portal de Wi-Fi ni proxy) y vuelve a abrir el paso.
 - **La descarga falla:** verás «No se ha podido descargar. Tu versión anterior sigue funcionando.» y el botón **Reintentar**. Comprueba la conexión a internet y púlsalo. Si ya tenías herramientas, siguen funcionando.
-- **Cualquier otra cosa:** en la consola pulsa **Exportar registros** y envía ese zip en el hilo.
+- **La copia falla:** verás «No se ha podido hacer la copia.» y el botón **Reintentar**. Si vuelve a fallar, pulsa **Exportar registros para pedir ayuda** y envía ese zip en el hilo.
+- **Cualquier otra cosa:** cuando algo falla, debajo del aviso sale **Exportar registros para pedir ayuda** (en cualquier nivel); en la consola también está **Exportar registros**. Envía ese zip en el hilo.

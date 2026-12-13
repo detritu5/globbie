@@ -55,6 +55,7 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: cargo test -p globbie-core
+      - run: cargo test -p globbie-app
       - run: cargo test -p globbie-core -- --ignored live_
       - run: npm ci
         working-directory: ui
