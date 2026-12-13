@@ -303,6 +303,11 @@ impl PhoneSim {
                 CommandOutput::ok(&format!("Package {pkg} new state: enabled\n"))
             }
             VERB_INSTALL_EXISTING => {
+                // Como en Android: el usuario 0 recupera el paquete con su estado de fábrica
+                // (activado), aunque antes de quitarlo estuviera desactivado.
+                if !st.installed {
+                    st.disabled = false;
+                }
                 st.installed = true;
                 CommandOutput::ok(&format!("Package {pkg} installed for user: 0\n"))
             }

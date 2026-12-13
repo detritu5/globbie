@@ -6,6 +6,8 @@ pub mod device;
 pub mod http;
 pub mod journal;
 pub mod profiles;
+pub mod report;
+pub mod restore;
 pub mod runner;
 pub mod safety;
 pub mod session;

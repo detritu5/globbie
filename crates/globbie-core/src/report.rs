@@ -1,0 +1,302 @@
+//! Informe final (paso 9): el único sitio que dice si el móvil se puede reiniciar.
+
+use serde::Serialize;
+
+use crate::journal::{ChangeStatus, Journal};
+use crate::safety::PostCheck;
+use crate::snapshot::Snapshot;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum Verdict {
+    #[serde(rename = "PASS_READY_TO_REBOOT")]
+    PassReadyToReboot,
+    NotReady {
+        reasons: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FinalReport {
+    pub verdict: Verdict,
+    pub model: String,
+    pub uninstalled: usize,
+    pub disabled: usize,
+    pub protected: Vec<String>,
+    pub failed: Vec<String>,
+    pub pending: Vec<String>,
+    pub restored: usize,
+    pub postcheck: Option<PostCheck>,
+}
+
+/// Paquetes sin repetir, en el orden en que aparecen.
+fn push_unique(list: &mut Vec<String>, pkg: &str) {
+    if !list.iter().any(|p| p == pkg) {
+        list.push(pkg.to_string());
+    }
+}
+
+/// Informe final. Solo da `PassReadyToReboot` si hay cambios en el historial, la última
+/// comprobación existe y salió limpia, y no queda ningún cambio `Pending` ni `Failed` sin
+/// restaurar. Los protegidos por el sistema se listan, pero no impiden el `PASS`.
+pub fn final_report(
+    current: &Snapshot,
+    journal: &Journal,
+    last_postcheck: Option<&PostCheck>,
+) -> FinalReport {
+    let changes = journal.changes();
+    let (mut uninstalled, mut disabled, mut restored) = (0, 0, 0);
+    let (mut protected, mut failed, mut pending) = (Vec::new(), Vec::new(), Vec::new());
+    for c in &changes {
+        if journal.restored(c.id) {
+            restored += 1;
+            continue;
+        }
+        match &c.status {
+            ChangeStatus::Done { after, .. } if !after.installed => uninstalled += 1,
+            ChangeStatus::Done { after, .. } if after.disabled => disabled += 1,
+            ChangeStatus::Done { .. } => {}
+            ChangeStatus::Pending => push_unique(&mut pending, &c.package),
+            ChangeStatus::Protected { .. } => push_unique(&mut protected, &c.package),
+            ChangeStatus::Failed { .. } => push_unique(&mut failed, &c.package),
+        }
+    }
+
+    let mut reasons = Vec::new();
+    if changes.is_empty() {
+        reasons.push("Todavía no se ha hecho ningún cambio.".to_string());
+    } else {
+        match last_postcheck {
+            None => reasons
+                .push("Todavía no se ha comprobado el móvil después de los cambios.".to_string()),
+            Some(pc) if !pc.ok() => {
+                let problems: Vec<String> = pc.problems.iter().map(|p| p.message_es()).collect();
+                reasons.push(format!(
+                    "La última comprobación encontró problemas: {}",
+                    problems.join(" ")
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    if !pending.is_empty() {
+        reasons.push(format!(
+            "Hay cambios sin confirmar: {}.",
+            pending.join(", ")
+        ));
+    }
+    if !failed.is_empty() {
+        reasons.push(format!("Hay cambios que fallaron: {}.", failed.join(", ")));
+    }
+    let verdict = if reasons.is_empty() {
+        Verdict::PassReadyToReboot
+    } else {
+        Verdict::NotReady { reasons }
+    };
+
+    FinalReport {
+        verdict,
+        model: current.device.model.clone(),
+        uninstalled,
+        disabled,
+        protected,
+        failed,
+        pending,
+        restored,
+        postcheck: last_postcheck.cloned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::adb::PackageState;
+    use crate::journal::{ChangeEntry, RestoreEntry};
+    use crate::safety::{Action, Problem};
+    use crate::session::SessionStore;
+    use crate::test_support::{a57_snapshot, SERIAL};
+
+    const GONE: PackageState = PackageState {
+        installed: false,
+        disabled: false,
+    };
+    const OFF: PackageState = PackageState {
+        installed: true,
+        disabled: true,
+    };
+
+    struct Hist {
+        store: SessionStore,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Hist {
+        fn new() -> Hist {
+            let dir = tempfile::tempdir().unwrap();
+            Hist {
+                store: SessionStore::new(dir.path().to_path_buf()),
+                _dir: dir,
+            }
+        }
+
+        fn journal(&self) -> Journal {
+            Journal::open(&self.store, SERIAL).unwrap()
+        }
+
+        fn change(&self, id: u64, pkg: &str, status: ChangeStatus) {
+            self.journal()
+                .record_change(&ChangeEntry {
+                    id,
+                    batch: 1,
+                    ts: "2026-12-13T12:00:00Z".into(),
+                    session: "20261213-120000".into(),
+                    package: pkg.into(),
+                    name: None,
+                    action: Action::Uninstall,
+                    original: PackageState {
+                        installed: true,
+                        disabled: false,
+                    },
+                    status,
+                })
+                .unwrap();
+        }
+
+        fn restore(&self, of: u64, ok: bool) {
+            self.journal()
+                .record_restore(&RestoreEntry {
+                    of,
+                    ts: "2026-12-13T13:00:00Z".into(),
+                    ok,
+                    detail: String::new(),
+                })
+                .unwrap();
+        }
+    }
+
+    fn done(after: PackageState, fallback: bool) -> ChangeStatus {
+        ChangeStatus::Done { after, fallback }
+    }
+
+    fn clean() -> PostCheck {
+        PostCheck { problems: vec![] }
+    }
+
+    fn reasons(r: &FinalReport) -> &[String] {
+        match &r.verdict {
+            Verdict::NotReady { reasons } => reasons,
+            Verdict::PassReadyToReboot => panic!("se esperaba NotReady"),
+        }
+    }
+
+    #[test]
+    fn report_pass_only_with_clean_postcheck_and_no_pending() {
+        let snap = a57_snapshot();
+
+        // Sin cambios todavía.
+        let h = Hist::new();
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(reasons(&r), ["Todavía no se ha hecho ningún cambio."]);
+        assert_eq!(r.model, snap.device.model);
+
+        // Cambios hechos y comprobación limpia: se puede reiniciar.
+        h.change(1, "a.quitado", done(GONE, false));
+        h.change(2, "b.desactivado", done(OFF, false));
+        h.change(3, "c.capa2", done(OFF, true));
+        h.change(4, "d.restaurado", done(GONE, false));
+        h.restore(4, true);
+        let j = h.journal();
+        let r = final_report(&snap, &j, Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 2, 1));
+        assert!(r.pending.is_empty() && r.failed.is_empty() && r.protected.is_empty());
+        assert_eq!(r.postcheck, Some(clean()));
+
+        // Sin comprobación después de los cambios.
+        let r = final_report(&snap, &j, None);
+        assert_eq!(
+            reasons(&r),
+            ["Todavía no se ha comprobado el móvil después de los cambios."]
+        );
+
+        // La última comprobación encontró problemas.
+        let dirty = PostCheck {
+            problems: vec![Problem::SystemUiDown],
+        };
+        let r = final_report(&snap, &j, Some(&dirty));
+        let rs = reasons(&r);
+        assert_eq!(rs.len(), 1);
+        assert!(
+            rs[0].starts_with("La última comprobación encontró problemas: "),
+            "{}",
+            rs[0]
+        );
+        assert!(
+            rs[0].contains(&Problem::SystemUiDown.message_es()),
+            "{}",
+            rs[0]
+        );
+
+        // Un cambio sin confirmar y otro fallido.
+        h.change(5, "e.pendiente", ChangeStatus::Pending);
+        h.change(
+            6,
+            "f.fallido",
+            ChangeStatus::Failed {
+                detail: "sin respuesta".into(),
+            },
+        );
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.pending, ["e.pendiente"]);
+        assert_eq!(r.failed, ["f.fallido"]);
+        assert_eq!(
+            reasons(&r),
+            [
+                "Hay cambios sin confirmar: e.pendiente.",
+                "Hay cambios que fallaron: f.fallido.",
+            ]
+        );
+
+        // Un pendiente ya restaurado deja de contar.
+        h.restore(5, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert!(r.pending.is_empty());
+        assert_eq!(r.restored, 2);
+        assert_eq!(reasons(&r), ["Hay cambios que fallaron: f.fallido."]);
+    }
+
+    #[test]
+    fn report_lists_protected_without_failing() {
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change(1, "a.quitado", done(GONE, false));
+        h.change(
+            2,
+            "b.protegido",
+            ChangeStatus::Protected {
+                detail: "Failure [-1000]".into(),
+            },
+        );
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert_eq!(r.protected, ["b.protegido"]);
+        assert!(r.failed.is_empty());
+        assert_eq!(r.uninstalled, 1);
+    }
+
+    #[test]
+    fn verdict_serializes_with_kind() {
+        assert_eq!(
+            serde_json::to_value(Verdict::PassReadyToReboot).unwrap(),
+            serde_json::json!({"kind": "PASS_READY_TO_REBOOT"})
+        );
+        assert_eq!(
+            serde_json::to_value(Verdict::NotReady {
+                reasons: vec!["x".into()]
+            })
+            .unwrap(),
+            serde_json::json!({"kind": "not_ready", "detail": {"reasons": ["x"]}})
+        );
+    }
+}

@@ -219,14 +219,14 @@ enum Step {
 }
 
 /// Resultado de una orden seguida de la lectura del estado real del paquete.
-enum Attempt {
+pub(crate) enum Attempt {
     State(PackageState),
     Lost,
     Unreadable(String),
 }
 
 /// Ejecuta `cmd`, guarda su salida en `outputs` y vuelve a leer el estado del paquete.
-fn attempt(adb: &Adb, cmd: &WriteCommand, outputs: &mut Vec<String>) -> Attempt {
+pub(crate) fn attempt(adb: &Adb, cmd: &WriteCommand, outputs: &mut Vec<String>) -> Attempt {
     match adb.shell_write(cmd) {
         Ok(out) => outputs.push(format!("{}{}", out.stdout, out.stderr)),
         Err(AdbError::DeviceLost(_)) => return Attempt::Lost,
@@ -241,7 +241,7 @@ fn attempt(adb: &Adb, cmd: &WriteCommand, outputs: &mut Vec<String>) -> Attempt 
 }
 
 /// Primeros 300 caracteres de lo que contestó el móvil, sin espacios a los lados.
-fn detail_of(outputs: &[String]) -> String {
+pub(crate) fn detail_of(outputs: &[String]) -> String {
     outputs
         .iter()
         .map(|o| o.trim())
@@ -352,12 +352,31 @@ fn finish(journal: &mut Journal, entry: &mut ChangeEntry, layers: Layers) -> Ste
 }
 
 /// Alerta roja, o móvil perdido si el post-check no pudo hablar con él.
-fn red_or_lost(pc: PostCheck) -> StopReason {
+pub(crate) fn red_or_lost(pc: PostCheck) -> StopReason {
     if pc.problems.contains(&Problem::DeviceLost) {
         StopReason::DeviceLost
     } else {
         StopReason::RedAlert(pc)
     }
+}
+
+/// El único móvil conectado es `serial` y `adb` apunta a él. Si no, por qué hay que parar:
+/// otro móvil (o varios) → `WrongDevice`; ninguno o sin respuesta → `DeviceLost`.
+pub(crate) fn check_device(adb: &Adb, serial: &str) -> Option<StopReason> {
+    let Ok(devices) = adb.devices() else {
+        return Some(StopReason::DeviceLost);
+    };
+    match connection_state(&devices) {
+        ConnectionState::Ready { serial: s, .. } if s == serial => {}
+        ConnectionState::Ready { .. } | ConnectionState::Multiple { .. } => {
+            return Some(StopReason::WrongDevice)
+        }
+        _ => return Some(StopReason::DeviceLost),
+    }
+    if adb.serial().is_some_and(|s| s != serial) {
+        return Some(StopReason::WrongDevice);
+    }
+    None
 }
 
 /// Parada antes de escribir nada.
@@ -393,20 +412,10 @@ pub fn apply_debloat(
     let serial = ctx.current.serial.as_str();
 
     // 1. El móvil conectado es el de la copia, y nadie más.
-    let devices = match adb.devices() {
-        Ok(d) => d,
-        Err(_) => return Ok(stopped(StopReason::DeviceLost)),
-    };
-    match connection_state(&devices) {
-        ConnectionState::Ready { serial: s, .. } if s == serial => {}
-        ConnectionState::Ready { .. } | ConnectionState::Multiple { .. } => {
-            return Ok(stopped(StopReason::WrongDevice))
-        }
-        _ => return Ok(stopped(StopReason::DeviceLost)),
+    if let Some(reason) = check_device(adb, serial) {
+        return Ok(stopped(reason));
     }
-    let other_target = adb.serial().is_some_and(|s| s != serial);
-    let other_copy = ctx.original.is_some_and(|o| o.serial != serial);
-    if other_target || other_copy {
+    if ctx.original.is_some_and(|o| o.serial != serial) {
         return Ok(stopped(StopReason::WrongDevice));
     }
 
@@ -597,7 +606,7 @@ fn package_name(ctx: &WriteContext, pkg: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
@@ -611,13 +620,13 @@ mod tests {
         VERB_DISABLE, VERB_UNINSTALL,
     };
 
-    const OMC: &str = "com.samsung.android.app.omcagent";
-    const RUBIN: &str = "com.samsung.android.rubin.app";
+    pub(crate) const OMC: &str = "com.samsung.android.app.omcagent";
+    pub(crate) const RUBIN: &str = "com.samsung.android.rubin.app";
     const KGCLIENT: &str = "com.samsung.android.kgclient";
     const SESSION: &str = "20261213-120000";
 
     /// Diez paquetes del Tier 1 presentes en el A57: los tres primeros se desactivan.
-    const TEN: [&str; 10] = [
+    pub(crate) const TEN: [&str; 10] = [
         "com.facebook.appmanager",
         "com.facebook.services",
         RUBIN,
@@ -749,24 +758,24 @@ mod tests {
 
     // --- aplicar ---
 
-    struct Env {
-        profile: Profile,
-        snap: Snapshot,
-        sim: PhoneSim,
-        store: SessionStore,
+    pub(crate) struct Env {
+        pub(crate) profile: Profile,
+        pub(crate) snap: Snapshot,
+        pub(crate) sim: PhoneSim,
+        pub(crate) store: SessionStore,
         _dir: tempfile::TempDir,
     }
 
     impl Env {
         /// A57 limpio. `devices` es la salida de `adb devices -l`; `overrides` como en
         /// `fixture_runner`.
-        fn new(devices: &str, overrides: &[(&str, CommandOutput)]) -> Env {
+        pub(crate) fn new(devices: &str, overrides: &[(&str, CommandOutput)]) -> Env {
             Env::with(devices, overrides, |_, _| {})
         }
 
         /// Como `new`, pero `setup` cambia el perfil y la copia (actual y original, que es
         /// la misma) antes de crear el móvil simulado a partir de ella.
-        fn with(
+        pub(crate) fn with(
             devices: &str,
             overrides: &[(&str, CommandOutput)],
             setup: impl FnOnce(&mut Profile, &mut Snapshot),
@@ -794,19 +803,19 @@ mod tests {
             }
         }
 
-        fn a57() -> Env {
+        pub(crate) fn a57() -> Env {
             Env::new(&devices_ready(SERIAL), &[])
         }
 
-        fn journal(&self) -> Journal {
+        pub(crate) fn journal(&self) -> Journal {
             Journal::open(&self.store, SERIAL).unwrap()
         }
 
-        fn apply(&self, selection: &[&str]) -> ApplyOutcome {
+        pub(crate) fn apply(&self, selection: &[&str]) -> ApplyOutcome {
             self.apply_with(selection, Some(&self.snap), &mut |_| {})
         }
 
-        fn apply_with(
+        pub(crate) fn apply_with(
             &self,
             selection: &[&str],
             original: Option<&Snapshot>,
@@ -825,7 +834,7 @@ mod tests {
             .unwrap()
         }
 
-        fn postchecks(&self) -> usize {
+        pub(crate) fn postchecks(&self) -> usize {
             self.sim
                 .calls()
                 .iter()
@@ -833,7 +842,7 @@ mod tests {
                 .count()
         }
 
-        fn writes_with(&self, pkg: &str) -> Vec<String> {
+        pub(crate) fn writes_with(&self, pkg: &str) -> Vec<String> {
             self.sim
                 .writes()
                 .into_iter()
@@ -1268,7 +1277,7 @@ mod tests {
 
     /// Cambia el historial por una carpeta en la primera escritura: lo siguiente que se anote
     /// (el `Done` de ese paquete) falla aunque se ejecute como administrador.
-    fn break_journal_on_first_write(env: &Env) {
+    pub(crate) fn break_journal_on_first_write(env: &Env) {
         let path = env.store.journal_path(SERIAL);
         let done = Arc::new(Mutex::new(false));
         env.sim.before_write(move |_| {
