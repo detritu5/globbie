@@ -1,0 +1,80 @@
+import type { Soc } from "../api";
+import { t } from "../i18n/t";
+import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
+import LevelPicker from "./LevelPicker";
+
+function socLabel(soc: Soc): string {
+  return typeof soc === "string" ? t(`soc.${soc}`) : soc.other;
+}
+
+function PhoneCard({ device }: { device?: DeviceInfo }) {
+  if (!device) {
+    return (
+      <div className="phone-card empty">
+        <span className="muted">{t("phone.none")}</span>
+      </div>
+    );
+  }
+  if (!("profile_match" in device)) {
+    return (
+      <div className="phone-card">
+        <strong>{device.model}</strong>
+      </div>
+    );
+  }
+  const m = device.profile_match;
+  const [badge, tone] =
+    m.kind === "supported"
+      ? m.tested
+        ? [t("phone.supported_tested"), "ok"]
+        : [t("phone.supported_testing"), "warn"]
+      : [t("phone.unsupported"), "bad"];
+  return (
+    <div className="phone-card">
+      <strong>{device.market_name ?? device.model}</strong>
+      <dl>
+        {device.rom_version && (
+          <>
+            <dt>{t("phone.rom")}</dt>
+            <dd>{device.rom_version}</dd>
+          </>
+        )}
+        <dt>{t("phone.android")}</dt>
+        <dd>{device.android_release}</dd>
+        <dt>{t("phone.soc")}</dt>
+        <dd>{socLabel(device.soc)}</dd>
+      </dl>
+      <span className={`badge ${tone}`}>{badge}</span>
+    </div>
+  );
+}
+
+export default function Sidebar() {
+  const device = useStore((s) => s.device);
+  const stepStatus = useStore((s) => s.stepStatus);
+
+  return (
+    <aside className="sidebar">
+      <h1 className="logo">{t("app.name")}</h1>
+      <PhoneCard device={device} />
+      <nav aria-label={t("steps.title")}>
+        <ol className="steps">
+          {STEP_ORDER.map((id, i) => {
+            const status = stepStatus[id];
+            return (
+              <li key={id} data-status={status}>
+                <span className="num">{i + 1}</span>
+                <span className="label">{t(`step.${id}`)}</span>
+                {status === "locked" && <span className="soon">{t("step.soon")}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <LevelPicker />
+      <button type="button" className="history-link" disabled>
+        {t("history.link")} · {t("step.soon")}
+      </button>
+    </aside>
+  );
+}

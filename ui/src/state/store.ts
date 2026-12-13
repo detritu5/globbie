@@ -1,0 +1,65 @@
+import { create } from "zustand";
+import type { CommandRecord, Level, SnapshotSummary, StepId } from "../api";
+
+export type StepStatus = "locked" | "todo" | "active" | "done" | "error";
+
+export const STEP_ORDER: StepId[] = [
+  "prepare_pc",
+  "connect",
+  "backup",
+  "install_apps",
+  "installer_bypass",
+  "debloat",
+  "notifications",
+  "phone_settings",
+  "report",
+];
+
+export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
+
+interface State {
+  level: Level;
+  step: StepId;
+  stepStatus: Record<StepId, StepStatus>;
+  device?: DeviceInfo;
+  console: CommandRecord[];
+}
+
+interface Actions {
+  setLevel: (level: Level) => void;
+  setStep: (step: StepId) => void;
+  setStepStatus: (step: StepId, status: StepStatus) => void;
+  setDevice: (device?: DeviceInfo) => void;
+  pushConsole: (rec: CommandRecord) => void;
+}
+
+export function initialState(): State {
+  return {
+    level: "novato",
+    step: "prepare_pc",
+    stepStatus: {
+      prepare_pc: "active",
+      connect: "todo",
+      backup: "todo",
+      // Los pasos 4 a 9 llegan en hitos posteriores.
+      install_apps: "locked",
+      installer_bypass: "locked",
+      debloat: "locked",
+      notifications: "locked",
+      phone_settings: "locked",
+      report: "locked",
+    },
+    device: undefined,
+    console: [],
+  };
+}
+
+export const useStore = create<State & Actions>((set) => ({
+  ...initialState(),
+  setLevel: (level) => set({ level }),
+  setStep: (step) => set({ step }),
+  setStepStatus: (step, status) =>
+    set((s) => ({ stepStatus: { ...s.stepStatus, [step]: status } })),
+  setDevice: (device) => set({ device }),
+  pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
+}));
