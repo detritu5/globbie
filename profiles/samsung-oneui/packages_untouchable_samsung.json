@@ -48,6 +48,18 @@
     {
       "package": "com.sec.knox.securityvault",
       "reason": "Almacén criptográfico para bancos y Samsung Wallet (en otros modelos). Guía de Detri: crítico."
+    },
+    {
+      "package": "com.android.providers.settings.auto_generated_rro_product__",
+      "reason": "Capa de ajustes del producto: aunque UAD-ng diga que sobra, es parte de la configuración del sistema y quitarla puede alterar los ajustes."
+    },
+    {
+      "package": "com.google.android.overlay.modules.healthfitness.forframework",
+      "reason": "Capa de Android para salud y actividad física: forma parte del propio sistema y no se debe tocar."
+    },
+    {
+      "package": "com.android.microdroid.empty_payload",
+      "reason": "Componente de máquinas virtuales de Android: parece vacío, pero es parte del sistema."
     }
   ],
   "critical_ui_hardware_originos": [
@@ -102,6 +114,14 @@
     {
       "package": "com.samsung.android.app.aodservice",
       "reason": "Always On Display y pantalla de bloqueo. Guía de Detri: crítico."
+    },
+    {
+      "package": "com.monotype.android.font.samsungone",
+      "reason": "Fuente del sistema de One UI: sin ella los textos pueden verse mal o descuadrados."
+    },
+    {
+      "package": "com.samsung.android.knox.zt.framework",
+      "reason": "Base de seguridad de Knox (confianza cero): otras funciones de Knox dependen de ella."
     }
   ],
   "critical_google_gms": [],
@@ -129,6 +149,22 @@
     {
       "package": "com.samsung.android.app.telephonyui.esimclient",
       "reason": "Soporte eSIM. Guía de Detri: crítico (UAD-ng lo da por quitable)."
+    },
+    {
+      "package": "com.samsung.faceservice",
+      "reason": "Desbloqueo facial y reconocimiento de caras: sin él deja de funcionar el desbloqueo con la cara."
+    },
+    {
+      "package": "com.sec.location.nsflp2",
+      "reason": "Servicio de ubicación de Samsung: lo usan las apps de Samsung para saber dónde estás."
+    },
+    {
+      "package": "com.samsung.android.samsungpositioning",
+      "reason": "Posicionamiento de Samsung: apoya a las apps que necesitan ubicación."
+    },
+    {
+      "package": "com.samsung.sec.android.teegris.tui_service",
+      "reason": "Pantalla segura de pagos y de confirmación: protege contraseñas y pagos."
     }
   ]
 }

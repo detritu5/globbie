@@ -595,6 +595,181 @@
         "package": "com.samsung.android.app.sketchbook",
         "name": "Samsung SketchBook",
         "notes": "No viene en el A57; se quita solo si el móvil lo trae."
+      },
+      {
+        "package": "com.samsung.android.vtcamerasettings",
+        "name": "Efectos de videollamada",
+        "notes": "Desenfoque y fondos en videollamadas; solo funciona con unas pocas apps (Meet, WhatsApp, Zoom). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.ipservice",
+        "name": "Ajustes ocultos de red",
+        "notes": "Menú oculto de red y bandas que usan Galaxy Finder y otros servicios de Samsung. Comparte identificador con el servicio facial; por eso se desactiva en lugar de desinstalar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.google.android.ondevicepersonalization.services",
+        "name": "Personalización en el dispositivo (Google)",
+        "notes": "Parte del sandbox de privacidad de anuncios de Android; aprende hábitos de uso en el móvil. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.knox.vpn.proxyhandler",
+        "name": "Proxy de VPN de Knox",
+        "notes": "Gestiona proxys para los perfiles de empresa de Knox. Solo hace falta con un móvil de trabajo. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.google.android.gms.location.history",
+        "name": "Historial de ubicaciones (Google)",
+        "notes": "Solo trae el icono y el nombre del historial de ubicaciones; no contiene código propio. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.cameraxservice",
+        "name": "Servicio de pruebas de cámara",
+        "notes": "App oculta para calibrar y probar la cámara en fábrica; no se usa en el día a día. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.android.theme.font.notoserifsource",
+        "name": "Fuente Noto Serif / Source Sans",
+        "notes": "Fuente opcional de tema; el sistema usa la suya. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.samsung.android.bbc.bbcagent",
+        "name": "Agente de contenedor Knox",
+        "notes": "Recoge datos del móvil y gestiona apps de confianza en contenedores Knox. Sin él no se pueden gestionar esas apps de empresa. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.samsung.android.shortcutbackupservice",
+        "name": "Copia de accesos directos",
+        "notes": "Copia y restaura accesos directos con Smart Switch y Samsung Cloud. Al cambiar de móvil no se traerán. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.google.android.federatedcompute",
+        "name": "Computación federada (Google)",
+        "notes": "Componente de la personalización en el dispositivo; aprende de cómo se usa el móvil. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.aircommandmanager",
+        "name": "Comandos aéreos del lápiz S Pen",
+        "notes": "Menú de acciones del S Pen al sacarlo. Un A57 no tiene S Pen, así que no sirve de nada. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.dbsc",
+        "name": "Consentimiento de servicios Samsung",
+        "notes": "Muestra peticiones nuevas de consentimiento de servicios de Samsung. Sin él no saldrán esos avisos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.sec.location.nfwlocationprivacy",
+        "name": "Ubicación para el operador",
+        "notes": "Permite que el operador consulte la ubicación para mejorar la red. No hace falta para el GPS. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.google.android.feedback",
+        "name": "Informes de errores a Google",
+        "notes": "Envía informes de fallos a Google Play. El aviso de cierre de app sigue saliendo sin él. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.android.traceur",
+        "name": "Traza del sistema",
+        "notes": "Graba la actividad del móvil para depurar. Solo sirve a programadores. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.sec.hearingadjust",
+        "name": "Adapt Sound",
+        "notes": "Ajusta el sonido a tu oído en Ajustes › Sonido. Se pierde ese perfil de audio. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.google.android.gms.supervision",
+        "name": "Control parental (Family Link)",
+        "notes": "Parte de Family Link para controles parentales. Si se usa en un móvil de menor, no se debe quitar. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.ipsgeofence",
+        "name": "Geovallas de interior (Samsung Visit)",
+        "notes": "Localización dentro de edificios para el servicio Visit In de Samsung. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.hdmapp",
+        "name": "Gestor del hipervisor (Knox HDM)",
+        "notes": "App de gestión de dispositivo de Knox; solo útil con móviles de empresa. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.sec.android.app.billing",
+        "name": "Compras de la tienda Samsung",
+        "notes": "Puente de pago entre Galaxy Store y los servidores de pago. Sin él no se compran apps en Galaxy Store. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.mdx.kit",
+        "name": "Quick Share y experiencia multidispositivo",
+        "notes": "Marco de Samsung para conectar dispositivos y Quick Share. Pide muchos permisos y se apoya en la cuenta Samsung; si lo usas, no lo quites. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.mygalaxy.service",
+        "name": "Servicio MyGalaxy",
+        "notes": "Módulo de MyGalaxy, solo para la región India; en el resto se apaga solo. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.google.android.adservices.api",
+        "name": "Servicios de anuncios de Google",
+        "notes": "Componentes del sandbox de privacidad de anuncios, desactivados de fábrica. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.android.sdk.handwriting",
+        "name": "Servicio de escritura a mano",
+        "notes": "Convierte la escritura a mano en texto en Samsung Notes con S Pen. Sin S Pen no sirve. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.google.mainline.adservices",
+        "name": "Paquete de servicios de anuncios (módulo Mainline)",
+        "notes": "Versión del módulo de anuncios de Google. Es un módulo obligatorio de Android, así que se desactiva en lugar de desinstalar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.android.hotwordenrollment.okgoogle",
+        "name": "Detección de «Ok Google» (1)",
+        "notes": "Entrena la detección de «Ok Google». Sin él no se puede registrar la voz para esa orden. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.android.hotwordenrollment.xgoogle",
+        "name": "Detección de «Ok Google» (2)",
+        "notes": "Segundo servicio de detección de «Ok Google». Mismas consecuencias que el primero. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.wsomacp",
+        "name": "Configuración remota del operador (OMA CP)",
+        "notes": "Recibe por SMS los ajustes de red (APN) del operador. Si hace falta, se pueden escribir a mano. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.gpuwatchapp",
+        "name": "Monitor de GPU",
+        "notes": "Registro de rendimiento y depuración de juegos. No ofrece nada en el uso normal. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.sec.android.app.volumemonitorprovider",
+        "name": "Medidor de volumen de auriculares",
+        "notes": "Calcula los decibelios que escuchas para Bienestar digital. Sin él no sale ese dato. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.sec.enterprise.knox.cloudmdm.smdms",
+        "name": "Inscripción Knox en la nube",
+        "notes": "Registra móviles en la gestión de empresa de Knox. Un móvil personal no lo necesita. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.sec.android.app.ve.vebgm",
+        "name": "Música de fondo del editor de vídeo",
+        "notes": "Pistas de música del Editor de vídeo de Samsung. Sin él el editor no ofrece esas pistas. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.samsung.aasaservice",
+        "name": "Política de seguridad de apps (AASA)",
+        "notes": "Servicio de políticas de seguridad de Samsung que a veces gasta mucha batería. Puede cambiar cómo se aprueban instalaciones. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
       }
     ]
   },
@@ -678,6 +853,36 @@
         "package": "com.sec.android.app.setupwizardlegalprovider",
         "name": "Textos legales del asistente",
         "notes": "Lo usa el asistente de configuración.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.samsung.android.server.wifi.mobilewips",
+        "name": "Detector de Wi-Fi sospechoso",
+        "notes": "Avisa de actividad extraña en redes Wi-Fi. UAD-ng lo da por quitable, pero ahorra poco y protege; se mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.samsung.android.networkdiagnostic",
+        "name": "Diagnóstico de red",
+        "notes": "Prueba la red y usa la ubicación. UAD-ng lo da por quitable, pero ahorra poco y puede servir al soporte técnico; se mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.samsung.android.privateaccesstokens",
+        "name": "Tokens de acceso privados",
+        "notes": "Ayuda a Samsung Internet a saltarse captchas. UAD-ng lo da por quitable, pero ahorra poco; se mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.skms.android.agent",
+        "name": "Agente de claves del chip NFC (KMS)",
+        "notes": "Gestiona las claves del elemento seguro para servicios NFC y pagos. UAD-ng lo da por quitable, pero quitarlo podría romper el pago con el móvil; se mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.monotype.android.font.foundation",
+        "name": "Fuentes base de Monotype",
+        "notes": "Fuente base del sistema. UAD-ng lo da por quitable, pero una fuente que falte puede descuadrar los textos; se mantiene.",
         "policy": "KEEP"
       }
     ]

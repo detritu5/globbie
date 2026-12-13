@@ -587,6 +587,67 @@ mod tests {
         vivo().into_iter().find(|p| p.id == id).unwrap()
     }
 
+    const UAD_RECOMMENDED_NOT_LISTED_ON_A57: &[&str] = &[
+        "com.samsung.android.vtcamerasettings",
+        "com.samsung.ipservice",
+        "com.google.android.ondevicepersonalization.services",
+        "com.google.android.overlay.modules.healthfitness.forframework",
+        "com.knox.vpn.proxyhandler",
+        "com.google.android.gms.location.history",
+        "com.samsung.android.cameraxservice",
+        "com.android.theme.font.notoserifsource",
+        "com.samsung.android.bbc.bbcagent",
+        "com.samsung.android.shortcutbackupservice",
+        "com.google.android.federatedcompute",
+        "com.samsung.android.aircommandmanager",
+        "com.android.providers.settings.auto_generated_rro_product__",
+        "com.samsung.android.dbsc",
+        "com.sec.location.nfwlocationprivacy",
+        "com.google.android.feedback",
+        "com.android.traceur",
+        "com.sec.hearingadjust",
+        "com.google.android.gms.supervision",
+        "com.samsung.android.ipsgeofence",
+        "com.samsung.android.hdmapp",
+        "com.android.microdroid.empty_payload",
+        "com.sec.android.app.billing",
+        "com.samsung.android.mdx.kit",
+        "com.samsung.sec.android.teegris.tui_service",
+        "com.mygalaxy.service",
+        "com.google.android.adservices.api",
+        "com.samsung.android.sdk.handwriting",
+        "com.samsung.android.networkdiagnostic",
+        "com.google.mainline.adservices",
+        "com.monotype.android.font.samsungone",
+        "com.android.hotwordenrollment.okgoogle",
+        "com.wsomacp",
+        "com.samsung.gpuwatchapp",
+        "com.sec.android.app.volumemonitorprovider",
+        "com.samsung.android.privateaccesstokens",
+        "com.android.hotwordenrollment.xgoogle",
+        "com.sec.enterprise.knox.cloudmdm.smdms",
+        "com.samsung.android.knox.zt.framework",
+        "com.sec.location.nsflp2",
+        "com.sec.android.app.ve.vebgm",
+        "com.samsung.android.samsungpositioning",
+        "com.samsung.android.server.wifi.mobilewips",
+        "com.samsung.aasaservice",
+        "com.samsung.faceservice",
+        "com.monotype.android.font.foundation",
+        "com.skms.android.agent",
+    ];
+
+    #[test]
+    fn every_uad_recommended_a57_package_is_classified() {
+        let p = bundled("samsung-oneui");
+        let listed = p.listed_packages();
+        for pkg in UAD_RECOMMENDED_NOT_LISTED_ON_A57 {
+            assert!(listed.contains(*pkg), "{pkg} sin clasificar");
+        }
+        assert!(p.all_untouchable().contains("com.samsung.faceservice"));
+        assert!(validate_profile(&p).is_empty());
+    }
+
     #[test]
     fn bundled_profiles_load_and_validate() {
         let profiles = vivo();
