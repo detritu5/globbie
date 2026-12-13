@@ -148,9 +148,20 @@ test("si falla la selección del adb muestra el error y Reintentar sin llamar a 
 test("sin texto de licencia ofrece el enlace oficial y Reintentar, sin Descargar", async () => {
   vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_text: null, license_sha256: null }));
   render(<PreparePc onDone={vi.fn()} />);
+  vi.mocked(api.openExternal).mockResolvedValue(undefined);
   const link = await screen.findByRole("link", { name: "Ver los términos oficiales" });
   expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Descargar" })).not.toBeInTheDocument();
   fireEvent.click(link);
   expect(api.openExternal).toHaveBeenCalledWith("https://developer.android.com/studio/terms");
+});
+
+test("tras descargar no se muestra el estado anterior y intermedio ve el adb instalado", async () => {
+  useStore.setState({ level: "intermedio" });
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_accepted: true }));
+  render(<PreparePc onDone={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
+  expect(await screen.findByText("Herramientas de Android listas")).toBeInTheDocument();
+  expect(screen.queryByText("No tienes las herramientas de Android")).not.toBeInTheDocument();
+  expect(screen.getByText(cand().path)).toBeInTheDocument();
 });

@@ -22,7 +22,8 @@ type Phase =
   | { kind: "downloading"; status: ToolchainStatusDto }
   | { kind: "check_error"; message: string }
   | { kind: "download_error"; status: ToolchainStatusDto; message: string }
-  | { kind: "done"; status: ToolchainStatusDto };
+  // Ruta automática: `status` sigue siendo cierto. Tras descargar solo vale el adb instalado.
+  | { kind: "done"; status?: ToolchainStatusDto; installed: CandidateDto };
 
 /** Sin descarga: el adb que hay ya sirve (al día, o no se sabe la última pero hay uno con versión). */
 function usableAsIs(s: ToolchainStatusDto): boolean {
@@ -74,9 +75,9 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
-  const finish = useCallback((status: ToolchainStatusDto) => {
+  const finish = useCallback((installed: CandidateDto, status?: ToolchainStatusDto) => {
     if (!mounted.current) return;
-    setPhase({ kind: "done", status });
+    setPhase({ kind: "done", status, installed });
     onDoneRef.current();
   }, []);
 
@@ -88,8 +89,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
       if (usableAsIs(status)) {
         // El backend elige el adb y para los servidores ajenos; en este estado no descarga nada.
         setPhase({ kind: "selecting", status });
-        await installPlatformTools();
-        finish(status);
+        finish(await installPlatformTools(), status);
       } else {
         setPhase({ kind: "result", status });
       }
@@ -106,8 +106,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
         if (!status.license_accepted && status.license_sha256) {
           await acceptSdkLicense(status.license_sha256);
         }
-        await installPlatformTools();
-        finish(status);
+        finish(await installPlatformTools());
       } catch (e) {
         if (mounted.current) setPhase({ kind: "download_error", status, message: detail(e) });
       }
@@ -152,8 +151,8 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
     case "done":
       return (
         <div>
-          <p>{resultSentence(phase.status)}</p>
-          {showList && <CandidateList candidates={phase.status.candidates} />}
+          {phase.status && <p>{resultSentence(phase.status)}</p>}
+          {showList && <CandidateList candidates={phase.status ? phase.status.candidates : [phase.installed]} />}
           <p>{t("prepare.done")}</p>
         </div>
       );
