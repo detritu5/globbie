@@ -1,5 +1,9 @@
 //! Núcleo de Globbie: lógica sin dependencias de Tauri.
 
+pub mod runner;
+pub mod session;
+pub mod settings;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
