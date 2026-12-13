@@ -13,6 +13,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   useStore.setState(initialState());
   vi.mocked(api.getSettings).mockResolvedValue({ level: "avanzado", sdk_license_sha256: null });
+  vi.mocked(api.toolchainStatus).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.onInstallProgress).mockResolvedValue(vi.fn());
   vi.mocked(api.onConsoleLine).mockImplementation(async (cb) => {
     emit = cb;
     return unlisten;

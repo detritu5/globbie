@@ -33,6 +33,8 @@ interface Actions {
   setDevice: (device?: DeviceInfo) => void;
   pushConsole: (rec: CommandRecord) => void;
   setError: (error?: string) => void;
+  /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
+  completePreparePc: () => void;
 }
 
 export function initialState(): State {
@@ -65,5 +67,10 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({ stepStatus: { ...s.stepStatus, [step]: status } })),
   setDevice: (device) => set({ device }),
   setError: (error) => set({ error }),
+  completePreparePc: () =>
+    set((s) => ({
+      step: "connect",
+      stepStatus: { ...s.stepStatus, prepare_pc: "done", connect: "active" },
+    })),
   pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
 }));

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
+import PreparePc from "./steps/PreparePc";
 import { t } from "./i18n/t";
 import { detail } from "./state/errors";
 import { useStore } from "./state/store";
@@ -17,6 +18,7 @@ export default function App() {
   const lines = useStore((s) => s.console);
   const error = useStore((s) => s.error);
   const setError = useStore((s) => s.setError);
+  const completePreparePc = useStore((s) => s.completePreparePc);
 
   useEffect(() => {
     const fail = useStore.getState().setError;
@@ -53,7 +55,11 @@ export default function App() {
         )}
         <main className="stage">
           <h2>{t(`step.${step}`)}</h2>
-          <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
+          {step === "prepare_pc" ? (
+            <PreparePc onDone={completePreparePc} />
+          ) : (
+            <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
+          )}
         </main>
         <Console level={level} lines={lines} />
       </div>

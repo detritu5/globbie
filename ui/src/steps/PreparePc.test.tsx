@@ -1,0 +1,106 @@
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { beforeEach, vi } from "vitest";
+import PreparePc from "./PreparePc";
+import * as api from "../api";
+import { useStore, initialState } from "../state/store";
+
+vi.mock("../api");
+
+const cand = (over: Partial<api.CandidateDto> = {}): api.CandidateDto => ({
+  path: "C:\\Users\\a\\AppData\\Local\\Globbie\\platform-tools\\adb.exe",
+  source: "globbie",
+  version: "37.0.3",
+  ...over,
+});
+
+const status = (over: Partial<api.ToolchainStatusDto> = {}): api.ToolchainStatusDto => ({
+  state: "missing",
+  current: null,
+  latest: "37.0.3",
+  candidates: [],
+  license_text: "Texto de la licencia",
+  license_sha256: "abc123",
+  license_accepted: false,
+  ...over,
+});
+
+let progress: (p: api.InstallProgress) => void;
+const unlisten = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useStore.setState(initialState());
+  vi.mocked(api.onInstallProgress).mockImplementation(async (cb) => {
+    progress = cb;
+    return unlisten;
+  });
+  vi.mocked(api.acceptSdkLicense).mockResolvedValue(undefined);
+  vi.mocked(api.installPlatformTools).mockResolvedValue(cand());
+});
+
+test("sin adb pide aceptar la licencia antes de descargar", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status());
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText("No tienes las herramientas de Android")).toBeInTheDocument();
+  expect(screen.getByText("Texto de la licencia")).toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "Descargar" });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Acepto" }));
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(api.installPlatformTools).toHaveBeenCalledTimes(1));
+  expect(api.acceptSdkLicense).toHaveBeenCalledWith("abc123");
+  expect(vi.mocked(api.acceptSdkLicense).mock.invocationCallOrder[0]).toBeLessThan(
+    vi.mocked(api.installPlatformTools).mock.invocationCallOrder[0],
+  );
+});
+
+test("muestra el progreso de la descarga", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_accepted: true }));
+  vi.mocked(api.installPlatformTools).mockReturnValue(new Promise(() => {}));
+  render(<PreparePc onDone={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
+  await waitFor(() => expect(api.onInstallProgress).toHaveBeenCalled());
+  act(() => progress({ downloaded: 50, total: 100 }));
+  expect(await screen.findByText("50 %")).toBeInTheDocument();
+});
+
+test("al fallar la descarga dice que la versión anterior sigue", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_accepted: true }));
+  vi.mocked(api.installPlatformTools).mockRejectedValue("La suma de comprobación no coincide");
+  render(<PreparePc onDone={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
+  expect(
+    await screen.findByText("No se ha podido descargar. Tu versión anterior sigue funcionando."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  expect(screen.queryByText("La suma de comprobación no coincide")).not.toBeInTheDocument();
+});
+
+test("al estar al día llama a onDone sin pedir nada", async () => {
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "up_to_date", current: cand(), candidates: [cand()], license_text: null }),
+  );
+  const onDone = vi.fn();
+  render(<PreparePc onDone={onDone} />);
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(api.installPlatformTools).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Descargar" })).not.toBeInTheDocument();
+});
+
+test("intermedio ve las rutas de los adb encontrados; novato no", async () => {
+  const studio = cand({ path: "C:\\Android\\Sdk\\platform-tools\\adb.exe", source: "android_studio", version: "33.0.1" });
+  vi.mocked(api.toolchainStatus).mockResolvedValue(
+    status({ state: "outdated", current: studio, candidates: [studio] }),
+  );
+  const { unmount } = render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText(/Tienes la 33\.0\.1 y hay una nueva/)).toBeInTheDocument();
+  expect(screen.queryByText(studio.path)).not.toBeInTheDocument();
+  unmount();
+
+  useStore.setState({ level: "intermedio" });
+  render(<PreparePc onDone={vi.fn()} />);
+  expect(await screen.findByText(studio.path)).toBeInTheDocument();
+  expect(screen.getByText(/Android Studio \(no se toca\)/)).toBeInTheDocument();
+});
