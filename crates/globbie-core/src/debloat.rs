@@ -184,6 +184,8 @@ pub enum StopReason {
     RedAlert(PostCheck),
     DeviceLost,
     WrongDevice,
+    /// No se pudo escribir el historial en el PC. Lleva el error de E/S.
+    JournalFailed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -208,6 +210,12 @@ enum Step {
     Result(ItemResult),
     /// Se perdió el móvil: el cambio se queda en `Pending` en el historial.
     Lost,
+    /// No se pudo escribir el historial. `wrote`: ya se había mandado alguna orden al móvil
+    /// (el `Pending` sí quedó escrito y falló la línea del resultado).
+    JournalFailed {
+        error: io::Error,
+        wrote: bool,
+    },
 }
 
 /// Resultado de una orden seguida de la lectura del estado real del paquete.
@@ -246,17 +254,40 @@ fn detail_of(outputs: &[String]) -> String {
 }
 
 /// Capas 1 (quitar), 2 (desactivar) y 4 (protegido) para un paquete que hay que cambiar.
-/// `entry` llega en `Pending` y se escribe en el historial antes de la primera orden.
+/// `entry` llega en `Pending` y se escribe en el historial antes de la primera orden: si
+/// eso falla, no se manda ninguna.
 fn apply_one(
     adb: &Adb,
     journal: &mut Journal,
     entry: &mut ChangeEntry,
     before: PackageState,
-) -> io::Result<Step> {
-    journal.record_change(entry)?;
+) -> Step {
+    if let Err(error) = journal.record_change(entry) {
+        return Step::JournalFailed {
+            error,
+            wrote: false,
+        };
+    }
+    finish(journal, entry, run_layers(adb, entry, before))
+}
+
+/// Lo que se anota en el historial al terminar con un paquete.
+enum Layers {
+    Status(ChangeStatus, ItemResult),
+    Lost,
+}
+
+/// Manda las órdenes y decide el resultado leyendo el estado real.
+fn run_layers(adb: &Adb, entry: &ChangeEntry, before: PackageState) -> Layers {
     let package = entry.package.clone();
     let mut outputs = Vec::new();
     let mut fallback = false;
+    let failed = |e: String| {
+        Layers::Status(
+            ChangeStatus::Failed { detail: e.clone() },
+            ItemResult::Failed(e),
+        )
+    };
 
     let first = match entry.action {
         Action::Uninstall => WriteCommand::Uninstall {
@@ -268,50 +299,65 @@ fn apply_one(
     };
     let mut state = match attempt(adb, &first, &mut outputs) {
         Attempt::State(st) => st,
-        Attempt::Lost => return Ok(Step::Lost),
-        Attempt::Unreadable(e) => return fail(journal, entry, e),
+        Attempt::Lost => return Layers::Lost,
+        Attempt::Unreadable(e) => return failed(e),
     };
     if entry.action == Action::Uninstall && state.installed && !state.disabled {
         // Capa 2: el sistema no deja quitarlo, se prueba a desactivarlo.
         fallback = true;
         state = match attempt(adb, &WriteCommand::Disable { package }, &mut outputs) {
             Attempt::State(st) => st,
-            Attempt::Lost => return Ok(Step::Lost),
-            Attempt::Unreadable(e) => return fail(journal, entry, e),
+            Attempt::Lost => return Layers::Lost,
+            Attempt::Unreadable(e) => return failed(e),
         };
     }
 
-    let result = if state == before {
+    if state == before {
         // Capa 4: no cambió nada. El sistema lo protege; no es un error.
         let detail = detail_of(&outputs);
-        entry.status = ChangeStatus::Protected {
-            detail: detail.clone(),
-        };
-        ItemResult::Protected(detail)
+        return Layers::Status(
+            ChangeStatus::Protected {
+                detail: detail.clone(),
+            },
+            ItemResult::Protected(detail),
+        );
+    }
+    let fallback = fallback && state.installed;
+    let result = if !state.installed {
+        ItemResult::Uninstalled
+    } else if fallback {
+        ItemResult::DisabledFallback
     } else {
-        let fallback = fallback && state.installed;
-        entry.status = ChangeStatus::Done {
+        ItemResult::Disabled
+    };
+    Layers::Status(
+        ChangeStatus::Done {
             after: state,
             fallback,
-        };
-        if !state.installed {
-            ItemResult::Uninstalled
-        } else if fallback {
-            ItemResult::DisabledFallback
-        } else {
-            ItemResult::Disabled
-        }
-    };
-    journal.record_change(entry)?;
-    Ok(Step::Result(result))
+        },
+        result,
+    )
 }
 
-fn fail(journal: &mut Journal, entry: &mut ChangeEntry, detail: String) -> io::Result<Step> {
-    entry.status = ChangeStatus::Failed {
-        detail: detail.clone(),
+/// Anota el resultado. Tras perder el móvil no se anota nada: el cambio sigue en `Pending`.
+fn finish(journal: &mut Journal, entry: &mut ChangeEntry, layers: Layers) -> Step {
+    let Layers::Status(status, result) = layers else {
+        return Step::Lost;
     };
-    journal.record_change(entry)?;
-    Ok(Step::Result(ItemResult::Failed(detail)))
+    entry.status = status;
+    match journal.record_change(entry) {
+        Ok(()) => Step::Result(result),
+        Err(error) => Step::JournalFailed { error, wrote: true },
+    }
+}
+
+/// Alerta roja, o móvil perdido si el post-check no pudo hablar con él.
+fn red_or_lost(pc: PostCheck) -> StopReason {
+    if pc.problems.contains(&Problem::DeviceLost) {
+        StopReason::DeviceLost
+    } else {
+        StopReason::RedAlert(pc)
+    }
 }
 
 /// Parada antes de escribir nada.
@@ -327,6 +373,15 @@ fn stopped(reason: StopReason) -> ApplyOutcome {
 /// Aplica la selección en lotes de `BATCH_SIZE`. Ver los pasos en la documentación del plan:
 /// móvil correcto, base de crashes, verificador, historial antes de cada orden, capas 1, 2 y
 /// 4, y post-check después de cada lote.
+///
+/// El verificador no usa `ctx.current` tal cual (puede ser de antes de una pasada anterior):
+/// se vuelven a leer del móvil los paquetes y el teclado predeterminado. Si esa lectura falla,
+/// se para con `DeviceLost` sin escribir nada.
+///
+/// Si el historial no se puede escribir, se para ahí y devuelve `Ok` con lo hecho hasta
+/// entonces: si en el lote ya se mandó alguna orden, antes se hace el post-check
+/// (`last_postcheck`), y si este falla gana `RedAlert` (o `DeviceLost`); si no,
+/// `JournalFailed` con el error. Nunca se manda una orden cuyo `Pending` no se pudo escribir.
 pub fn apply_debloat(
     adb: &Adb,
     ctx: &WriteContext,
@@ -358,6 +413,16 @@ pub fn apply_debloat(
     // 2. Crashes de antes, para que el post-check solo cuente los nuevos.
     let Ok(baseline) = adb.shell_read(&["logcat", "-d", "-b", "crash"]) else {
         return Ok(stopped(StopReason::DeviceLost));
+    };
+
+    // El verificador mira el estado real del móvil, no la copia `current`.
+    let Ok(fresh) = ctx.current.refreshed(adb) else {
+        return Ok(stopped(StopReason::DeviceLost));
+    };
+    let ctx = &WriteContext {
+        profile: ctx.profile,
+        current: &fresh,
+        original: ctx.original,
     };
 
     // 3. Verificador con la selección entera como plan.
@@ -420,7 +485,8 @@ pub fn apply_debloat(
     };
     for (b, chunk) in accepted.chunks(BATCH_SIZE).enumerate() {
         let batch = first_batch + b as u64;
-        let mut recorded = false;
+        // `recorded`: hay líneas de este lote en el historial; `wrote`: se mandó alguna orden.
+        let (mut recorded, mut wrote) = (false, false);
         for (i, req) in chunk.iter().enumerate() {
             let pkg = req.package.as_str();
             progress(&Progress {
@@ -478,12 +544,31 @@ pub fn apply_debloat(
                 original: orig_state,
                 status: ChangeStatus::Pending,
             };
-            recorded = true;
-            match apply_one(adb, journal, &mut entry, before)? {
-                Step::Result(r) => outcome.results.push((pkg.to_string(), r)),
+            match apply_one(adb, journal, &mut entry, before) {
+                Step::Result(r) => {
+                    recorded = true;
+                    wrote = true;
+                    outcome.results.push((pkg.to_string(), r));
+                }
                 Step::Lost => {
                     outcome.batches.push(batch);
                     outcome.stopped = Some(StopReason::DeviceLost);
+                    return Ok(outcome);
+                }
+                Step::JournalFailed { error, wrote: w } => {
+                    if recorded || w {
+                        outcome.batches.push(batch);
+                    }
+                    // Lo ya mandado en este lote se comprueba antes de parar.
+                    if wrote || w {
+                        let pc = postcheck(adb, ctx.profile, original, &baseline);
+                        outcome.last_postcheck = Some(pc.clone());
+                        if !pc.ok() {
+                            outcome.stopped = Some(red_or_lost(pc));
+                            return Ok(outcome);
+                        }
+                    }
+                    outcome.stopped = Some(StopReason::JournalFailed(error.to_string()));
                     return Ok(outcome);
                 }
             }
@@ -494,11 +579,7 @@ pub fn apply_debloat(
         let pc = postcheck(adb, ctx.profile, original, &baseline);
         outcome.last_postcheck = Some(pc.clone());
         if !pc.ok() {
-            outcome.stopped = Some(if pc.problems.contains(&Problem::DeviceLost) {
-                StopReason::DeviceLost
-            } else {
-                StopReason::RedAlert(pc)
-            });
+            outcome.stopped = Some(red_or_lost(pc));
             return Ok(outcome);
         }
     }
@@ -521,7 +602,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
-    use crate::profiles::Profile;
+    use crate::profiles::{DebloatPackage, Profile};
     use crate::runner::{CommandOutput, FakeRunner};
     use crate::session::SessionStore;
     use crate::snapshot::Snapshot;
@@ -680,6 +761,16 @@ mod tests {
         /// A57 limpio. `devices` es la salida de `adb devices -l`; `overrides` como en
         /// `fixture_runner`.
         fn new(devices: &str, overrides: &[(&str, CommandOutput)]) -> Env {
+            Env::with(devices, overrides, |_, _| {})
+        }
+
+        /// Como `new`, pero `setup` cambia el perfil y la copia (actual y original, que es
+        /// la misma) antes de crear el móvil simulado a partir de ella.
+        fn with(
+            devices: &str,
+            overrides: &[(&str, CommandOutput)],
+            setup: impl FnOnce(&mut Profile, &mut Snapshot),
+        ) -> Env {
             let base: FakeRunner = fixture_runner(
                 "a57",
                 "samsung-oneui",
@@ -689,11 +780,13 @@ mod tests {
             );
             base.on_ok(&key("pidof com.android.systemui"), "1234\n");
             base.on_ok(&format!("adb -s {SERIAL} devices -l"), devices);
-            let snap = a57_snapshot();
+            let mut profile = bundled_profile("samsung-oneui");
+            let mut snap = a57_snapshot();
+            setup(&mut profile, &mut snap);
             let sim = PhoneSim::new(base, SERIAL, &snap.packages);
             let dir = tempfile::tempdir().unwrap();
             Env {
-                profile: bundled_profile("samsung-oneui"),
+                profile,
                 snap,
                 sim,
                 store: SessionStore::new(dir.path().to_path_buf()),
@@ -1125,6 +1218,104 @@ mod tests {
         assert!(second.batches[0] > first.batches[0]);
     }
 
+    // --- estado real antes de aplicar ---
+
+    const KIWI: &str = "com.kiwibrowser.browser";
+    const BRAVE: &str = "com.brave.browser";
+
+    /// A57 cuyos únicos navegadores son Kiwi y Brave, los dos en el Tier 1.
+    fn two_browsers() -> Env {
+        Env::with(&devices_ready(SERIAL), &[], |profile, snap| {
+            for pkg in [KIWI, BRAVE] {
+                profile
+                    .debloat
+                    .tier_1_telemetry_and_active_cn_bloat
+                    .packages
+                    .push(DebloatPackage {
+                        package: pkg.into(),
+                        ..Default::default()
+                    });
+                snap.packages.all.insert(pkg.into());
+            }
+            snap.packages.all.remove("com.android.chrome");
+        })
+    }
+
+    #[test]
+    fn second_run_rechecks_browsers_on_the_real_phone() {
+        let env = two_browsers();
+        let first = env.apply(&[KIWI]);
+        assert_eq!(result(&first, KIWI), &ItemResult::Uninstalled);
+        // Misma copia `current` (aún dice que Kiwi está): el móvil real ya no lo tiene.
+        let second = env.apply(&[BRAVE]);
+        assert_eq!(
+            result(&second, BRAVE),
+            &ItemResult::Rejected(Rejection::NoOtherBrowser)
+        );
+        assert!(env.writes_with(BRAVE).is_empty());
+        assert_eq!(env.journal().changes().len(), 1);
+    }
+
+    #[test]
+    fn device_lost_while_refreshing_writes_nothing() {
+        let env = Env::a57();
+        env.sim.lose_on("pm list packages -u");
+        let out = env.apply(&[OMC]);
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        assert!(env.sim.writes().is_empty());
+        assert!(env.journal().changes().is_empty());
+    }
+
+    /// Cambia el historial por una carpeta en la primera escritura: lo siguiente que se anote
+    /// (el `Done` de ese paquete) falla aunque se ejecute como administrador.
+    fn break_journal_on_first_write(env: &Env) {
+        let path = env.store.journal_path(SERIAL);
+        let done = Arc::new(Mutex::new(false));
+        env.sim.before_write(move |_| {
+            let mut done = done.lock().unwrap();
+            if !*done {
+                *done = true;
+                std::fs::remove_file(&path).unwrap();
+                std::fs::create_dir(&path).unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn journal_failure_after_write_still_runs_postcheck() {
+        let env = Env::a57();
+        break_journal_on_first_write(&env);
+        let out = env.apply(&[OMC, RUBIN]);
+        assert!(
+            matches!(out.stopped, Some(StopReason::JournalFailed(_))),
+            "{:?}",
+            out.stopped
+        );
+        assert_eq!(env.postchecks(), 1);
+        assert_eq!(out.last_postcheck, Some(PostCheck { problems: vec![] }));
+        // El `Pending` de OMC sí quedó escrito: su lote cuenta.
+        assert_eq!(out.batches.len(), 1);
+        assert!(env.writes_with(RUBIN).is_empty());
+    }
+
+    #[test]
+    fn journal_failure_with_red_alert_reports_red_alert() {
+        let env = Env::a57();
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&fx_in("crash", "systemui_java.txt")),
+        );
+        break_journal_on_first_write(&env);
+        let out = env.apply(&[OMC, RUBIN]);
+        assert!(
+            matches!(out.stopped, Some(StopReason::RedAlert(_))),
+            "{:?}",
+            out.stopped
+        );
+        assert_eq!(env.postchecks(), 1);
+        assert!(env.writes_with(RUBIN).is_empty());
+    }
+
     #[test]
     fn outcome_serializes_with_kind_and_detail() {
         let out = ApplyOutcome {
@@ -1160,6 +1351,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(StopReason::WrongDevice).unwrap(),
             serde_json::json!({"kind": "wrong_device"})
+        );
+        assert_eq!(
+            serde_json::to_value(StopReason::JournalFailed("sin espacio".into())).unwrap(),
+            serde_json::json!({"kind": "journal_failed", "detail": "sin espacio"})
         );
         assert_eq!(
             serde_json::to_value(ItemStatus::Proposed { selected: true }).unwrap(),

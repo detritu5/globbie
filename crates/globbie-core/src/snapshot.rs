@@ -153,6 +153,44 @@ impl PackageState {
 }
 
 impl Snapshot {
+    /// Copia de `self` con lo que el verificador mira del móvil leído otra vez del móvil real:
+    /// `all`, `disabled`, `uninstalled_user0` y el teclado predeterminado. Solo lecturas.
+    pub(crate) fn refreshed(&self, adb: &Adb) -> Result<Snapshot, AdbError> {
+        let list = |flag: Option<&str>| -> Result<BTreeSet<String>, AdbError> {
+            let mut argv = vec!["pm", "list", "packages"];
+            argv.extend(flag);
+            Ok(parse_package_list(&adb.shell_read(&argv)?))
+        };
+        let all = list(None)?;
+        let disabled = list(Some("-d"))?;
+        let with_uninstalled = list(Some("-u"))?;
+        let ime = adb.shell_read(&["settings", "get", "secure", "default_input_method"])?;
+        let ime = ime.trim();
+        let value = if ime == "null" {
+            SettingValue::Absent
+        } else {
+            SettingValue::Value(ime.to_string())
+        };
+
+        let mut fresh = self.clone();
+        fresh.packages.uninstalled_user0 = with_uninstalled.difference(&all).cloned().collect();
+        fresh.packages.all = all;
+        fresh.packages.disabled = disabled;
+        let ime_setting = fresh
+            .settings
+            .iter_mut()
+            .find(|s| s.namespace == Namespace::Secure && s.key == "default_input_method");
+        match ime_setting {
+            Some(s) => s.value = value,
+            None => fresh.settings.push(SettingSnapshot {
+                namespace: Namespace::Secure,
+                key: "default_input_method".to_string(),
+                value,
+            }),
+        }
+        Ok(fresh)
+    }
+
     pub fn summary(&self) -> SnapshotSummary {
         SnapshotSummary {
             model: self.device.model.clone(),

@@ -160,7 +160,7 @@ pub(crate) fn devices_ready(serial: &str) -> String {
 type WriteHook = Box<dyn Fn(&str) + Send + Sync>;
 
 /// Móvil simulado para probar escrituras: responde a las cuatro órdenes de escritura y a
-/// `pm list packages [-d] [<pkg>]` según un estado que cambia con cada escritura. El resto de
+/// `pm list packages [-d|-u] [<pkg>]` según un estado que cambia con cada escritura. El resto de
 /// órdenes (`getprop`, `logcat`, `pidof`, `devices`…) se delegan en `base`.
 pub(crate) struct PhoneSim {
     pub(crate) base: FakeRunner,
@@ -339,6 +339,16 @@ impl CommandRunner for PhoneSim {
         let out = match argv.as_slice() {
             ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
             ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
+            // Con `-u` salen también los quitados solo para el usuario 0.
+            ["pm", "list", "packages", "-u"] => CommandOutput::ok(
+                &self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .keys()
+                    .map(|p| format!("package:{p}\n"))
+                    .collect::<String>(),
+            ),
             ["pm", "list", "packages", "-d", pkg] => CommandOutput::ok(&self.list(true, Some(pkg))),
             ["pm", "list", "packages", pkg] if !pkg.starts_with('-') => {
                 CommandOutput::ok(&self.list(false, Some(pkg)))
