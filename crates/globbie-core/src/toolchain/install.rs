@@ -36,6 +36,8 @@ pub enum InstallError {
     },
     #[error("error de disco: {0}")]
     Io(String),
+    #[error("no se pudo devolver la instalación anterior; sigue en {}: {cause}", old.display())]
+    RestoreFailed { old: PathBuf, cause: String },
 }
 
 const ZIP_MAGIC: &[u8; 4] = b"PK\x03\x04";
@@ -108,29 +110,84 @@ fn extract(zip_path: &Path, dest: &Path) -> Result<(), InstallError> {
     Ok(())
 }
 
+/// Operaciones de disco del intercambio; existe para poder hacerlas fallar en las pruebas.
+trait SwapOps {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()>;
+    fn copy_dir(&self, from: &Path, to: &Path) -> std::io::Result<()>;
+    fn remove_dir_all(&self, dir: &Path) -> std::io::Result<()>;
+}
+
+struct RealSwapOps;
+
+fn copy_dir_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive(&entry.path(), &dest)?;
+        } else {
+            std::fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
+}
+
+impl SwapOps for RealSwapOps {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::rename(from, to)
+    }
+    fn copy_dir(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        copy_dir_recursive(from, to)
+    }
+    fn remove_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::remove_dir_all(dir)
+    }
+}
+
 /// Sustituye `target_dir` por `new_dir`, dejando lo anterior en `<target>.old`.
-/// Si el segundo movimiento falla, devuelve lo anterior a su sitio.
-fn swap_in(new_dir: &Path, target_dir: &Path) -> Result<(), InstallError> {
+/// Si mover `new_dir` falla (otro volumen, bloqueo), se copia recursivamente. Si
+/// tampoco se puede, se borra lo copiado a medias y se devuelve lo anterior a su sitio;
+/// si eso falla, `RestoreFailed` dice dónde quedó lo anterior.
+fn swap_in_with(ops: &dyn SwapOps, new_dir: &Path, target_dir: &Path) -> Result<(), InstallError> {
     let mut old_name = target_dir.as_os_str().to_owned();
     old_name.push(".old");
     let old = PathBuf::from(old_name);
     if old.exists() {
-        std::fs::remove_dir_all(&old).map_err(io_err)?;
+        ops.remove_dir_all(&old).map_err(io_err)?;
     }
     if let Some(parent) = target_dir.parent() {
         std::fs::create_dir_all(parent).map_err(io_err)?;
     }
     let had_previous = target_dir.exists();
     if had_previous {
-        std::fs::rename(target_dir, &old).map_err(io_err)?;
+        ops.rename(target_dir, &old).map_err(io_err)?;
     }
-    if let Err(e) = std::fs::rename(new_dir, target_dir) {
-        if had_previous {
-            let _ = std::fs::rename(&old, target_dir);
+    if ops.rename(new_dir, target_dir).is_ok() {
+        return Ok(());
+    }
+    match ops.copy_dir(new_dir, target_dir) {
+        Ok(()) => {
+            let _ = ops.remove_dir_all(new_dir);
+            Ok(())
         }
-        return Err(io_err(e));
+        Err(copy_err) => {
+            let _ = ops.remove_dir_all(target_dir);
+            if had_previous {
+                if let Err(e) = ops.rename(&old, target_dir) {
+                    return Err(InstallError::RestoreFailed {
+                        old,
+                        cause: e.to_string(),
+                    });
+                }
+            }
+            Err(io_err(copy_err))
+        }
     }
-    Ok(())
+}
+
+fn swap_in(new_dir: &Path, target_dir: &Path) -> Result<(), InstallError> {
+    swap_in_with(&RealSwapOps, new_dir, target_dir)
 }
 
 /// Una carpeta `...\Globbie\platform-tools` es la de Globbie; cualquier otra es una
@@ -557,5 +614,99 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.source, AdbSource::LooseFolder);
+    }
+
+    /// Operaciones reales salvo las que se pidan fallar.
+    #[derive(Default)]
+    struct FlakyOps {
+        fail_install_rename: bool,
+        fail_copy: bool,
+        fail_restore: bool,
+    }
+
+    impl SwapOps for FlakyOps {
+        fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+            let is_old = from.to_string_lossy().ends_with(".old");
+            let is_staged = from.ends_with("platform-tools") && !is_old;
+            let to_is_old = to.to_string_lossy().ends_with(".old");
+            let injected = (self.fail_install_rename && is_staged && !to_is_old)
+                || (self.fail_restore && is_old);
+            if injected {
+                return Err(std::io::Error::other("fallo simulado"));
+            }
+            std::fs::rename(from, to)
+        }
+        fn copy_dir(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+            if self.fail_copy {
+                // deja algo a medias, como una copia interrumpida
+                std::fs::create_dir_all(to)?;
+                std::fs::write(to.join("parcial"), "x")?;
+                return Err(std::io::Error::other("copia simulada fallida"));
+            }
+            copy_dir_recursive(from, to)
+        }
+        fn remove_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+            std::fs::remove_dir_all(dir)
+        }
+    }
+
+    fn swap_setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let new_dir = d.path().join("staging").join("platform-tools");
+        std::fs::create_dir_all(new_dir.join("sub")).unwrap();
+        std::fs::write(new_dir.join(ADB_EXE), "adb nuevo").unwrap();
+        std::fs::write(new_dir.join("sub").join("f"), "f").unwrap();
+        let target = d.path().join("Globbie").join("platform-tools");
+        previous_install(&target);
+        (d, new_dir, target)
+    }
+
+    #[test]
+    fn rename_failure_falls_back_to_copy() {
+        let (d, new_dir, target) = swap_setup();
+        let ops = FlakyOps {
+            fail_install_rename: true,
+            ..Default::default()
+        };
+        swap_in_with(&ops, &new_dir, &target).unwrap();
+        assert_eq!(std::fs::read(target.join(ADB_EXE)).unwrap(), b"adb nuevo");
+        assert!(target.join("sub").join("f").exists());
+        let old = d.path().join("Globbie").join("platform-tools.old");
+        assert_eq!(std::fs::read(old.join(ADB_EXE)).unwrap(), b"adb viejo");
+        assert!(!new_dir.exists());
+    }
+
+    #[test]
+    fn failed_swap_restores_previous() {
+        let (d, new_dir, target) = swap_setup();
+        let ops = FlakyOps {
+            fail_install_rename: true,
+            fail_copy: true,
+            ..Default::default()
+        };
+        let err = swap_in_with(&ops, &new_dir, &target).unwrap_err();
+        assert!(matches!(err, InstallError::Io(_)));
+        assert_eq!(std::fs::read(target.join(ADB_EXE)).unwrap(), b"adb viejo");
+        assert!(!target.join("parcial").exists());
+        assert!(!d.path().join("Globbie").join("platform-tools.old").exists());
+    }
+
+    #[test]
+    fn failed_restore_reports_old_location() {
+        let (d, new_dir, target) = swap_setup();
+        let ops = FlakyOps {
+            fail_install_rename: true,
+            fail_copy: true,
+            fail_restore: true,
+        };
+        let err = swap_in_with(&ops, &new_dir, &target).unwrap_err();
+        let old = d.path().join("Globbie").join("platform-tools.old");
+        match &err {
+            InstallError::RestoreFailed { old: o, .. } => assert_eq!(o, &old),
+            other => panic!("se esperaba RestoreFailed, salió {other:?}"),
+        }
+        assert!(err.to_string().contains("platform-tools.old"));
+        assert_eq!(std::fs::read(old.join(ADB_EXE)).unwrap(), b"adb viejo");
+        assert!(!target.exists());
     }
 }
