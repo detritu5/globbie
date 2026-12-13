@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within, act } from "@testing-library/react";
+import { render, screen, fireEvent, within, act, waitFor } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import Sidebar from "./Sidebar";
 import { useStore, initialState } from "../state/store";
@@ -8,6 +8,7 @@ vi.mock("../api");
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.setLevel).mockResolvedValue(undefined);
   useStore.setState(initialState());
 });
 
@@ -49,4 +50,14 @@ test("la ficha del móvil refleja el perfil", () => {
     },
   }));
   expect(screen.getByText("Soportado · en pruebas")).toBeInTheDocument();
+});
+
+test("si guardar el nivel falla, se mantiene el nivel y se muestra el error", async () => {
+  vi.mocked(api.setLevel).mockRejectedValueOnce(new Error("sin permisos"));
+  render(<Sidebar />);
+  fireEvent.click(screen.getByRole("radio", { name: "Intermedio" }));
+  await waitFor(() =>
+    expect(useStore.getState().error).toBe("No se pudo guardar el nivel: sin permisos"),
+  );
+  expect(useStore.getState().level).toBe("intermedio");
 });

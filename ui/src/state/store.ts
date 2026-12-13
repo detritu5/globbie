@@ -23,6 +23,7 @@ interface State {
   stepStatus: Record<StepId, StepStatus>;
   device?: DeviceInfo;
   console: CommandRecord[];
+  error?: string;
 }
 
 interface Actions {
@@ -31,6 +32,7 @@ interface Actions {
   setStepStatus: (step: StepId, status: StepStatus) => void;
   setDevice: (device?: DeviceInfo) => void;
   pushConsole: (rec: CommandRecord) => void;
+  setError: (error?: string) => void;
 }
 
 export function initialState(): State {
@@ -51,6 +53,7 @@ export function initialState(): State {
     },
     device: undefined,
     console: [],
+    error: undefined,
   };
 }
 
@@ -61,5 +64,6 @@ export const useStore = create<State & Actions>((set) => ({
   setStepStatus: (step, status) =>
     set((s) => ({ stepStatus: { ...s.stepStatus, [step]: status } })),
   setDevice: (device) => set({ device }),
+  setError: (error) => set({ error }),
   pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
 }));

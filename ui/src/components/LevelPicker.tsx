@@ -1,6 +1,7 @@
 import type { Level } from "../api";
 import { setLevel as saveLevel } from "../api";
 import { t } from "../i18n/t";
+import { detail } from "../state/errors";
 import { useStore } from "../state/store";
 
 const LEVELS: Level[] = ["novato", "intermedio", "avanzado"];
@@ -8,10 +9,11 @@ const LEVELS: Level[] = ["novato", "intermedio", "avanzado"];
 export default function LevelPicker() {
   const level = useStore((s) => s.level);
   const setLevel = useStore((s) => s.setLevel);
+  const setError = useStore((s) => s.setError);
 
   const choose = (l: Level) => {
     setLevel(l);
-    void saveLevel(l);
+    saveLevel(l).catch((e) => setError(t("error.level", { detail: detail(e) })));
   };
 
   return (

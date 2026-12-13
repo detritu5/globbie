@@ -4,6 +4,7 @@ import Console from "./Console";
 import type { CommandRecord } from "../api";
 import * as api from "../api";
 import { save } from "@tauri-apps/plugin-dialog";
+import { useStore, initialState } from "../state/store";
 
 vi.mock("../api");
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
@@ -22,7 +23,13 @@ const line = (n: number, over: Partial<CommandRecord> = {}): CommandRecord => ({
 });
 const three = [line(1), line(2), line(3)];
 
-beforeEach(() => vi.clearAllMocks());
+const local = (ts: string) =>
+  new Date(ts).toLocaleTimeString("es-ES", { hour12: false });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useStore.setState(initialState());
+});
 
 test("novato no ve la consola", () => {
   const { container } = render(<Console level="novato" lines={three} />);
@@ -40,7 +47,7 @@ test("intermedio la ve plegada con el número de registros", () => {
 
 test("avanzado la ve abierta, con hora, paso y código de salida", () => {
   render(<Console level="avanzado" lines={[line(1), line(2, { exit_code: null, timed_out: true })]} />);
-  expect(screen.getByText("10:20:01")).toBeInTheDocument();
+  expect(screen.getByText(local("2026-12-13T10:20:01Z"))).toBeInTheDocument();
   expect(screen.getAllByText("Conectar el móvil").length).toBe(2);
   expect(screen.getByText(/adb devices -l1/)).toBeInTheDocument();
   expect(screen.getByText("tiempo agotado")).toBeInTheDocument();
@@ -58,4 +65,23 @@ test("exportar registros pide destino y llama a exportSession; cancelar no hace 
   fireEvent.click(screen.getByRole("button", { name: "Exportar registros" }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(api.exportSession).not.toHaveBeenCalled();
+});
+
+test("la hora se muestra en hora local, también con desfase distinto de Z", () => {
+  render(<Console level="avanzado" lines={[line(1, { ts: "2026-12-13T23:59:58+05:30" }), line(2, { ts: "no es fecha" })]} />);
+  expect(screen.getByText(local("2026-12-13T23:59:58+05:30"))).toBeInTheDocument();
+  expect(screen.getByText("no es fecha")).toBeInTheDocument();
+});
+
+test("si exportar falla se guarda un error visible", async () => {
+  render(<Console level="avanzado" lines={three} />);
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\a.zip");
+  vi.mocked(api.exportSession).mockRejectedValueOnce("disco lleno");
+  fireEvent.click(screen.getByRole("button", { name: "Exportar registros" }));
+  await waitFor(() =>
+    expect(useStore.getState().error).toBe("No se pudieron exportar los registros: disco lleno"),
+  );
+  vi.mocked(save).mockRejectedValueOnce(new Error("sin diálogo"));
+  fireEvent.click(screen.getByRole("button", { name: "Exportar registros" }));
+  await waitFor(() => expect(useStore.getState().error).toContain("sin diálogo"));
 });

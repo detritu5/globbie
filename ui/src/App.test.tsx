@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import App from "./App";
 import * as api from "./api";
@@ -35,4 +35,17 @@ test("lee el nivel al arrancar, recibe líneas de consola y se desuscribe", asyn
   expect(screen.getByText("adb devices")).toBeInTheDocument();
   unmount();
   await waitFor(() => expect(unlisten).toHaveBeenCalled());
+});
+
+test("si fallan los ajustes o la consola se avisa con un aviso que se puede cerrar", async () => {
+  vi.mocked(api.getSettings).mockRejectedValueOnce(new Error("no hay archivo"));
+  vi.mocked(api.onConsoleLine).mockRejectedValueOnce("evento caído");
+  render(<App />);
+  const alert = await screen.findByRole("alert");
+  await waitFor(() => {
+    expect(useStore.getState().error).toBeTruthy();
+  });
+  expect(alert.textContent).toMatch(/No se pudieron leer los ajustes: no hay archivo|No se pudo abrir la consola: evento caído/);
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

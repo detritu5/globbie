@@ -2,9 +2,12 @@ import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { exportSession, type CommandRecord, type Level } from "../api";
 import { t } from "../i18n/t";
+import { detail } from "../state/errors";
+import { useStore } from "../state/store";
 
 function hms(ts: string): string {
-  return /T(\d{2}:\d{2}:\d{2})/.exec(ts)?.[1] ?? ts;
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString("es-ES", { hour12: false });
 }
 
 function ConsoleLine({ rec }: { rec: CommandRecord }) {
@@ -25,6 +28,7 @@ function ConsoleLine({ rec }: { rec: CommandRecord }) {
 
 export default function Console({ level, lines }: { level: Level; lines: CommandRecord[] }) {
   const [expanded, setExpanded] = useState(false);
+  const setError = useStore((s) => s.setError);
   if (level === "novato") return null;
 
   const open = level === "avanzado" || expanded;
@@ -33,9 +37,13 @@ export default function Console({ level, lines }: { level: Level; lines: Command
   });
 
   const exportLogs = async () => {
-    const dest = await save({ defaultPath: t("console.export_default_name") });
-    if (!dest) return;
-    await exportSession(dest);
+    try {
+      const dest = await save({ defaultPath: t("console.export_default_name") });
+      if (!dest) return;
+      await exportSession(dest);
+    } catch (e) {
+      setError(t("error.export", { detail: detail(e) }));
+    }
   };
 
   return (

@@ -60,3 +60,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .console li time, .console li .step { color: var(--muted); }
 .console li code { flex: 1; font-family: inherit; word-break: break-all; }
 .console li.fail .exit { color: var(--amber); }
+
+.error-banner { display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--danger); color: var(--danger); }
+.error-banner button { background: none; border: 1px solid var(--danger); border-radius: 6px; padding: 2px 10px; }

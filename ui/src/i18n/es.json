@@ -33,5 +33,10 @@
   "console.timed_out": "tiempo agotado",
   "console.export": "Exportar registros",
   "console.export_default_name": "globbie-registros.zip",
+  "error.export": "No se pudieron exportar los registros: {detail}",
+  "error.level": "No se pudo guardar el nivel: {detail}",
+  "error.settings": "No se pudieron leer los ajustes: {detail}",
+  "error.console": "No se pudo abrir la consola: {detail}",
+  "error.dismiss": "Cerrar aviso",
   "console.exit": "código {code}"
 }

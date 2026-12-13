@@ -3,6 +3,7 @@ import { getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
 import { t } from "./i18n/t";
+import { detail } from "./state/errors";
 import { useStore } from "./state/store";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
@@ -14,21 +15,24 @@ export default function App() {
   const level = useStore((s) => s.level);
   const step = useStore((s) => s.step);
   const lines = useStore((s) => s.console);
+  const error = useStore((s) => s.error);
+  const setError = useStore((s) => s.setError);
 
   useEffect(() => {
+    const fail = useStore.getState().setError;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     getSettings()
       .then((s) => {
         if (!cancelled) useStore.getState().setLevel(s.level);
       })
-      .catch(() => {});
+      .catch((e) => fail(t("error.settings", { detail: detail(e) })));
     onConsoleLine((rec) => useStore.getState().pushConsole(rec))
       .then((un) => {
         if (cancelled) un();
         else unlisten = un;
       })
-      .catch(() => {});
+      .catch((e) => fail(t("error.console", { detail: detail(e) })));
     return () => {
       cancelled = true;
       unlisten?.();
@@ -39,6 +43,14 @@ export default function App() {
     <div className="app">
       <Sidebar />
       <div className="main">
+        {error && (
+          <div role="alert" className="error-banner">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(undefined)}>
+              {t("error.dismiss")}
+            </button>
+          </div>
+        )}
         <main className="stage">
           <h2>{t(`step.${step}`)}</h2>
           <p className="muted">{t("step.placeholder", { step: t(`step.${step}`) })}</p>
