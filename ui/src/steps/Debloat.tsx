@@ -20,10 +20,10 @@ import {
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
-import RedAlertPanel, { Problems, RestoreButtons } from "../components/RedAlertPanel";
+import { Problems, StopPanel } from "../components/RedAlertPanel";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { useStore } from "../state/store";
+import { isAlertStop, restoreClean, useStore } from "../state/store";
 
 type Phase =
   | { kind: "loading" }
@@ -33,6 +33,8 @@ type Phase =
   | { kind: "review"; plan: DebloatPlan; notice?: string }
   | { kind: "confirm"; plan: DebloatPlan }
   | { kind: "applying"; plan: DebloatPlan; progress?: DebloatProgress }
+  /** Hay una alerta roja o un fallo del historial sin resolver (de antes de entrar): sin plan. */
+  | { kind: "stopped" }
   | { kind: "done"; plan: DebloatPlan; outcome: ApplyOutcome };
 
 type Restore =
@@ -251,7 +253,11 @@ function lostMessage(stop: StopReason | null): string | undefined {
 
 export default function Debloat() {
   const level = useStore((s) => s.level);
-  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const lastStop = useStore((s) => s.lastStop);
+  // Con una parada sin resolver no se prepara otro plan ni se ofrece «Aplicar».
+  const [phase, setPhase] = useState<Phase>(() =>
+    useStore.getState().lastStop ? { kind: "stopped" } : { kind: "loading" },
+  );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   /** Cierra el paso a una segunda orden mientras corre la primera (doble clic). */
@@ -275,7 +281,7 @@ export default function Debloat() {
   };
 
   useEffect(() => {
-    void load();
+    if (!useStore.getState().lastStop) void load();
     return () => {
       loadId.current++;
     };
@@ -297,6 +303,7 @@ export default function Debloat() {
   const apply = async (plan: DebloatPlan) => {
     if (busy.current) return;
     busy.current = true;
+    useStore.getState().setWriting(true);
     const packages = chosen(plan);
     setPhase({ kind: "applying", plan });
     let unlisten: (() => void) | undefined;
@@ -311,6 +318,8 @@ export default function Debloat() {
       const outcome = await applyDebloat(packages);
       const lost = lostMessage(outcome.stopped);
       setRestore({ kind: "idle" });
+      if (isAlertStop(outcome.stopped))
+        useStore.getState().setLastStop({ stop: outcome.stopped, lastBatch: outcome.batches.at(-1) });
       if (lost) setPhase({ kind: "lost", message: lost });
       else setPhase({ kind: "done", plan, outcome });
     } catch (e) {
@@ -322,15 +331,22 @@ export default function Debloat() {
     } finally {
       unlisten?.();
       busy.current = false;
+      useStore.getState().setWriting(false);
     }
   };
 
   const runRestore = async (target: RestoreTarget) => {
     if (busy.current) return;
     busy.current = true;
+    useStore.getState().setWriting(true);
     setRestore({ kind: "working" });
     try {
       const outcome = await restoreChanges(target);
+      const st = useStore.getState();
+      // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
+      if (restoreClean(outcome)) st.setLastStop(null);
+      else if (isAlertStop(outcome.stopped))
+        st.setLastStop({ stop: outcome.stopped, lastBatch: st.lastStop?.lastBatch });
       const lost = lostMessage(outcome.stopped);
       if (lost) setPhase({ kind: "lost", message: lost });
       else setRestore({ kind: "done", outcome });
@@ -349,12 +365,14 @@ export default function Debloat() {
         });
     } finally {
       busy.current = false;
+      useStore.getState().setWriting(false);
     }
   };
 
-  // En una parada por alerta roja o por el historial, el aviso fijo deja paso al panel.
   const stopped = phase.kind === "done" ? phase.outcome.stopped : null;
-  const showNotice = !(stopped?.kind === "red_alert" || stopped?.kind === "journal_failed");
+  // En una parada por alerta roja o por el historial, el aviso fijo deja paso al panel.
+  const showNotice = lastStop === null;
+  const showStop = lastStop !== null && (phase.kind === "done" || phase.kind === "stopped");
 
   return (
     <div className="debloat">
@@ -418,29 +436,29 @@ export default function Debloat() {
         <ApplyingView plan={phase.plan} progress={phase.progress} />
       )}
 
+      {showStop && (
+        <StopPanel
+          stop={lastStop.stop}
+          level={level}
+          lastBatch={lastStop.stop.kind === "red_alert" ? lastStop.lastBatch : undefined}
+          working={restore.kind === "working"}
+          onRestore={(target) => void runRestore(target)}
+        />
+      )}
+
+      {phase.kind === "stopped" && (
+        <>
+          <RestoreResult restore={restore} />
+          {restoreLeftPhoneOk(restore) && (
+            <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
+              {t("debloat.report")}
+            </button>
+          )}
+        </>
+      )}
+
       {phase.kind === "done" && (
         <>
-          {stopped?.kind === "red_alert" && (
-            <RedAlertPanel
-              problems={stopped.detail.problems}
-              lastBatch={phase.outcome.batches.at(-1)}
-              working={restore.kind === "working"}
-              onRestore={(target) => void runRestore(target)}
-            />
-          )}
-          {stopped?.kind === "journal_failed" && (
-            <div role="alert" className="stop-panel">
-              <p>
-                <strong>{t("debloat.journal_failed")}</strong>
-              </p>
-              {level !== "novato" && <p className="muted">{t("debloat.failed_detail", { detail: stopped.detail })}</p>}
-              <RestoreButtons
-                working={restore.kind === "working"}
-                onRestore={(target) => void runRestore(target)}
-              />
-              <ExportLogsButton />
-            </div>
-          )}
           <RestoreResult restore={restore} />
           <Results plan={phase.plan} outcome={phase.outcome} level={level} />
           {(stopped === null || restoreLeftPhoneOk(restore)) && (

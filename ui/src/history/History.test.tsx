@@ -1,8 +1,8 @@
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import History from "./History";
 import * as api from "../api";
-import { useStore, initialState } from "../state/store";
+import { useStore, initialState, type LastStop } from "../state/store";
 
 vi.mock("../api");
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
@@ -202,4 +202,49 @@ test("'Cerrar el historial' vuelve al paso", async () => {
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Cerrar el historial" }));
   expect(useStore.getState().historyOpen).toBe(false);
+});
+
+test("muestra el panel rojo de una alerta pendiente del paso 6", async () => {
+  useStore.setState({
+    ...initialState(),
+    historyOpen: true,
+    lastStop: { stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } }, lastBatch: 2 },
+  });
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["x"]));
+  render(<History />);
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  await screen.findByText("Bixby");
+  expect((document.body.textContent ?? "").replaceAll("No reinicies", "")).not.toMatch(/reinici/i);
+  const panel = screen.getByText("Algo no va bien.").closest("[role=alert]") as HTMLElement;
+  fireEvent.click(within(panel).getByRole("button", { name: "Restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  // Restaurar bien la resuelve: vuelve el aviso fijo.
+  await waitFor(() => expect(useStore.getState().lastStop).toBeNull());
+  expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Restaura antes de reiniciar si algo va mal. Funciona mientras el móvil esté conectado."),
+  ).toBeInTheDocument();
+});
+
+test("perder el móvil al restaurar deja la alerta pendiente y bloquea el enlace mientras restaura", async () => {
+  const lastStop: LastStop = {
+    stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    lastBatch: 2,
+  };
+  useStore.setState({ ...initialState(), historyOpen: true, lastStop });
+  let finish!: (o: api.RestoreOutcome) => void;
+  vi.mocked(api.restoreChanges).mockReturnValue(new Promise((r) => (finish = r)));
+  render(<History />);
+  fireEvent.click(await screen.findByRole("button", { name: "Deshacer Bixby" }));
+  await waitFor(() => expect(useStore.getState().writing).toBe(true));
+  await act(async () => finish({ restored: [], failed: [], postcheck: null, stopped: { kind: "device_lost" } }));
+  expect(useStore.getState().writing).toBe(false);
+  expect(
+    screen.getByText(
+      "Se ha perdido la conexión con el móvil a mitad de la restauración. Lo que ya se hizo está en el historial. Vuelve a conectarlo para seguir.",
+    ),
+  ).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toEqual(lastStop);
+  fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
+  expect(useStore.getState().lastStop).toEqual(lastStop);
 });

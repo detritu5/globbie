@@ -9,14 +9,13 @@ import {
   type HistoryView,
   type RestoreOutcome,
   type RestoreTarget,
-  type StopReason,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
-import RedAlertPanel from "../components/RedAlertPanel";
+import { StopPanel } from "../components/RedAlertPanel";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { useStore } from "../state/store";
+import { isAlertStop, restoreClean, useStore } from "../state/store";
 
 type Phase =
   | { kind: "loading" }
@@ -74,6 +73,13 @@ function batches(items: HistoryItem[]): [number, HistoryItem[]][] {
     .map(([n, list]) => [n, [...list].sort((a, b) => a.entry.id - b.entry.id)]);
 }
 
+/** El lote más reciente que todavía tiene algo que deshacer. */
+function newestRestorableBatch(items: HistoryItem[]): number | undefined {
+  return items
+    .filter(restorable)
+    .reduce<number | undefined>((max, it) => (max === undefined || it.entry.batch > max ? it.entry.batch : max), undefined);
+}
+
 /** Mensaje si la restauración se paró por perder el móvil o por otro móvil. */
 function lostMessage(o: RestoreOutcome): string | undefined {
   if (o.stopped?.kind === "device_lost") return t("history.lost_restoring");
@@ -85,11 +91,12 @@ export default function History() {
   const level = useStore((s) => s.level);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
-  /** Última parada grave al restaurar: el panel sigue a la vista mientras se vuelve a restaurar. */
-  const [alert, setAlert] = useState<StopReason | null>(null);
+  /** Alerta roja o fallo del historial sin resolver, venga del paso 6 o de aquí. */
+  const lastStop = useStore((s) => s.lastStop);
   /** Cierra el paso a una segunda orden mientras corre la primera (doble clic). */
   const busy = useRef(false);
   const loadId = useRef(0);
+  const items = phase.kind === "ready" ? phase.view.items : [];
 
   const load = async () => {
     const id = ++loadId.current;
@@ -115,25 +122,27 @@ export default function History() {
   const runRestore = async (target: RestoreTarget) => {
     if (busy.current) return;
     busy.current = true;
+    useStore.getState().setWriting(true);
     setRestore({ kind: "working" });
     try {
       const outcome = await restoreChanges(target);
+      const st = useStore.getState();
+      // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
+      if (restoreClean(outcome)) st.setLastStop(null);
+      else if (isAlertStop(outcome.stopped))
+        st.setLastStop({ stop: outcome.stopped, lastBatch: st.lastStop?.lastBatch ?? newestRestorableBatch(items) });
       const lost = lostMessage(outcome);
       if (lost) {
         setRestore({ kind: "idle" });
-        setAlert(null);
         setPhase({ kind: "lost", message: lost });
         return;
       }
       setRestore({ kind: "done", outcome });
-      const stop = outcome.stopped;
-      setAlert(stop?.kind === "red_alert" || stop?.kind === "journal_failed" ? stop : null);
       await load();
     } catch (e) {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX)) {
         setRestore({ kind: "idle" });
-        setAlert(null);
         setPhase({ kind: "lost", message: t("history.lost") });
       } else
         setRestore({
@@ -147,17 +156,17 @@ export default function History() {
         });
     } finally {
       busy.current = false;
+      useStore.getState().setWriting(false);
     }
   };
 
   const working = restore.kind === "working";
   // Con la alerta roja o el fallo del historial, el aviso fijo deja paso al panel.
-  const showNotice = alert === null;
-  const items = phase.kind === "ready" ? phase.view.items : [];
-  const lastBatch = items.filter(restorable).reduce<number | undefined>(
-    (max, it) => (max === undefined || it.entry.batch > max ? it.entry.batch : max),
-    undefined,
-  );
+  const showNotice = lastStop === null;
+  // Sin móvil, el panel de volver a conectar va primero; la parada sigue pendiente.
+  const showStop = lastStop !== null && phase.kind !== "lost";
+  // Con el historial a la vista, el último lote es el más reciente que aún se puede deshacer.
+  const lastBatch = phase.kind === "ready" ? newestRestorableBatch(items) : lastStop?.lastBatch;
 
   return (
     <div className="debloat history">
@@ -183,24 +192,16 @@ export default function History() {
 
       {phase.kind === "lost" && <LostPanel message={phase.message} />}
 
-      {alert?.kind === "red_alert" && (
-        <RedAlertPanel
-          problems={alert.detail.problems}
-          lastBatch={lastBatch}
+      {showStop && (
+        <StopPanel
+          stop={lastStop.stop}
+          level={level}
+          lastBatch={lastStop.stop.kind === "red_alert" ? lastBatch : undefined}
           working={working}
           onRestore={(target) => void runRestore(target)}
         />
       )}
-      {alert?.kind === "journal_failed" && (
-        <div role="alert" className="stop-panel">
-          <p>
-            <strong>{t("debloat.journal_failed")}</strong>
-          </p>
-          {level !== "novato" && <p className="muted">{t("debloat.failed_detail", { detail: alert.detail })}</p>}
-          <ExportLogsButton />
-        </div>
-      )}
-      <RestoreResult restore={restore} alerted={alert !== null} />
+      <RestoreResult restore={restore} alerted={showStop} />
 
       {phase.kind === "ready" && (
         <>

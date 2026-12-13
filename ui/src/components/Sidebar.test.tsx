@@ -110,3 +110,15 @@ test("el enlace a Restaurar e historial se activa en cuanto hay copia y abre el 
   fireEvent.click(link);
   expect(useStore.getState().historyOpen).toBe(true);
 });
+
+test("el enlace al historial se bloquea mientras hay cambios en marcha", () => {
+  act(() => useStore.getState().completeBackup());
+  render(<Sidebar />);
+  const link = screen.getByRole("button", { name: "Restaurar e historial" });
+  expect(link).toBeEnabled();
+  act(() => useStore.getState().setWriting(true));
+  expect(link).toBeDisabled();
+  expect(link).toHaveAttribute("title", "Espera a que terminen los cambios en marcha.");
+  act(() => useStore.getState().setWriting(false));
+  expect(link).toBeEnabled();
+});

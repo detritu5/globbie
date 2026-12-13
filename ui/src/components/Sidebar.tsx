@@ -53,6 +53,8 @@ export default function Sidebar() {
   const device = useStore((s) => s.device);
   const stepStatus = useStore((s) => s.stepStatus);
   const historyOpen = useStore((s) => s.historyOpen);
+  // Mientras se aplican o se restauran cambios no se cambia de pantalla: se perdería el resultado.
+  const writing = useStore((s) => s.writing);
   // El historial se puede abrir en cuanto hay copia de seguridad de este móvil.
   const hasBackup = stepStatus.backup === "done";
 
@@ -79,7 +81,8 @@ export default function Sidebar() {
       <button
         type="button"
         className="history-link"
-        disabled={!hasBackup}
+        disabled={!hasBackup || writing}
+        title={hasBackup && writing ? t("history.link_busy") : undefined}
         aria-current={historyOpen ? "page" : undefined}
         onClick={() => useStore.getState().setHistoryOpen(true)}
       >

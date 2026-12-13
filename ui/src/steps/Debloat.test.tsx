@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, within, act } from "@testing-librar
 import { beforeEach, vi } from "vitest";
 import Debloat from "./Debloat";
 import * as api from "../api";
-import { useStore, initialState } from "../state/store";
+import { useStore, initialState, type LastStop } from "../state/store";
 import type { Level } from "../api";
 
 vi.mock("../api");
@@ -283,4 +283,63 @@ test("muestra el progreso por lote y, sin alerta, lleva al informe final", async
   expect(s.stepStatus.debloat).toBe("done");
   expect(s.stepStatus.report).toBe("active");
   expect(s.step).toBe("report");
+});
+
+test("con una alerta roja pendiente no prepara otro plan; restaurar bien la resuelve", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: ["com.samsung.android.ardrawing"],
+    failed: [],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  useStore.setState({ ...initialState(), level: "novato" });
+  useStore.getState().setLastStop({
+    stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    lastBatch: 5,
+  });
+  const { unmount } = render(<Debloat />);
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Aplicar/ })).not.toBeInTheDocument();
+  expect(api.debloatPlan).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 5 }));
+  expect(await screen.findByText("El móvil ha pasado la comprobación después de restaurar.")).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toBeNull();
+  expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument();
+  unmount();
+  render(<Debloat />);
+  expect(await screen.findByRole("button", { name: "Aplicar 3 cambios" })).toBeInTheDocument();
+  expect(api.debloatPlan).toHaveBeenCalledTimes(1);
+});
+
+test("una restauración sin comprobación limpia deja la alerta pendiente", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: [],
+    failed: [],
+    postcheck: { problems: [{ kind: "system_ui_down" }] },
+    stopped: null,
+  });
+  useStore.setState({ ...initialState(), level: "novato" });
+  const stop: LastStop = { stop: { kind: "journal_failed", detail: "disco lleno" }, lastBatch: 2 };
+  useStore.getState().setLastStop(stop);
+  render(<Debloat />);
+  expect(
+    screen.getByText("No se pudo guardar el historial de cambios. No reinicies el móvil: restaura todo y exporta los registros."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+  expect(useStore.getState().lastStop).toEqual(stop);
+  expect(screen.queryByRole("button", { name: /^Aplicar/ })).not.toBeInTheDocument();
+});
+
+test("mientras se aplica, el historial no se puede abrir (writing)", async () => {
+  let finish!: (o: api.ApplyOutcome) => void;
+  vi.mocked(api.applyDebloat).mockReturnValue(new Promise((r) => (finish = r)));
+  setup("novato");
+  await applyAndConfirm(3);
+  await waitFor(() => expect(useStore.getState().writing).toBe(true));
+  await act(async () => finish(ok(["com.facebook.appmanager"])));
+  expect(useStore.getState().writing).toBe(false);
+  expect(useStore.getState().lastStop).toBeNull();
 });

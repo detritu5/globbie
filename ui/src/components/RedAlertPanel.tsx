@@ -1,5 +1,6 @@
-import type { Problem, RestoreTarget } from "../api";
+import type { Level, Problem, RestoreTarget } from "../api";
 import { t } from "../i18n/t";
+import type { AlertStop } from "../state/store";
 import ExportLogsButton from "./ExportLogsButton";
 
 /** Clave con plural: `<key>_one` o `<key>_other`. */
@@ -87,6 +88,37 @@ export default function RedAlertPanel({
       <Problems problems={problems} />
       <p>{t("debloat.alert_hint")}</p>
       <RestoreButtons lastBatch={lastBatch} working={working} onRestore={onRestore} />
+      <ExportLogsButton />
+    </div>
+  );
+}
+
+/** El panel de la parada: alerta roja o fallo del historial, los dos con «Restaurar». */
+export function StopPanel({
+  stop,
+  level,
+  lastBatch,
+  working,
+  onRestore,
+}: {
+  stop: AlertStop;
+  level: Level;
+  lastBatch?: number;
+  working: boolean;
+  onRestore: (target: RestoreTarget) => void;
+}) {
+  if (stop.kind === "red_alert") {
+    return (
+      <RedAlertPanel problems={stop.detail.problems} lastBatch={lastBatch} working={working} onRestore={onRestore} />
+    );
+  }
+  return (
+    <div role="alert" className="stop-panel">
+      <p>
+        <strong>{t("debloat.journal_failed")}</strong>
+      </p>
+      {level !== "novato" && <p className="muted">{t("debloat.failed_detail", { detail: stop.detail })}</p>}
+      <RestoreButtons working={working} onRestore={onRestore} />
       <ExportLogsButton />
     </div>
   );

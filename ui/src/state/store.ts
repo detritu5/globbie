@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { CommandRecord, Level, SnapshotSummary, StepId } from "../api";
+import type { CommandRecord, Level, RestoreOutcome, SnapshotSummary, StepId, StopReason } from "../api";
 
 /** `skipped`: el paso no hace falta en este móvil (p. ej. el instalador en Samsung). */
 export type StepStatus = "locked" | "todo" | "active" | "done" | "error" | "skipped";
@@ -18,6 +18,24 @@ export const STEP_ORDER: StepId[] = [
 
 export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
 
+/** Paradas que dejan el móvil a medias: hasta restaurar bien no se vuelve a ofrecer «Aplicar». */
+export type AlertStop = Extract<StopReason, { kind: "red_alert" | "journal_failed" }>;
+
+export interface LastStop {
+  stop: AlertStop;
+  /** Lote para «Restaurar el último lote». */
+  lastBatch?: number;
+}
+
+export function isAlertStop(stop: StopReason | null): stop is AlertStop {
+  return stop?.kind === "red_alert" || stop?.kind === "journal_failed";
+}
+
+/** La restauración terminó sin pararse y la comprobación posterior salió limpia. */
+export function restoreClean(o: RestoreOutcome): boolean {
+  return o.stopped === null && o.postcheck !== null && o.postcheck.problems.length === 0;
+}
+
 interface State {
   level: Level;
   step: StepId;
@@ -27,6 +45,13 @@ interface State {
   error?: string;
   /** «Restaurar e historial» está abierto en lugar del paso actual. */
   historyOpen: boolean;
+  /**
+   * Última alerta roja o fallo del historial. Sobrevive a cambiar de pantalla (y a volver a
+   * conectar el móvil); solo se borra tras una restauración limpia.
+   */
+  lastStop: LastStop | null;
+  /** Hay una limpieza o una restauración en marcha. */
+  writing: boolean;
 }
 
 interface Actions {
@@ -37,6 +62,8 @@ interface Actions {
   pushConsole: (rec: CommandRecord) => void;
   setError: (error?: string) => void;
   setHistoryOpen: (open: boolean) => void;
+  setLastStop: (lastStop: LastStop | null) => void;
+  setWriting: (writing: boolean) => void;
   /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
   completePreparePc: () => void;
   /** Termina «Conectar el móvil»: lo marca hecho y deja activa «Copia de seguridad». */
@@ -74,6 +101,8 @@ export function initialState(): State {
     console: [],
     error: undefined,
     historyOpen: false,
+    lastStop: null,
+    writing: false,
   };
 }
 
@@ -86,6 +115,8 @@ export const useStore = create<State & Actions>((set) => ({
   setDevice: (device) => set({ device }),
   setError: (error) => set({ error }),
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
+  setLastStop: (lastStop) => set({ lastStop }),
+  setWriting: (writing) => set({ writing }),
   completePreparePc: () =>
     set((s) => ({
       step: "connect",

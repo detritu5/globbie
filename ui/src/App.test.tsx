@@ -65,3 +65,45 @@ test("el enlace de la barra lateral abre Restaurar e historial y se puede cerrar
   fireEvent.click(screen.getByRole("button", { name: "Cerrar el historial" }));
   expect(screen.getByRole("heading", { name: "Limpieza" })).toBeInTheDocument();
 });
+
+test("una alerta roja del paso 6 sigue a la vista tras abrir y cerrar el historial, sin «Aplicar»", async () => {
+  const plan: api.DebloatPlan = {
+    items: [
+      {
+        package: "com.facebook.appmanager", name: "Facebook App Manager", notes: null, tier: 1,
+        action: "uninstall", status: { kind: "proposed", detail: { selected: true } },
+        command: "pm uninstall -k --user 0 com.facebook.appmanager",
+        undo: "cmd package install-existing --user 0 com.facebook.appmanager",
+      },
+    ],
+    kept: [],
+    protected_count: 0,
+  };
+  vi.mocked(api.debloatPlan).mockResolvedValue(plan);
+  vi.mocked(api.onDebloatProgress).mockResolvedValue(vi.fn());
+  vi.mocked(api.applyDebloat).mockResolvedValue({
+    results: [["com.facebook.appmanager", { kind: "uninstalled" }]],
+    batches: [1],
+    stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    last_postcheck: null,
+  });
+  vi.mocked(api.history).mockResolvedValue({ items: [], skipped_lines: 0 });
+  useStore.setState({ ...initialState(), step: "debloat" });
+  useStore.getState().completeBackup();
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Aplicar 1 cambio" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar e historial" }));
+  expect(await screen.findByRole("heading", { name: "Restaurar e historial" })).toBeInTheDocument();
+  // El historial muestra el mismo panel rojo.
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar el historial" }));
+
+  expect(screen.getByRole("heading", { name: "Limpieza" })).toBeInTheDocument();
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Aplicar/ })).not.toBeInTheDocument();
+  expect(api.debloatPlan).toHaveBeenCalledTimes(1);
+});

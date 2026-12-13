@@ -251,5 +251,6 @@
   "report.export_hint": "Guarda en un .zip los registros de la sesión junto con este informe.",
   "report.failed": "No se ha podido preparar el informe.",
   "report.lost": "Se ha perdido la conexión con el móvil. Vuelve a conectarlo para preparar el informe.",
-  "report.retry": "Reintentar"
+  "report.retry": "Reintentar",
+  "history.link_busy": "Espera a que terminen los cambios en marcha."
 }
