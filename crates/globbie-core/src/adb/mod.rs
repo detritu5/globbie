@@ -2,6 +2,7 @@
 
 pub mod guard;
 pub mod parse;
+mod write;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -13,6 +14,7 @@ pub use parse::{
     parse_adb_version, parse_devices, parse_getprop, parse_package_list, parse_package_paths,
     parse_settings_list, AdbVersion, DeviceEntry, DeviceState, Transport,
 };
+pub use write::{PackageState, WriteCommand};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdbError {
@@ -143,12 +145,148 @@ impl<'a> Adb<'a> {
             stderr: out.stderr,
         })
     }
+
+    /// Única vía de escritura: una de las cuatro órdenes tipadas de `WriteCommand`.
+    /// Devuelve la salida aunque el código no sea 0: quien llama decide leyendo el estado real.
+    // debloat y restore la usan en tareas posteriores.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn shell_write(&self, cmd: &WriteCommand) -> Result<CommandOutput, AdbError> {
+        if !guard::is_package(cmd.package()) {
+            return Err(AdbError::WriteBlocked(cmd.display()));
+        }
+        let argv = cmd.argv();
+        let mut full = vec!["shell"];
+        full.extend(argv.iter().map(String::as_str));
+        let out = self.run(&full, DEFAULT_TIMEOUT)?;
+        if out.exit_code != Some(0) && is_device_lost(&out.stderr) {
+            return Err(AdbError::DeviceLost(out.stderr.trim().to_string()));
+        }
+        Ok(out)
+    }
+
+    /// Estado real del paquete: `pm list packages` filtra por subcadena, así que se busca
+    /// la coincidencia exacta.
+    pub fn package_state(&self, pkg: &str) -> Result<PackageState, AdbError> {
+        let exact = |out: String| parse_package_list(&out).contains(pkg);
+        let installed = exact(self.shell_read(&["pm", "list", "packages", pkg])?);
+        let disabled = installed && exact(self.shell_read(&["pm", "list", "packages", "-d", pkg])?);
+        Ok(PackageState {
+            installed,
+            disabled,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runner::FakeRunner;
+
+    #[test]
+    fn shell_write_rejects_bad_package() {
+        let r = FakeRunner::new();
+        let cmd = WriteCommand::Uninstall {
+            package: "x;reboot".into(),
+        };
+        assert!(matches!(
+            adb(&r).shell_write(&cmd),
+            Err(AdbError::WriteBlocked(_))
+        ));
+        assert!(r.calls().is_empty());
+    }
+
+    #[test]
+    fn shell_write_runs_exact_argv_with_serial() {
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb -s R5 shell pm disable-user --user 0 com.a.b",
+            "Package com.a.b new state: disabled-user\n",
+        );
+        let cmd = WriteCommand::Disable {
+            package: "com.a.b".into(),
+        };
+        let out = adb(&r).with_serial("R5".into()).shell_write(&cmd).unwrap();
+        assert!(out.stdout.contains("disabled-user"));
+    }
+
+    #[test]
+    fn shell_write_returns_output_on_failure() {
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb shell pm uninstall -k --user 0 com.a.b",
+            "Failure [DELETE_FAILED_INTERNAL_ERROR]\n",
+        );
+        let cmd = WriteCommand::Uninstall {
+            package: "com.a.b".into(),
+        };
+        let out = adb(&r).shell_write(&cmd).unwrap();
+        assert_eq!(out.stdout.trim(), "Failure [DELETE_FAILED_INTERNAL_ERROR]");
+        // Código distinto de 0 que no es de dispositivo perdido: también devuelve la salida.
+        r.on(
+            "adb shell pm enable --user 0 com.a.b",
+            CommandOutput::fail(1, "Error: package com.a.b not found\n"),
+        );
+        let out = adb(&r)
+            .shell_write(&WriteCommand::Enable {
+                package: "com.a.b".into(),
+            })
+            .unwrap();
+        assert_eq!(out.exit_code, Some(1));
+    }
+
+    #[test]
+    fn shell_write_maps_device_lost_and_timeout() {
+        let r = FakeRunner::new();
+        r.on(
+            "adb shell pm enable --user 0 com.a.b",
+            CommandOutput::fail(1, "error: device offline\n"),
+        );
+        let cmd = WriteCommand::Enable {
+            package: "com.a.b".into(),
+        };
+        assert!(matches!(
+            adb(&r).shell_write(&cmd),
+            Err(AdbError::DeviceLost(_))
+        ));
+        let r = FakeRunner::new();
+        let mut t = CommandOutput::ok("");
+        t.timed_out = true;
+        t.exit_code = None;
+        r.on("adb shell pm enable --user 0 com.a.b", t);
+        assert_eq!(adb(&r).shell_write(&cmd), Err(AdbError::Timeout));
+    }
+
+    #[test]
+    fn package_state_matches_exact_name() {
+        let state = |all: &str, disabled: &str| {
+            let r = FakeRunner::new();
+            r.on_ok("adb shell pm list packages com.a.b", all);
+            r.on_ok("adb shell pm list packages -d com.a.b", disabled);
+            adb(&r).package_state("com.a.b").unwrap()
+        };
+        // `com.a.bx` coincide por subcadena pero no es el paquete.
+        assert_eq!(
+            state("package:com.a.b\npackage:com.a.bx\n", "package:com.a.bx\n"),
+            PackageState {
+                installed: true,
+                disabled: false
+            }
+        );
+        assert_eq!(
+            state("package:com.a.b\npackage:com.a.bx\n", "package:com.a.b\n"),
+            PackageState {
+                installed: true,
+                disabled: true
+            }
+        );
+        assert_eq!(
+            state("package:com.a.bx\n", ""),
+            PackageState {
+                installed: false,
+                disabled: false
+            }
+        );
+    }
 
     const EXE: &str = "adb";
 

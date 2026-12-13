@@ -18,7 +18,7 @@ fn is_pidof_name(s: &str) -> bool {
 }
 
 /// `^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`
-fn is_package(s: &str) -> bool {
+pub(crate) fn is_package(s: &str) -> bool {
     let mut segments = s.split('.');
     let Some(first) = segments.next() else {
         return false;
@@ -55,7 +55,11 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
     match argv {
         ["getprop"] => true,
         ["getprop", key] => is_key(key),
-        ["pm", "list", "packages", flags @ ..] => pm_flags_ok(flags),
+        ["pm", "list", "packages", rest @ ..] => match rest.split_last() {
+            // Filtro opcional de paquete, siempre al final (`pm` filtra por subcadena).
+            Some((pkg, flags)) if is_package(pkg) => pm_flags_ok(flags),
+            _ => pm_flags_ok(rest),
+        },
         ["pm", "path", pkg] => is_package(pkg),
         ["ime", "list", "-s"] => true,
         ["settings", "get", ns, key] => NAMESPACES.contains(ns) && is_key(key),
@@ -93,6 +97,21 @@ mod tests {
         for argv in allowed {
             assert!(is_read_only_shell(argv), "{argv:?}");
         }
+    }
+
+    #[test]
+    fn guard_allows_package_filter() {
+        assert!(is_read_only_shell(&[
+            "pm", "list", "packages", "-d", "com.a.b"
+        ]));
+        assert!(is_read_only_shell(&["pm", "list", "packages", "com.a.b"]));
+        assert!(!is_read_only_shell(&[
+            "pm", "list", "packages", "com.a.b", "-d"
+        ]));
+        assert!(!is_read_only_shell(&["pm", "list", "packages", "x y"]));
+        assert!(!is_read_only_shell(&[
+            "pm", "list", "packages", "-d", "a.b", "c.d"
+        ]));
     }
 
     #[test]
