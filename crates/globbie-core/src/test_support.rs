@@ -1,14 +1,18 @@
 //! Ayudas de prueba compartidas: fixtures reales y capturas ya hechas.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use time::macros::datetime;
 
 use crate::adb::guard::is_read_only_shell;
-use crate::adb::Adb;
+use crate::adb::{Adb, PackageState};
 use crate::profiles::{load_profiles, Namespace, Profile};
-use crate::runner::{CommandOutput, FakeRunner};
-use crate::snapshot::{capture_snapshot, Snapshot};
+use crate::runner::{CommandOutput, CommandRunner, FakeRunner};
+use crate::snapshot::{capture_snapshot, PackageLists, Snapshot};
 
 pub(crate) const SERIAL: &str = "R5CT123";
 
@@ -143,4 +147,211 @@ pub(crate) fn a57_snapshot() -> Snapshot {
         datetime!(2026-12-13 10:00:00 UTC),
     )
     .unwrap()
+}
+
+/// `adb devices -l` con un solo móvil listo con ese serial.
+pub(crate) fn devices_ready(serial: &str) -> String {
+    format!(
+        "List of devices attached\n{serial}            device usb:1-1 product:a57xx model:SM_A576B device:a57x transport_id:1\n"
+    )
+}
+
+/// Ganchos de `PhoneSim` que se llaman con la orden de shell antes de cada escritura.
+type WriteHook = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Móvil simulado para probar escrituras: responde a las cuatro órdenes de escritura y a
+/// `pm list packages [-d] [<pkg>]` según un estado que cambia con cada escritura. El resto de
+/// órdenes (`getprop`, `logcat`, `pidof`, `devices`…) se delegan en `base`.
+pub(crate) struct PhoneSim {
+    pub(crate) base: FakeRunner,
+    prefix: String,
+    state: Mutex<BTreeMap<String, PackageState>>,
+    /// (paquete, verbo) → salida con la que el móvil se niega sin cambiar nada.
+    refuse: Mutex<BTreeMap<(String, String), String>>,
+    /// Órdenes de shell que responden «device offline».
+    lost: Mutex<BTreeSet<String>>,
+    /// Tras este número de escrituras, toda orden de shell responde «device offline».
+    lose_after: Mutex<Option<usize>>,
+    writes_done: Mutex<usize>,
+    hooks: Mutex<Vec<WriteHook>>,
+    calls: Mutex<Vec<String>>,
+}
+
+pub(crate) const VERB_UNINSTALL: &str = "uninstall";
+pub(crate) const VERB_DISABLE: &str = "disable-user";
+pub(crate) const VERB_ENABLE: &str = "enable";
+pub(crate) const VERB_INSTALL_EXISTING: &str = "install-existing";
+
+impl PhoneSim {
+    /// Estado inicial: el de las listas de una copia (`all`, `disabled`, `uninstalled_user0`).
+    pub(crate) fn new(base: FakeRunner, serial: &str, lists: &PackageLists) -> PhoneSim {
+        let mut state = BTreeMap::new();
+        for p in &lists.uninstalled_user0 {
+            state.insert(
+                p.clone(),
+                PackageState {
+                    installed: false,
+                    disabled: false,
+                },
+            );
+        }
+        for p in &lists.all {
+            state.insert(
+                p.clone(),
+                PackageState {
+                    installed: true,
+                    disabled: lists.disabled.contains(p),
+                },
+            );
+        }
+        PhoneSim {
+            base,
+            prefix: format!("adb -s {serial} shell "),
+            state: Mutex::new(state),
+            refuse: Mutex::new(BTreeMap::new()),
+            lost: Mutex::new(BTreeSet::new()),
+            lose_after: Mutex::new(None),
+            writes_done: Mutex::new(0),
+            hooks: Mutex::new(Vec::new()),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// El móvil contesta `out` a `verb` sobre `pkg` y no cambia nada (One UI se niega).
+    pub(crate) fn refuse(&self, pkg: &str, verb: &str, out: &str) {
+        self.refuse
+            .lock()
+            .unwrap()
+            .insert((pkg.to_string(), verb.to_string()), out.to_string());
+    }
+
+    /// La orden de shell `shell_args` (sin `adb -s … shell`) responde «device offline».
+    pub(crate) fn lose_on(&self, shell_args: &str) {
+        self.lost.lock().unwrap().insert(shell_args.to_string());
+    }
+
+    /// El cable se suelta después de `n` escrituras: lo que venga luego responde «device offline».
+    pub(crate) fn lose_after_writes(&self, n: usize) {
+        *self.lose_after.lock().unwrap() = Some(n);
+    }
+
+    /// `hook` recibe la orden de shell justo antes de cada escritura.
+    pub(crate) fn before_write(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        self.hooks.lock().unwrap().push(Box::new(hook));
+    }
+
+    pub(crate) fn set_state(&self, pkg: &str, st: PackageState) {
+        self.state.lock().unwrap().insert(pkg.to_string(), st);
+    }
+
+    pub(crate) fn state_of(&self, pkg: &str) -> Option<PackageState> {
+        self.state.lock().unwrap().get(pkg).copied()
+    }
+
+    pub(crate) fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    /// Órdenes de escritura recibidas (solo lo que va tras `adb -s … shell`).
+    pub(crate) fn writes(&self) -> Vec<String> {
+        self.calls()
+            .iter()
+            .filter_map(|c| c.strip_prefix(&self.prefix))
+            .filter(|c| !is_read_only_shell(&c.split(' ').collect::<Vec<_>>()))
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn list(&self, only_disabled: bool, filter: Option<&str>) -> String {
+        self.state
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, st)| {
+                st.installed
+                    && (!only_disabled || st.disabled)
+                    && filter.is_none_or(|f| p.contains(f))
+            })
+            .map(|(p, _)| format!("package:{p}\n"))
+            .collect()
+    }
+
+    fn write(&self, verb: &str, pkg: &str) -> CommandOutput {
+        if let Some(out) = self
+            .refuse
+            .lock()
+            .unwrap()
+            .get(&(pkg.to_string(), verb.to_string()))
+        {
+            return CommandOutput::ok(out);
+        }
+        let mut state = self.state.lock().unwrap();
+        let Some(st) = state.get_mut(pkg) else {
+            return CommandOutput::fail(1, &format!("Error: package {pkg} not found\n"));
+        };
+        match verb {
+            VERB_UNINSTALL => {
+                st.installed = false;
+                CommandOutput::ok("Success\n")
+            }
+            VERB_DISABLE if st.installed => {
+                st.disabled = true;
+                CommandOutput::ok(&format!("Package {pkg} new state: disabled-user\n"))
+            }
+            VERB_ENABLE if st.installed => {
+                st.disabled = false;
+                CommandOutput::ok(&format!("Package {pkg} new state: enabled\n"))
+            }
+            VERB_INSTALL_EXISTING => {
+                st.installed = true;
+                CommandOutput::ok(&format!("Package {pkg} installed for user: 0\n"))
+            }
+            _ => CommandOutput::fail(1, &format!("Error: package {pkg} not found\n")),
+        }
+    }
+}
+
+impl CommandRunner for PhoneSim {
+    fn run(&self, program: &Path, args: &[String], timeout: Duration) -> io::Result<CommandOutput> {
+        let full = format!("{} {}", program.display(), args.join(" "));
+        self.calls.lock().unwrap().push(full.clone());
+        let Some(shell) = full.strip_prefix(&self.prefix) else {
+            return self.base.run(program, args, timeout);
+        };
+        let argv: Vec<&str> = shell.split(' ').collect();
+        let is_write = !is_read_only_shell(&argv);
+        if is_write {
+            for hook in self.hooks.lock().unwrap().iter() {
+                hook(shell);
+            }
+        }
+        let unplugged = self
+            .lose_after
+            .lock()
+            .unwrap()
+            .is_some_and(|n| *self.writes_done.lock().unwrap() >= n);
+        if unplugged || self.lost.lock().unwrap().contains(shell) {
+            return Ok(CommandOutput::fail(1, "error: device offline\n"));
+        }
+        if is_write {
+            *self.writes_done.lock().unwrap() += 1;
+        }
+        let out = match argv.as_slice() {
+            ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
+            ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
+            ["pm", "list", "packages", "-d", pkg] => CommandOutput::ok(&self.list(true, Some(pkg))),
+            ["pm", "list", "packages", pkg] if !pkg.starts_with('-') => {
+                CommandOutput::ok(&self.list(false, Some(pkg)))
+            }
+            ["pm", "uninstall", "-k", "--user", "0", pkg] => self.write(VERB_UNINSTALL, pkg),
+            ["pm", "disable-user", "--user", "0", pkg] => self.write(VERB_DISABLE, pkg),
+            ["pm", "enable", "--user", "0", pkg] => self.write(VERB_ENABLE, pkg),
+            ["cmd", "package", "install-existing", "--user", "0", pkg] => {
+                self.write(VERB_INSTALL_EXISTING, pkg)
+            }
+            _ if is_write => panic!("PhoneSim: escritura no permitida `{shell}`"),
+            _ => return self.base.run(program, args, timeout),
+        };
+        Ok(out)
+    }
 }

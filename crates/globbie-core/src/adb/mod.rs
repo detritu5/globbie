@@ -72,6 +72,11 @@ impl<'a> Adb<'a> {
         self
     }
 
+    /// Serial al que van las órdenes (`-s`), si se fijó.
+    pub(crate) fn serial(&self) -> Option<&str> {
+        self.serial.as_deref()
+    }
+
     fn run(&self, cmd: &[&str], timeout: Duration) -> Result<CommandOutput, AdbError> {
         let mut args: Vec<String> = Vec::new();
         if let Some(s) = &self.serial {
@@ -148,8 +153,6 @@ impl<'a> Adb<'a> {
 
     /// Única vía de escritura: una de las cuatro órdenes tipadas de `WriteCommand`.
     /// Devuelve la salida aunque el código no sea 0: quien llama decide leyendo el estado real.
-    // debloat y restore la usan en tareas posteriores.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn shell_write(&self, cmd: &WriteCommand) -> Result<CommandOutput, AdbError> {
         if !guard::is_package(cmd.package()) {
             return Err(AdbError::WriteBlocked(cmd.display()));

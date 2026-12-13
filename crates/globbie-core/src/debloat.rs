@@ -1,0 +1,1173 @@
+//! Motor de limpieza: propone el plan a partir de la copia y lo aplica en lotes, con el
+//! verificador antes de cada cambio, el historial escrito antes de cada orden y el post-check
+//! después de cada lote (alerta roja).
+
+use std::collections::BTreeSet;
+use std::io;
+
+use serde::Serialize;
+
+use crate::adb::{Adb, AdbError, PackageState, WriteCommand};
+use crate::device::{connection_state, ConnectionState};
+use crate::journal::{ChangeEntry, ChangeStatus, Journal};
+use crate::profiles::DebloatPackage;
+use crate::safety::{
+    policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
+    WriteContext,
+};
+use crate::session::now_rfc3339;
+use crate::settings::Level;
+
+/// Cambios como máximo entre dos post-checks.
+pub const BATCH_SIZE: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum ItemStatus {
+    Proposed { selected: bool },
+    NotPresent,
+    AlreadyDone,
+    Blocked(Rejection),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanItem {
+    pub package: String,
+    pub name: Option<String>,
+    pub notes: Option<String>,
+    pub tier: u8,
+    pub action: Action,
+    pub status: ItemStatus,
+    pub command: String,
+    pub undo: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DebloatPlan {
+    pub items: Vec<PlanItem>,
+    /// Paquetes del Tier 4 presentes en el móvil: se dejan tal cual.
+    pub kept: Vec<PlanItem>,
+    /// Intocables presentes en el móvil.
+    pub protected_count: usize,
+}
+
+/// Orden que hace la acción y la que la deshace.
+fn commands(action: Action, pkg: &str) -> (WriteCommand, WriteCommand) {
+    let package = pkg.to_string();
+    match action {
+        Action::Uninstall => (
+            WriteCommand::Uninstall {
+                package: package.clone(),
+            },
+            WriteCommand::InstallExisting { package },
+        ),
+        Action::Disable => (
+            WriteCommand::Disable {
+                package: package.clone(),
+            },
+            WriteCommand::Enable { package },
+        ),
+    }
+}
+
+fn plan_item(p: &DebloatPackage, tier: u8, action: Action, status: ItemStatus) -> PlanItem {
+    let (cmd, undo) = commands(action, &p.package);
+    PlanItem {
+        package: p.package.clone(),
+        name: p.name.clone(),
+        notes: p.notes.clone(),
+        tier,
+        action,
+        status,
+        command: cmd.display(),
+        undo: undo.display(),
+    }
+}
+
+/// Propone la limpieza a partir de la copia actual. No toca el móvil.
+pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
+    let lists = &ctx.current.packages;
+    let max_tier = if level == Level::Novato { 2 } else { 3 };
+    let mut seen = BTreeSet::new();
+    let mut candidates: Vec<(&DebloatPackage, u8, Action)> = Vec::new();
+    for (idx, (tier, _)) in ctx.profile.debloat.tiers().iter().enumerate().take(3) {
+        for p in &tier.packages {
+            // El nivel y la acción salen de `policy_action`, igual que al aplicar.
+            let Some((t, action)) = policy_action(ctx.profile, &p.package) else {
+                continue;
+            };
+            if t as usize == idx + 1 && t <= max_tier && seen.insert(p.package.as_str()) {
+                candidates.push((p, t, action));
+            }
+        }
+    }
+    // El plan con el que se revisa cada cambio: todo lo que se podría proponer.
+    let plan: Vec<ChangeRequest> = candidates
+        .iter()
+        .filter(|(p, _, _)| lists.all.contains(&p.package))
+        .map(|(p, _, action)| ChangeRequest {
+            package: p.package.clone(),
+            action: *action,
+        })
+        .collect();
+
+    let items = candidates
+        .iter()
+        .map(|(p, tier, action)| {
+            let pkg = p.package.as_str();
+            let status = if !lists.all.contains(pkg) && !lists.uninstalled_user0.contains(pkg) {
+                ItemStatus::NotPresent
+            } else if !lists.all.contains(pkg)
+                || (*action == Action::Disable && lists.disabled.contains(pkg))
+            {
+                ItemStatus::AlreadyDone
+            } else {
+                let req = ChangeRequest {
+                    package: pkg.to_string(),
+                    action: *action,
+                };
+                match precheck(ctx, &req, &plan) {
+                    Err(r) => ItemStatus::Blocked(r),
+                    Ok(()) => ItemStatus::Proposed {
+                        selected: *tier <= 2,
+                    },
+                }
+            };
+            plan_item(p, *tier, *action, status)
+        })
+        .collect();
+
+    let kept = ctx
+        .profile
+        .debloat
+        .tier_4_keep_or_restrict_only
+        .packages
+        .iter()
+        .filter(|p| lists.all.contains(&p.package))
+        .map(|p| {
+            plan_item(
+                p,
+                4,
+                Action::Disable,
+                ItemStatus::Blocked(Rejection::KeepTier),
+            )
+        })
+        .collect();
+
+    DebloatPlan {
+        items,
+        kept,
+        protected_count: ctx
+            .profile
+            .all_untouchable()
+            .intersection(&lists.all)
+            .count(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum ItemResult {
+    Uninstalled,
+    Disabled,
+    DisabledFallback,
+    Protected(String),
+    AlreadyDone,
+    NotPresent,
+    Rejected(Rejection),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum StopReason {
+    RedAlert(PostCheck),
+    DeviceLost,
+    WrongDevice,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ApplyOutcome {
+    pub results: Vec<(String, ItemResult)>,
+    pub batches: Vec<u64>,
+    pub stopped: Option<StopReason>,
+    pub last_postcheck: Option<PostCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Progress {
+    pub batch: usize,
+    pub batches: usize,
+    pub done: usize,
+    pub total: usize,
+    pub package: String,
+}
+
+/// Lo que pasó con un paquete que había que cambiar.
+enum Step {
+    Result(ItemResult),
+    /// Se perdió el móvil: el cambio se queda en `Pending` en el historial.
+    Lost,
+}
+
+/// Resultado de una orden seguida de la lectura del estado real del paquete.
+enum Attempt {
+    State(PackageState),
+    Lost,
+    Unreadable(String),
+}
+
+/// Ejecuta `cmd`, guarda su salida en `outputs` y vuelve a leer el estado del paquete.
+fn attempt(adb: &Adb, cmd: &WriteCommand, outputs: &mut Vec<String>) -> Attempt {
+    match adb.shell_write(cmd) {
+        Ok(out) => outputs.push(format!("{}{}", out.stdout, out.stderr)),
+        Err(AdbError::DeviceLost(_)) => return Attempt::Lost,
+        // Sin respuesta clara (tiempo agotado…): decide el estado que se lee ahora.
+        Err(e) => outputs.push(e.to_string()),
+    }
+    match adb.package_state(cmd.package()) {
+        Ok(st) => Attempt::State(st),
+        Err(AdbError::DeviceLost(_)) => Attempt::Lost,
+        Err(e) => Attempt::Unreadable(e.to_string()),
+    }
+}
+
+/// Primeros 300 caracteres de lo que contestó el móvil, sin espacios a los lados.
+fn detail_of(outputs: &[String]) -> String {
+    outputs
+        .iter()
+        .map(|o| o.trim())
+        .filter(|o| !o.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .take(300)
+        .collect()
+}
+
+/// Capas 1 (quitar), 2 (desactivar) y 4 (protegido) para un paquete que hay que cambiar.
+/// `entry` llega en `Pending` y se escribe en el historial antes de la primera orden.
+fn apply_one(
+    adb: &Adb,
+    journal: &mut Journal,
+    entry: &mut ChangeEntry,
+    before: PackageState,
+) -> io::Result<Step> {
+    journal.record_change(entry)?;
+    let package = entry.package.clone();
+    let mut outputs = Vec::new();
+    let mut fallback = false;
+
+    let first = match entry.action {
+        Action::Uninstall => WriteCommand::Uninstall {
+            package: package.clone(),
+        },
+        Action::Disable => WriteCommand::Disable {
+            package: package.clone(),
+        },
+    };
+    let mut state = match attempt(adb, &first, &mut outputs) {
+        Attempt::State(st) => st,
+        Attempt::Lost => return Ok(Step::Lost),
+        Attempt::Unreadable(e) => return fail(journal, entry, e),
+    };
+    if entry.action == Action::Uninstall && state.installed && !state.disabled {
+        // Capa 2: el sistema no deja quitarlo, se prueba a desactivarlo.
+        fallback = true;
+        state = match attempt(adb, &WriteCommand::Disable { package }, &mut outputs) {
+            Attempt::State(st) => st,
+            Attempt::Lost => return Ok(Step::Lost),
+            Attempt::Unreadable(e) => return fail(journal, entry, e),
+        };
+    }
+
+    let result = if state == before {
+        // Capa 4: no cambió nada. El sistema lo protege; no es un error.
+        let detail = detail_of(&outputs);
+        entry.status = ChangeStatus::Protected {
+            detail: detail.clone(),
+        };
+        ItemResult::Protected(detail)
+    } else {
+        let fallback = fallback && state.installed;
+        entry.status = ChangeStatus::Done {
+            after: state,
+            fallback,
+        };
+        if !state.installed {
+            ItemResult::Uninstalled
+        } else if fallback {
+            ItemResult::DisabledFallback
+        } else {
+            ItemResult::Disabled
+        }
+    };
+    journal.record_change(entry)?;
+    Ok(Step::Result(result))
+}
+
+fn fail(journal: &mut Journal, entry: &mut ChangeEntry, detail: String) -> io::Result<Step> {
+    entry.status = ChangeStatus::Failed {
+        detail: detail.clone(),
+    };
+    journal.record_change(entry)?;
+    Ok(Step::Result(ItemResult::Failed(detail)))
+}
+
+/// Parada antes de escribir nada.
+fn stopped(reason: StopReason) -> ApplyOutcome {
+    ApplyOutcome {
+        results: Vec::new(),
+        batches: Vec::new(),
+        stopped: Some(reason),
+        last_postcheck: None,
+    }
+}
+
+/// Aplica la selección en lotes de `BATCH_SIZE`. Ver los pasos en la documentación del plan:
+/// móvil correcto, base de crashes, verificador, historial antes de cada orden, capas 1, 2 y
+/// 4, y post-check después de cada lote.
+pub fn apply_debloat(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    session: &str,
+    selection: &[String],
+    progress: &mut dyn FnMut(&Progress),
+) -> io::Result<ApplyOutcome> {
+    let serial = ctx.current.serial.as_str();
+
+    // 1. El móvil conectado es el de la copia, y nadie más.
+    let devices = match adb.devices() {
+        Ok(d) => d,
+        Err(_) => return Ok(stopped(StopReason::DeviceLost)),
+    };
+    match connection_state(&devices) {
+        ConnectionState::Ready { serial: s, .. } if s == serial => {}
+        ConnectionState::Ready { .. } | ConnectionState::Multiple { .. } => {
+            return Ok(stopped(StopReason::WrongDevice))
+        }
+        _ => return Ok(stopped(StopReason::DeviceLost)),
+    }
+    let other_target = adb.serial().is_some_and(|s| s != serial);
+    let other_copy = ctx.original.is_some_and(|o| o.serial != serial);
+    if other_target || other_copy {
+        return Ok(stopped(StopReason::WrongDevice));
+    }
+
+    // 2. Crashes de antes, para que el post-check solo cuente los nuevos.
+    let Ok(baseline) = adb.shell_read(&["logcat", "-d", "-b", "crash"]) else {
+        return Ok(stopped(StopReason::DeviceLost));
+    };
+
+    // 3. Verificador con la selección entera como plan.
+    let mut unique = BTreeSet::new();
+    let requests: Vec<ChangeRequest> = selection
+        .iter()
+        .filter(|p| unique.insert(p.as_str()))
+        .map(|p| ChangeRequest {
+            package: p.clone(),
+            // Sin acción en el perfil, el verificador lo rechaza por sí mismo.
+            action: policy_action(ctx.profile, p).map_or(Action::Uninstall, |(_, a)| a),
+        })
+        .collect();
+    let checks: Vec<(&ChangeRequest, Result<(), Rejection>)> = requests
+        .iter()
+        .map(|req| (req, precheck(ctx, req, &requests)))
+        .collect();
+    // Sin copia original o con un móvil de solo lectura no se aplica ninguno.
+    let whole_run = checks.iter().find_map(|(_, c)| match c {
+        Err(r @ (Rejection::NoOriginalSnapshot | Rejection::ReadOnlyDevice)) => Some(*r),
+        _ => None,
+    });
+    let original = match (ctx.original, whole_run) {
+        (Some(o), None) => o,
+        (_, r) => {
+            let r = r.unwrap_or(Rejection::NoOriginalSnapshot);
+            let results = checks
+                .iter()
+                .map(|(req, c)| {
+                    let own = c.err().unwrap_or(r);
+                    (req.package.clone(), ItemResult::Rejected(own))
+                })
+                .collect();
+            return Ok(ApplyOutcome {
+                results,
+                batches: Vec::new(),
+                stopped: None,
+                last_postcheck: None,
+            });
+        }
+    };
+    let mut results = Vec::new();
+    let mut accepted = Vec::new();
+    for (req, c) in checks {
+        match c {
+            Ok(()) => accepted.push(req),
+            Err(r) => results.push((req.package.clone(), ItemResult::Rejected(r))),
+        }
+    }
+
+    // 4 y 5. Lotes con post-check.
+    let total = accepted.len();
+    let n_batches = total.div_ceil(BATCH_SIZE);
+    let first_batch = journal.next_batch();
+    let mut outcome = ApplyOutcome {
+        results,
+        batches: Vec::new(),
+        stopped: None,
+        last_postcheck: None,
+    };
+    for (b, chunk) in accepted.chunks(BATCH_SIZE).enumerate() {
+        let batch = first_batch + b as u64;
+        let mut recorded = false;
+        for (i, req) in chunk.iter().enumerate() {
+            let pkg = req.package.as_str();
+            progress(&Progress {
+                batch: b + 1,
+                batches: n_batches,
+                done: b * BATCH_SIZE + i,
+                total,
+                package: pkg.to_string(),
+            });
+            let before = match adb.package_state(pkg) {
+                Ok(st) => st,
+                Err(AdbError::DeviceLost(_)) => {
+                    if recorded {
+                        outcome.batches.push(batch);
+                    }
+                    outcome.stopped = Some(StopReason::DeviceLost);
+                    return Ok(outcome);
+                }
+                Err(e) => {
+                    outcome
+                        .results
+                        .push((pkg.to_string(), ItemResult::Failed(e.to_string())));
+                    continue;
+                }
+            };
+            let done_already =
+                !before.installed || (req.action == Action::Disable && before.disabled);
+            if done_already {
+                let known = PackageState::from_lists(&original.packages, pkg).is_some()
+                    || ctx.current.packages.uninstalled_user0.contains(pkg);
+                let r = if known {
+                    ItemResult::AlreadyDone
+                } else {
+                    ItemResult::NotPresent
+                };
+                outcome.results.push((pkg.to_string(), r));
+                continue;
+            }
+            let Some(orig_state) = PackageState::from_lists(&original.packages, pkg) else {
+                // El verificador ya lo impide (`NotInOriginal`); por si acaso, no se toca.
+                outcome.results.push((
+                    pkg.to_string(),
+                    ItemResult::Rejected(Rejection::NotInOriginal),
+                ));
+                continue;
+            };
+            let mut entry = ChangeEntry {
+                id: journal.next_id(),
+                batch,
+                ts: now_rfc3339(),
+                session: session.to_string(),
+                package: pkg.to_string(),
+                name: package_name(ctx, pkg),
+                action: req.action,
+                original: orig_state,
+                status: ChangeStatus::Pending,
+            };
+            recorded = true;
+            match apply_one(adb, journal, &mut entry, before)? {
+                Step::Result(r) => outcome.results.push((pkg.to_string(), r)),
+                Step::Lost => {
+                    outcome.batches.push(batch);
+                    outcome.stopped = Some(StopReason::DeviceLost);
+                    return Ok(outcome);
+                }
+            }
+        }
+        if recorded {
+            outcome.batches.push(batch);
+        }
+        let pc = postcheck(adb, ctx.profile, original, &baseline);
+        outcome.last_postcheck = Some(pc.clone());
+        if !pc.ok() {
+            outcome.stopped = Some(if pc.problems.contains(&Problem::DeviceLost) {
+                StopReason::DeviceLost
+            } else {
+                StopReason::RedAlert(pc)
+            });
+            return Ok(outcome);
+        }
+    }
+    Ok(outcome)
+}
+
+fn package_name(ctx: &WriteContext, pkg: &str) -> Option<String> {
+    ctx.profile
+        .debloat
+        .tiers()
+        .iter()
+        .flat_map(|(t, _)| &t.packages)
+        .find(|p| p.package == pkg)
+        .and_then(|p| p.name.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use crate::profiles::Profile;
+    use crate::runner::{CommandOutput, FakeRunner};
+    use crate::session::SessionStore;
+    use crate::snapshot::Snapshot;
+    use crate::test_support::{
+        a57_snapshot, bundled_profile, devices_ready, fixture_runner, fx_in, key, PhoneSim, SERIAL,
+        VERB_DISABLE, VERB_UNINSTALL,
+    };
+
+    const OMC: &str = "com.samsung.android.app.omcagent";
+    const RUBIN: &str = "com.samsung.android.rubin.app";
+    const KGCLIENT: &str = "com.samsung.android.kgclient";
+    const SESSION: &str = "20261213-120000";
+
+    /// Diez paquetes del Tier 1 presentes en el A57: los tres primeros se desactivan.
+    const TEN: [&str; 10] = [
+        "com.facebook.appmanager",
+        "com.facebook.services",
+        RUBIN,
+        OMC,
+        "com.samsung.android.mapsagent",
+        "com.sec.android.CcInfo",
+        "com.samsung.android.svcagent",
+        "com.sec.imslogger",
+        "com.sec.android.iaft",
+        "com.sec.android.diagmonagent",
+    ];
+
+    fn sel(pkgs: &[&str]) -> Vec<String> {
+        pkgs.iter().map(|s| s.to_string()).collect()
+    }
+
+    // --- plan ---
+
+    fn ctx<'a>(p: &'a Profile, cur: &'a Snapshot, orig: Option<&'a Snapshot>) -> WriteContext<'a> {
+        WriteContext {
+            profile: p,
+            current: cur,
+            original: orig,
+        }
+    }
+
+    fn item<'a>(plan: &'a DebloatPlan, pkg: &str) -> &'a PlanItem {
+        plan.items
+            .iter()
+            .find(|i| i.package == pkg)
+            .unwrap_or_else(|| panic!("{pkg} no está en el plan"))
+    }
+
+    #[test]
+    fn plan_hides_tier3_for_novato_and_preselects_tiers_1_2() {
+        let p = bundled_profile("samsung-oneui");
+        let s = a57_snapshot();
+        let novato = plan_debloat(&ctx(&p, &s, Some(&s)), Level::Novato);
+        assert!(!novato.items.is_empty());
+        assert!(novato.items.iter().all(|i| i.tier <= 2));
+        for i in novato
+            .items
+            .iter()
+            .filter(|i| s.packages.all.contains(&i.package))
+        {
+            assert_eq!(
+                i.status,
+                ItemStatus::Proposed { selected: true },
+                "{}",
+                i.package
+            );
+        }
+
+        let inter = plan_debloat(&ctx(&p, &s, Some(&s)), Level::Intermedio);
+        let bixby = item(&inter, "com.samsung.android.bixby.agent");
+        assert_eq!(bixby.tier, 3);
+        assert_eq!(bixby.action, Action::Disable);
+        assert_eq!(bixby.status, ItemStatus::Proposed { selected: false });
+        assert!(inter.items.len() > novato.items.len());
+
+        let omc = item(&inter, OMC);
+        assert_eq!(omc.tier, 1);
+        assert_eq!(omc.action, Action::Uninstall);
+        assert_eq!(omc.name.as_deref(), Some("Apps recomendadas (OMC)"));
+        assert_eq!(
+            omc.command,
+            format!("adb shell pm uninstall -k --user 0 {OMC}")
+        );
+        assert_eq!(
+            omc.undo,
+            format!("adb shell cmd package install-existing --user 0 {OMC}")
+        );
+        let rubin = item(&inter, RUBIN);
+        assert_eq!(
+            rubin.command,
+            format!("adb shell pm disable-user --user 0 {RUBIN}")
+        );
+        assert_eq!(rubin.undo, format!("adb shell pm enable --user 0 {RUBIN}"));
+
+        // Tier 4 presente: aparte y bloqueado; intocables: solo se cuentan.
+        assert!(!inter.kept.is_empty());
+        assert!(inter.kept.iter().all(|i| i.tier == 4
+            && i.status == ItemStatus::Blocked(Rejection::KeepTier)
+            && s.packages.all.contains(&i.package)));
+        assert!(!inter.items.iter().any(|i| i.package == KGCLIENT));
+        assert_eq!(inter.protected_count, s.untouchable_present);
+        assert!(inter.protected_count > 0);
+    }
+
+    #[test]
+    fn plan_marks_missing_and_already_removed() {
+        let p = bundled_profile("samsung-oneui");
+        let orig = a57_snapshot();
+        let mut cur = orig.clone();
+        // Quitado antes de Globbie (con Canta, por ejemplo).
+        cur.packages.all.remove("com.sec.android.CcInfo");
+        cur.packages
+            .uninstalled_user0
+            .insert("com.sec.android.CcInfo".into());
+        // Desactivado antes: con acción `Disable` ya está hecho.
+        cur.packages.disabled.insert(RUBIN.into());
+        let plan = plan_debloat(&ctx(&p, &cur, Some(&orig)), Level::Avanzado);
+        assert_eq!(
+            item(&plan, "com.facebook.katana").status,
+            ItemStatus::NotPresent
+        );
+        assert_eq!(
+            item(&plan, "com.sec.android.CcInfo").status,
+            ItemStatus::AlreadyDone
+        );
+        assert_eq!(item(&plan, RUBIN).status, ItemStatus::AlreadyDone);
+        // Google Maps venía desactivado pero su acción es quitar: sigue propuesto.
+        assert_eq!(
+            item(&plan, "com.google.android.apps.maps").status,
+            ItemStatus::Proposed { selected: false }
+        );
+
+        // Sin copia original todo lo presente queda bloqueado.
+        let plan = plan_debloat(&ctx(&p, &cur, None), Level::Avanzado);
+        assert_eq!(
+            item(&plan, OMC).status,
+            ItemStatus::Blocked(Rejection::NoOriginalSnapshot)
+        );
+        assert_eq!(
+            item(&plan, "com.facebook.katana").status,
+            ItemStatus::NotPresent
+        );
+    }
+
+    // --- aplicar ---
+
+    struct Env {
+        profile: Profile,
+        snap: Snapshot,
+        sim: PhoneSim,
+        store: SessionStore,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Env {
+        /// A57 limpio. `devices` es la salida de `adb devices -l`; `overrides` como en
+        /// `fixture_runner`.
+        fn new(devices: &str, overrides: &[(&str, CommandOutput)]) -> Env {
+            let base: FakeRunner = fixture_runner(
+                "a57",
+                "samsung-oneui",
+                &fx_in("a57", "getprop.txt"),
+                true,
+                overrides,
+            );
+            base.on_ok(&key("pidof com.android.systemui"), "1234\n");
+            base.on_ok(&format!("adb -s {SERIAL} devices -l"), devices);
+            let snap = a57_snapshot();
+            let sim = PhoneSim::new(base, SERIAL, &snap.packages);
+            let dir = tempfile::tempdir().unwrap();
+            Env {
+                profile: bundled_profile("samsung-oneui"),
+                snap,
+                sim,
+                store: SessionStore::new(dir.path().to_path_buf()),
+                _dir: dir,
+            }
+        }
+
+        fn a57() -> Env {
+            Env::new(&devices_ready(SERIAL), &[])
+        }
+
+        fn journal(&self) -> Journal {
+            Journal::open(&self.store, SERIAL).unwrap()
+        }
+
+        fn apply(&self, selection: &[&str]) -> ApplyOutcome {
+            self.apply_with(selection, Some(&self.snap), &mut |_| {})
+        }
+
+        fn apply_with(
+            &self,
+            selection: &[&str],
+            original: Option<&Snapshot>,
+            progress: &mut dyn FnMut(&Progress),
+        ) -> ApplyOutcome {
+            let adb = Adb::new(&self.sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+            let mut journal = self.journal();
+            apply_debloat(
+                &adb,
+                &ctx(&self.profile, &self.snap, original),
+                &mut journal,
+                SESSION,
+                &sel(selection),
+                progress,
+            )
+            .unwrap()
+        }
+
+        fn postchecks(&self) -> usize {
+            self.sim
+                .calls()
+                .iter()
+                .filter(|c| c.contains("pidof com.android.systemui"))
+                .count()
+        }
+
+        fn writes_with(&self, pkg: &str) -> Vec<String> {
+            self.sim
+                .writes()
+                .into_iter()
+                .filter(|w| w.ends_with(&format!(" {pkg}")))
+                .collect()
+        }
+    }
+
+    fn result<'a>(out: &'a ApplyOutcome, pkg: &str) -> &'a ItemResult {
+        &out.results
+            .iter()
+            .find(|(p, _)| p == pkg)
+            .unwrap_or_else(|| panic!("{pkg} no tiene resultado"))
+            .1
+    }
+
+    #[test]
+    fn applies_in_batches_of_eight_with_postcheck_each() {
+        let env = Env::a57();
+        let mut seen = Vec::new();
+        let out = env.apply_with(&TEN, Some(&env.snap), &mut |p| seen.push(p.clone()));
+        assert_eq!(out.stopped, None);
+        assert_eq!(out.batches.len(), 2);
+        assert_eq!(env.postchecks(), 2);
+        assert_eq!(out.last_postcheck, Some(PostCheck { problems: vec![] }));
+        assert_eq!(result(&out, RUBIN), &ItemResult::Disabled);
+        assert_eq!(result(&out, OMC), &ItemResult::Uninstalled);
+        assert_eq!(env.sim.writes().len(), 10);
+
+        // Progreso antes de cada paquete.
+        assert_eq!(seen.len(), 10);
+        assert_eq!(
+            seen[0],
+            Progress {
+                batch: 1,
+                batches: 2,
+                done: 0,
+                total: 10,
+                package: TEN[0].into()
+            }
+        );
+        assert_eq!((seen[8].batch, seen[8].done), (2, 8));
+
+        // Historial: un lote por cada ocho cambios, cada cambio cerrado con `Done`.
+        let changes = env.journal().changes();
+        assert_eq!(changes.len(), 10);
+        assert!(changes[..8].iter().all(|c| c.batch == out.batches[0]));
+        assert!(changes[8..].iter().all(|c| c.batch == out.batches[1]));
+        let omc = changes.iter().find(|c| c.package == OMC).unwrap();
+        assert_eq!(omc.session, SESSION);
+        assert_eq!(omc.name.as_deref(), Some("Apps recomendadas (OMC)"));
+        assert_eq!(omc.action, Action::Uninstall);
+        assert_eq!(
+            omc.original,
+            PackageState {
+                installed: true,
+                disabled: false
+            }
+        );
+        assert_eq!(
+            omc.status,
+            ChangeStatus::Done {
+                after: PackageState {
+                    installed: false,
+                    disabled: false
+                },
+                fallback: false
+            }
+        );
+    }
+
+    #[test]
+    fn uninstall_refused_falls_back_to_disable() {
+        let env = Env::a57();
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        let out = env.apply(&[OMC]);
+        assert_eq!(result(&out, OMC), &ItemResult::DisabledFallback);
+        assert_eq!(
+            env.sim.state_of(OMC),
+            Some(PackageState {
+                installed: true,
+                disabled: true
+            })
+        );
+        assert_eq!(
+            env.writes_with(OMC),
+            [
+                format!("pm uninstall -k --user 0 {OMC}"),
+                format!("pm disable-user --user 0 {OMC}")
+            ]
+        );
+        let c = env.journal().changes().pop().unwrap();
+        assert_eq!(
+            c.status,
+            ChangeStatus::Done {
+                after: PackageState {
+                    installed: true,
+                    disabled: true
+                },
+                fallback: true
+            }
+        );
+    }
+
+    #[test]
+    fn already_disabled_and_refused_is_protected_without_disable() {
+        let env = Env::a57();
+        // Venía desactivado de antes: si no se deja quitar, la capa 2 no cambiaría nada.
+        let pre = PackageState {
+            installed: true,
+            disabled: true,
+        };
+        env.sim.set_state(OMC, pre);
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        let out = env.apply(&[OMC]);
+        assert_eq!(
+            result(&out, OMC),
+            &ItemResult::Protected("Failure [-1000]".into())
+        );
+        assert_eq!(
+            env.writes_with(OMC),
+            [format!("pm uninstall -k --user 0 {OMC}")]
+        );
+        assert_eq!(env.sim.state_of(OMC), Some(pre));
+    }
+
+    #[test]
+    fn refused_twice_is_protected_not_failed() {
+        let env = Env::a57();
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        env.sim.refuse(
+            OMC,
+            VERB_DISABLE,
+            "java.lang.SecurityException: Cannot disable a protected package\n",
+        );
+        // Código 0 sin cambiar nada también cuenta como negativa.
+        env.sim.refuse(RUBIN, VERB_DISABLE, "");
+        let out = env.apply(&[OMC, RUBIN]);
+        let ItemResult::Protected(detail) = result(&out, OMC) else {
+            panic!("{:?}", result(&out, OMC));
+        };
+        assert!(detail.contains("Failure [-1000]"), "{detail}");
+        assert!(detail.contains("SecurityException"), "{detail}");
+        assert!(detail.chars().count() <= 300);
+        assert!(matches!(result(&out, RUBIN), ItemResult::Protected(_)));
+        assert_eq!(out.stopped, None);
+        let changes = env.journal().changes();
+        assert!(changes
+            .iter()
+            .all(|c| matches!(c.status, ChangeStatus::Protected { .. })));
+    }
+
+    #[test]
+    fn protected_detail_is_cut_to_300_chars() {
+        let env = Env::a57();
+        let long = "Ñ".repeat(400);
+        env.sim.refuse(RUBIN, VERB_DISABLE, &long);
+        let out = env.apply(&[RUBIN]);
+        let ItemResult::Protected(detail) = result(&out, RUBIN) else {
+            panic!("{:?}", result(&out, RUBIN));
+        };
+        assert_eq!(detail.chars().count(), 300);
+    }
+
+    #[test]
+    fn journal_has_pending_before_command() {
+        let env = Env::a57();
+        let path = env.store.journal_path(SERIAL);
+        let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        env.sim.before_write(move |cmd| {
+            let pkg = cmd.rsplit(' ').next().unwrap().to_string();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let last = text
+                .lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .rfind(|v| v["package"] == pkg.as_str());
+            let pending = last.is_some_and(|v| v["status"]["kind"] == "pending");
+            sink.lock().unwrap().push((cmd.to_string(), pending));
+        });
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        env.apply(&[OMC, RUBIN]);
+        let seen = seen.lock().unwrap();
+        // Uninstall y disable-user de OMC (capa 2) y disable-user de rubin.
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert!(seen.iter().all(|(_, pending)| *pending), "{seen:?}");
+    }
+
+    #[test]
+    fn red_alert_stops_before_next_batch() {
+        let env = Env::a57();
+        // Primera lectura (base) limpia; la del post-check del lote 1 trae un crash de systemui.
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&fx_in("crash", "systemui_java.txt")),
+        );
+        let out = env.apply(&TEN);
+        let Some(StopReason::RedAlert(pc)) = &out.stopped else {
+            panic!("{:?}", out.stopped);
+        };
+        assert_eq!(
+            pc.problems,
+            vec![Problem::NewCrash {
+                process: "com.android.systemui".into(),
+                count: 1
+            }]
+        );
+        assert_eq!(out.last_postcheck.as_ref(), Some(pc));
+        assert_eq!(out.batches.len(), 1);
+        assert_eq!(env.postchecks(), 1);
+        assert_eq!(env.sim.writes().len(), 8);
+        for pkg in &TEN[8..] {
+            assert!(env.writes_with(pkg).is_empty(), "{pkg}");
+        }
+    }
+
+    #[test]
+    fn wrong_device_writes_nothing() {
+        let env = Env::new(&devices_ready("RFOTHER999"), &[]);
+        let out = env.apply(&TEN);
+        assert_eq!(out.stopped, Some(StopReason::WrongDevice));
+        assert!(out.results.is_empty());
+        assert!(env.sim.writes().is_empty());
+        assert!(env.journal().changes().is_empty());
+
+        // Dos móviles conectados: tampoco se sabe en cuál se escribiría.
+        let two = format!(
+            "{}RFOTHER999 device usb:1-2 transport_id:2\n",
+            devices_ready(SERIAL)
+        );
+        let env = Env::new(&two, &[]);
+        let out = env.apply(&TEN);
+        assert_eq!(out.stopped, Some(StopReason::WrongDevice));
+        assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn copy_from_another_phone_writes_nothing() {
+        let env = Env::a57();
+        let mut other = env.snap.clone();
+        other.serial = "RFOTHER999".into();
+        let out = env.apply_with(&TEN, Some(&other), &mut |_| {});
+        assert_eq!(out.stopped, Some(StopReason::WrongDevice));
+        assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn no_device_is_device_lost_and_writes_nothing() {
+        let env = Env::new("List of devices attached\n\n", &[]);
+        let out = env.apply(&TEN);
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn device_lost_mid_batch_leaves_pending() {
+        let env = Env::a57();
+        let third = TEN[2];
+        env.sim
+            .lose_on(&format!("pm disable-user --user 0 {third}"));
+        let out = env.apply(&TEN);
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        assert_eq!(out.results.len(), 2);
+        // Nada después del paquete perdido y ningún post-check.
+        assert_eq!(env.sim.writes().len(), 3);
+        assert_eq!(env.postchecks(), 0);
+        let changes = env.journal().changes();
+        assert_eq!(changes.len(), 3);
+        let lost = changes.iter().find(|c| c.package == third).unwrap();
+        assert_eq!(lost.status, ChangeStatus::Pending);
+        assert_eq!(out.batches, vec![lost.batch]);
+    }
+
+    #[test]
+    fn device_lost_reading_state_after_write_leaves_pending() {
+        let env = Env::a57();
+        // La orden llega, pero la lectura del estado de después ya no.
+        env.sim.lose_after_writes(1);
+        let out = env.apply(&[OMC, RUBIN]);
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        assert!(out.results.is_empty());
+        let changes = env.journal().changes();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].package, OMC);
+        assert_eq!(changes[0].status, ChangeStatus::Pending);
+        assert!(env.writes_with(RUBIN).is_empty());
+    }
+
+    #[test]
+    fn rejected_package_is_never_touched() {
+        let env = Env::a57();
+        let out = env.apply(&[KGCLIENT, OMC, "com.example.nadie"]);
+        assert_eq!(
+            result(&out, KGCLIENT),
+            &ItemResult::Rejected(Rejection::Untouchable)
+        );
+        assert_eq!(
+            result(&out, "com.example.nadie"),
+            &ItemResult::Rejected(Rejection::NotInProfile)
+        );
+        assert_eq!(result(&out, OMC), &ItemResult::Uninstalled);
+        // Ni se escribe ni se lee su estado (el post-check sí puede mirar que sigue ahí).
+        for pkg in [KGCLIENT, "com.example.nadie"] {
+            assert!(env.writes_with(pkg).is_empty(), "{pkg}");
+            assert!(
+                !env.sim
+                    .calls()
+                    .iter()
+                    .any(|c| c.contains("pm list packages") && c.ends_with(pkg)),
+                "{pkg}"
+            );
+        }
+        assert!(!env
+            .sim
+            .calls()
+            .iter()
+            .any(|c| c.contains("com.example.nadie")));
+        assert_eq!(env.journal().changes().len(), 1);
+    }
+
+    #[test]
+    fn without_original_nothing_is_applied() {
+        let env = Env::a57();
+        let out = env.apply_with(&[OMC, RUBIN], None, &mut |_| {});
+        assert_eq!(out.stopped, None);
+        assert_eq!(
+            out.results,
+            vec![
+                (
+                    OMC.to_string(),
+                    ItemResult::Rejected(Rejection::NoOriginalSnapshot)
+                ),
+                (
+                    RUBIN.to_string(),
+                    ItemResult::Rejected(Rejection::NoOriginalSnapshot)
+                ),
+            ]
+        );
+        assert!(env.sim.writes().is_empty());
+        assert!(env.journal().changes().is_empty());
+    }
+
+    #[test]
+    fn read_only_phone_applies_nothing() {
+        let mut env = Env::a57();
+        // Perfil sin modelos confirmados: el móvil solo se puede mirar.
+        env.profile.match_rules.models.clear();
+        let out = env.apply(&[OMC, KGCLIENT]);
+        assert_eq!(out.stopped, None);
+        assert_eq!(
+            out.results,
+            vec![
+                (
+                    OMC.to_string(),
+                    ItemResult::Rejected(Rejection::ReadOnlyDevice)
+                ),
+                (
+                    KGCLIENT.to_string(),
+                    ItemResult::Rejected(Rejection::ReadOnlyDevice)
+                ),
+            ]
+        );
+        assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn rerun_only_touches_what_is_still_installed() {
+        let env = Env::a57();
+        let first = env.apply(&[OMC, RUBIN]);
+        assert_eq!(result(&first, OMC), &ItemResult::Uninstalled);
+        assert_eq!(result(&first, RUBIN), &ItemResult::Disabled);
+        let writes = env.sim.writes().len();
+        let mapsagent = "com.samsung.android.mapsagent";
+        // Misma copia `current` (ya vieja): manda el estado real del móvil.
+        let second = env.apply(&[OMC, RUBIN, mapsagent]);
+        assert_eq!(result(&second, OMC), &ItemResult::AlreadyDone);
+        assert_eq!(result(&second, RUBIN), &ItemResult::AlreadyDone);
+        assert_eq!(result(&second, mapsagent), &ItemResult::Uninstalled);
+        assert_eq!(env.sim.writes().len(), writes + 1);
+        assert_eq!(env.journal().changes().len(), 3);
+        assert_eq!(second.batches.len(), 1);
+        assert!(second.batches[0] > first.batches[0]);
+    }
+
+    #[test]
+    fn outcome_serializes_with_kind_and_detail() {
+        let out = ApplyOutcome {
+            results: vec![
+                ("a.b".into(), ItemResult::Protected("Failure".into())),
+                ("c.d".into(), ItemResult::Rejected(Rejection::KeepTier)),
+                ("e.f".into(), ItemResult::DisabledFallback),
+            ],
+            batches: vec![3],
+            stopped: Some(StopReason::RedAlert(PostCheck {
+                problems: vec![Problem::SystemUiDown],
+            })),
+            last_postcheck: None,
+        };
+        let v = serde_json::to_value(&out).unwrap();
+        assert_eq!(
+            v["results"][0],
+            serde_json::json!(["a.b", {"kind": "protected", "detail": "Failure"}])
+        );
+        assert_eq!(
+            v["results"][1][1],
+            serde_json::json!({"kind": "rejected", "detail": "keep_tier"})
+        );
+        assert_eq!(
+            v["results"][2][1],
+            serde_json::json!({"kind": "disabled_fallback"})
+        );
+        assert_eq!(v["stopped"]["kind"], "red_alert");
+        assert_eq!(
+            v["stopped"]["detail"]["problems"][0],
+            serde_json::json!({"kind": "system_ui_down"})
+        );
+        assert_eq!(
+            serde_json::to_value(StopReason::WrongDevice).unwrap(),
+            serde_json::json!({"kind": "wrong_device"})
+        );
+        assert_eq!(
+            serde_json::to_value(ItemStatus::Proposed { selected: true }).unwrap(),
+            serde_json::json!({"kind": "proposed", "detail": {"selected": true}})
+        );
+        assert_eq!(
+            serde_json::to_value(ItemStatus::Blocked(Rejection::Untouchable)).unwrap(),
+            serde_json::json!({"kind": "blocked", "detail": "untouchable"})
+        );
+    }
+}
