@@ -597,7 +597,8 @@ mod tests {
         assert_eq!(s.packages.system.len(), 473);
         assert_eq!(s.packages.third_party.len(), 176);
         assert_eq!(s.packages.disabled.len(), 14);
-        // Todos los intocables propios del perfil Samsung existen en el móvil real.
+        // Los intocables propios del perfil Samsung existen en el A57, salvo los que
+        // el perfil protege por si otro modelo los trae.
         let p = bundled_profile("samsung-oneui");
         for pkg in p
             .untouchable
@@ -606,7 +607,11 @@ mod tests {
             .chain(&p.untouchable.critical_ui_hardware_originos)
             .chain(&p.untouchable.conditional_hardware_keep)
         {
-            assert!(s.packages.all.contains(&pkg.package), "{}", pkg.package);
+            assert!(
+                s.packages.all.contains(&pkg.package) || pkg.reason.contains("otros modelos"),
+                "{}",
+                pkg.package
+            );
         }
         // El instalador de paquetes de este móvil es el de Google, y es intocable.
         assert!(s
@@ -620,14 +625,22 @@ mod tests {
     }
 
     #[test]
-    fn samsung_debloat_lists_only_name_packages_seen_on_the_a57() {
+    fn samsung_debloat_lists_mark_packages_not_seen_on_the_a57() {
         let all = crate::adb::parse_package_list(&fx_in("a57", "pm_list_all.txt"));
         let p = bundled_profile("samsung-oneui");
         let mut total = 0;
         for (tier, name) in p.debloat.tiers() {
             for pkg in &tier.packages {
                 total += 1;
-                assert!(all.contains(&pkg.package), "{name}: {}", pkg.package);
+                let absent_ok = pkg
+                    .notes
+                    .as_deref()
+                    .is_some_and(|n| n.contains("No viene en el A57"));
+                assert!(
+                    all.contains(&pkg.package) || absent_ok,
+                    "{name}: {}",
+                    pkg.package
+                );
             }
         }
         assert!(total > 0);

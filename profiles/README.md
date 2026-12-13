@@ -15,3 +15,12 @@ Perfiles actuales:
 Las claves de las listas de intocables son las mismas en todos los perfiles aunque
 alguna lleve el nombre de Vivo (`critical_ui_hardware_originos` = interfaz y hardware
 de la ROM de la marca).
+
+Acción de cada paquete de limpieza (`policy`):
+
+- Sin `policy`: `pm uninstall -k --user 0` (se deshace con `cmd package install-existing`).
+- `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`).
+- `KEEP` / `KEEP_AND_RESTRICT`: no se quita (como mucho se limita en segundo plano).
+
+Si One UI 9 rechaza una desinstalación ("only root can delete system app"), la app
+desactiva el paquete en su lugar.
