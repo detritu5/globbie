@@ -37,8 +37,18 @@ const DEVICE_LOST_PATTERNS: &[&str] = &[
     "device offline",
     "device unauthorized",
     "no devices/emulators found",
-    "not found",
+    "device not found",
+    "error: closed",
 ];
+
+/// `stderr` dice que el móvil ya no está. Un «not found» suelto (orden o paquete que no
+/// existe en el móvil) no cuenta: solo `device not found` y `device '<serial>' not found`.
+fn is_device_lost(stderr: &str) -> bool {
+    DEVICE_LOST_PATTERNS.iter().any(|p| stderr.contains(p))
+        || stderr
+            .find("device '")
+            .is_some_and(|i| stderr[i..].contains("' not found"))
+}
 
 pub struct Adb<'a> {
     runner: &'a dyn CommandRunner,
@@ -125,7 +135,7 @@ impl<'a> Adb<'a> {
         if out.exit_code == Some(0) {
             return Ok(out.stdout);
         }
-        if DEVICE_LOST_PATTERNS.iter().any(|p| out.stderr.contains(p)) {
+        if is_device_lost(&out.stderr) {
             return Err(AdbError::DeviceLost(out.stderr.trim().to_string()));
         }
         Err(AdbError::Failed {
@@ -176,6 +186,49 @@ mod tests {
             adb(&r).shell_read(&["getprop"]),
             Err(AdbError::DeviceLost(_))
         ));
+    }
+
+    #[test]
+    fn closed_and_device_not_found_are_device_lost() {
+        let lost = [
+            "error: closed\n",
+            "error: device 'R5CT123' not found\n",
+            "adb: device 'R5CT123' not found\n",
+            "error: device not found\n",
+            "error: device offline\n",
+            "error: no devices/emulators found\n",
+        ];
+        for stderr in lost {
+            let r = FakeRunner::new();
+            r.on("adb shell getprop", CommandOutput::fail(1, stderr));
+            assert!(
+                matches!(
+                    adb(&r).shell_read(&["getprop"]),
+                    Err(AdbError::DeviceLost(_))
+                ),
+                "{stderr}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_not_found_is_failed_not_device_lost() {
+        let not_lost = [
+            "/system/bin/sh: dumpsys: not found\n",
+            "Error: package com.x.y not found\n",
+            "cmd: Can't find service: deviceidle\n",
+        ];
+        for stderr in not_lost {
+            let r = FakeRunner::new();
+            r.on("adb shell getprop", CommandOutput::fail(1, stderr));
+            assert!(
+                matches!(
+                    adb(&r).shell_read(&["getprop"]),
+                    Err(AdbError::Failed { .. })
+                ),
+                "{stderr}"
+            );
+        }
     }
 
     #[test]
