@@ -46,8 +46,15 @@ pub(crate) fn now_rfc3339() -> String {
 }
 
 /// Todo carácter fuera de `[A-Za-z0-9._-]` pasa a `_`.
+/// Un resultado vacío, `.` o `..` pasa a `_` para no salir nunca de `sessions/`.
 pub fn sanitize_serial(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
+    let out: String =
+        s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect();
+    if out.is_empty() || out == "." || out == ".." {
+        "_".to_string()
+    } else {
+        out
+    }
 }
 
 fn folder_stamp(now: OffsetDateTime) -> String {
@@ -152,6 +159,9 @@ mod tests {
     #[test]
     fn sanitize_serial_for_wireless() {
         assert_eq!(sanitize_serial("192.168.1.5:37000"), "192.168.1.5_37000");
+        assert_eq!(sanitize_serial(""), "_");
+        assert_eq!(sanitize_serial("."), "_");
+        assert_eq!(sanitize_serial(".."), "_");
     }
 
     #[test]

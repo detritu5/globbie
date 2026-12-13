@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -39,12 +39,29 @@ pub struct RealRunner;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn drain<T: Read + Send + 'static>(mut pipe: T) -> thread::JoinHandle<String> {
+/// Lector que acumula lo leído en un búfer compartido y avisa al llegar a EOF.
+/// Así se puede devolver lo recogido aunque un proceso nieto mantenga las tuberías abiertas.
+fn drain<T: Read + Send + 'static>(mut pipe: T, done: mpsc::Sender<()>) -> Arc<Mutex<Vec<u8>>> {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let shared = Arc::clone(&buf);
     thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = pipe.read_to_end(&mut buf);
-        String::from_utf8_lossy(&buf).into_owned()
-    })
+        let mut chunk = [0u8; 4096];
+        while let Ok(n) = pipe.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            shared.lock().unwrap().extend_from_slice(&chunk[..n]);
+        }
+        let _ = done.send(());
+    });
+    buf
+}
+
+/// Tiempo máximo de espera a que se vacíen las tuberías tras terminar el proceso directo.
+const DRAIN_GRACE: Duration = Duration::from_millis(500);
+
+fn text_of(buf: &Arc<Mutex<Vec<u8>>>) -> String {
+    String::from_utf8_lossy(&buf.lock().unwrap()).into_owned()
 }
 
 impl CommandRunner for RealRunner {
@@ -58,8 +75,9 @@ impl CommandRunner for RealRunner {
         }
         let start = Instant::now();
         let mut child = cmd.spawn()?;
-        let out_h = drain(child.stdout.take().expect("stdout piped"));
-        let err_h = drain(child.stderr.take().expect("stderr piped"));
+        let (done_tx, done_rx) = mpsc::channel();
+        let out_buf = drain(child.stdout.take().expect("stdout piped"), done_tx.clone());
+        let err_buf = drain(child.stderr.take().expect("stderr piped"), done_tx);
         let mut timed_out = false;
         let status = loop {
             if let Some(st) = child.try_wait()? {
@@ -72,8 +90,15 @@ impl CommandRunner for RealRunner {
             }
             thread::sleep(Duration::from_millis(10));
         };
-        let stdout = out_h.join().unwrap_or_default();
-        let stderr = err_h.join().unwrap_or_default();
+        let grace_end = Instant::now() + DRAIN_GRACE;
+        for _ in 0..2 {
+            let left = grace_end.saturating_duration_since(Instant::now());
+            if done_rx.recv_timeout(left).is_err() {
+                break;
+            }
+        }
+        let stdout = text_of(&out_buf);
+        let stderr = text_of(&err_buf);
         Ok(CommandOutput {
             exit_code: if timed_out { None } else { status.code() },
             stdout,
@@ -237,5 +262,26 @@ mod tests {
         let out = RealRunner.run(Path::new(prog), &args, Duration::from_millis(200)).unwrap();
         assert!(out.timed_out);
         assert!(t.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grandchild_holding_pipes_does_not_block_after_exit() {
+        let args = vec!["-c".to_string(), "sleep 5 & echo hi".to_string()];
+        let t = Instant::now();
+        let out = RealRunner.run(Path::new("sh"), &args, Duration::from_secs(3)).unwrap();
+        assert!(!out.timed_out);
+        assert!(out.stdout.contains("hi"));
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grandchild_holding_pipes_does_not_block_timeout() {
+        let args = vec!["-c".to_string(), "sleep 5 & wait".to_string()];
+        let t = Instant::now();
+        let out = RealRunner.run(Path::new("sh"), &args, Duration::from_millis(200)).unwrap();
+        assert!(out.timed_out);
+        assert!(t.elapsed() < Duration::from_secs(2));
     }
 }
