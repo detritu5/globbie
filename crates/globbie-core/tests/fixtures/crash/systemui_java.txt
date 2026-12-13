@@ -1,0 +1,9 @@
+--------- beginning of crash
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: FATAL EXCEPTION: main
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: Process: com.android.systemui, PID: 1234
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'boolean android.content.pm.PackageInfo.isEnabled()' on a null object reference
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: 	at com.android.systemui.statusbar.phone.CentralSurfacesImpl.start(CentralSurfacesImpl.java:512)
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: 	at com.android.systemui.SystemUIApplication.startServicesIfNeeded(SystemUIApplication.java:301)
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:288)
+12-13 20:11:05.123  1234  1234 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:7870)

@@ -2,9 +2,11 @@
 //!
 //! `precheck` es la puerta por la que pasa toda escritura. La primera regla que falla gana.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use crate::adb::PackageState;
+use crate::adb::{parse_package_list, Adb, AdbError, PackageState};
 use crate::profiles::{MatchResult, Profile};
 use crate::snapshot::{SettingValue, Snapshot, Soc};
 
@@ -209,6 +211,220 @@ pub fn precheck(
         return Err(Rejection::QualcommOnMediaTek);
     }
     Ok(())
+}
+
+/// Procesos cuya caída después de los cambios se toma como alerta roja. Más estricto que
+/// «crashes repetidos»: una alerta de más solo cuesta restaurar un lote.
+pub const WATCHED_PROCESSES: &[&str] = &[
+    "system_server",
+    "com.android.systemui",
+    "com.android.packageinstaller",
+    "com.google.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller",
+    "com.vivo.upslide",
+    "com.sec.android.app.launcher",
+];
+
+/// Un cierre brusco leído de `logcat -d -b crash`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CrashEntry {
+    pub process: String,
+    /// Línea completa que abre el bloque; lleva la hora y distingue un crash nuevo de uno viejo.
+    pub header: String,
+}
+
+/// Una entrada por bloque Java (`FATAL EXCEPTION`) o nativo (`>>> nombre <<<`).
+pub fn parse_crashes(log: &str) -> Vec<CrashEntry> {
+    let lines: Vec<&str> = log.lines().collect();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if line.contains("FATAL EXCEPTION IN SYSTEM PROCESS") {
+            out.push(CrashEntry {
+                process: "system_server".into(),
+                header: line.trim_end().to_string(),
+            });
+        } else if line.contains("FATAL EXCEPTION") {
+            let process = lines.iter().skip(i + 1).take(6).find_map(|l| {
+                let rest = l.split_once("Process: ")?.1;
+                let name = rest.split(',').next()?.trim();
+                (!name.is_empty()).then(|| name.to_string())
+            });
+            if let Some(process) = process {
+                out.push(CrashEntry {
+                    process,
+                    header: line.trim_end().to_string(),
+                });
+            }
+        } else if let Some((_, rest)) = line.split_once(">>>") {
+            if let Some((name, _)) = rest.split_once("<<<") {
+                let name = name.trim();
+                if !name.is_empty() {
+                    out.push(CrashEntry {
+                        process: name.to_string(),
+                        header: line.trim_end().to_string(),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Qué ha salido mal en el móvil después de un lote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum Problem {
+    VitalMissing(String),
+    VitalDisabled(String),
+    SystemUiDown,
+    KeyboardInvalid(String),
+    NewCrash { process: String, count: usize },
+    DeviceLost,
+}
+
+impl Problem {
+    pub fn message_es(&self) -> String {
+        match self {
+            Problem::VitalMissing(pkg) => {
+                format!("Ha desaparecido una pieza vital del sistema: {pkg}.")
+            }
+            Problem::VitalDisabled(pkg) => {
+                format!("Se ha desactivado una pieza vital del sistema: {pkg}.")
+            }
+            Problem::SystemUiDown => {
+                "La pantalla del sistema (barra de estado y ajustes rápidos) no está funcionando."
+                    .to_string()
+            }
+            Problem::KeyboardInvalid(pkg) => format!(
+                "El teclado que usas ({pkg}) ya no está disponible, así que no podrías escribir."
+            ),
+            Problem::NewCrash { process, count } => {
+                let veces = if *count == 1 { "vez" } else { "veces" };
+                format!("{process} se ha cerrado de golpe {count} {veces} después de los cambios.")
+            }
+            Problem::DeviceLost => "Se perdió la conexión con el móvil.".to_string(),
+        }
+    }
+}
+
+/// Resultado de la comprobación después de un lote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PostCheck {
+    pub problems: Vec<Problem>,
+}
+
+impl PostCheck {
+    pub fn ok(&self) -> bool {
+        self.problems.is_empty()
+    }
+}
+
+fn lost() -> PostCheck {
+    PostCheck {
+        problems: vec![Problem::DeviceLost],
+    }
+}
+
+/// Lectura que vale como «no hay salida» cuando la orden falla sin perder el móvil
+/// (`pm path` y `pidof` salen con 1 si no encuentran nada). `Err` = no se puede comprobar.
+fn read_or_empty(adb: &Adb, argv: &[&str]) -> Result<String, ()> {
+    match adb.shell_read(argv) {
+        Ok(s) => Ok(s),
+        Err(AdbError::Failed { .. }) => Ok(String::new()),
+        Err(_) => Err(()),
+    }
+}
+
+/// Comprueba el móvil después de un lote. `crash_baseline` es la salida de
+/// `logcat -d -b crash` guardada antes de empezar.
+pub fn postcheck(
+    adb: &Adb,
+    profile: &Profile,
+    original: &Snapshot,
+    crash_baseline: &str,
+) -> PostCheck {
+    let mut problems = Vec::new();
+
+    // 1. Piezas vitales que estaban instaladas y ya no están.
+    let vital: BTreeSet<&str> = profile
+        .untouchable
+        .critical_bootloop_and_permissions
+        .iter()
+        .chain(&profile.common_untouchable.critical_bootloop_and_permissions)
+        .map(|p| p.package.as_str())
+        .filter(|p| original.packages.all.contains(*p))
+        // Nombres sin punto (`android`) no se pueden consultar con `pm path`.
+        .filter(|p| crate::adb::guard::is_package(p))
+        .collect();
+    for pkg in vital {
+        match read_or_empty(adb, &["pm", "path", pkg]) {
+            Ok(out) if out.trim().is_empty() => problems.push(Problem::VitalMissing(pkg.into())),
+            Ok(_) => {}
+            Err(()) => return lost(),
+        }
+    }
+
+    // 2. Intocables desactivados (los que ya venían desactivados de fábrica no cuentan).
+    let Ok(disabled_out) = adb.shell_read(&["pm", "list", "packages", "-d"]) else {
+        return lost();
+    };
+    let disabled = parse_package_list(&disabled_out);
+    for pkg in profile.all_untouchable() {
+        if disabled.contains(&pkg) && !original.packages.disabled.contains(&pkg) {
+            problems.push(Problem::VitalDisabled(pkg));
+        }
+    }
+
+    // 3. La interfaz del sistema sigue viva.
+    match read_or_empty(adb, &["pidof", "com.android.systemui"]) {
+        Ok(out) if out.trim().is_empty() => problems.push(Problem::SystemUiDown),
+        Ok(_) => {}
+        Err(()) => return lost(),
+    }
+
+    // 4. El teclado predeterminado sigue instalado y activo.
+    let Ok(ime) = adb.shell_read(&["settings", "get", "secure", "default_input_method"]) else {
+        return lost();
+    };
+    let ime = ime.trim();
+    if let Some(kb) = ime
+        .split('/')
+        .next()
+        .filter(|k| !k.is_empty() && *k != "null")
+    {
+        let Ok(all) = adb.shell_read(&["pm", "list", "packages"]) else {
+            return lost();
+        };
+        if !parse_package_list(&all).contains(kb) || disabled.contains(kb) {
+            problems.push(Problem::KeyboardInvalid(kb.to_string()));
+        }
+    }
+
+    // 5. Crashes nuevos de procesos vigilados.
+    let Ok(log) = adb.shell_read(&["logcat", "-d", "-b", "crash"]) else {
+        return lost();
+    };
+    let old: BTreeSet<String> = parse_crashes(crash_baseline)
+        .into_iter()
+        .map(|c| c.header)
+        .collect();
+    let mut seen = BTreeSet::new();
+    let new: Vec<CrashEntry> = parse_crashes(&log)
+        .into_iter()
+        .filter(|c| !old.contains(&c.header) && seen.insert(c.header.clone()))
+        .collect();
+    for process in WATCHED_PROCESSES {
+        let count = new.iter().filter(|c| c.process == *process).count();
+        if count > 0 {
+            problems.push(Problem::NewCrash {
+                process: (*process).into(),
+                count,
+            });
+        }
+    }
+
+    PostCheck { problems }
 }
 
 #[cfg(test)]
@@ -554,6 +770,207 @@ mod tests {
         l2.uninstalled_user0.insert("com.example.fuera".into());
         let st = PackageState::from_lists(&l2, "com.example.fuera").unwrap();
         assert!(!st.installed && !st.disabled);
+    }
+
+    // --- post-check ---
+
+    use crate::runner::{CommandOutput, FakeRunner};
+    use crate::test_support::{fixture_runner, fx_in, key, SERIAL};
+    use std::path::PathBuf;
+
+    fn a57_runner(overrides: &[(&str, CommandOutput)]) -> FakeRunner {
+        let r = fixture_runner(
+            "a57",
+            "samsung-oneui",
+            &fx_in("a57", "getprop.txt"),
+            true,
+            overrides,
+        );
+        if !overrides
+            .iter()
+            .any(|(a, _)| *a == "pidof com.android.systemui")
+        {
+            r.on_ok(&key("pidof com.android.systemui"), "1234\n");
+        }
+        r
+    }
+
+    fn run_postcheck(r: &FakeRunner, baseline: &str) -> PostCheck {
+        let adb = Adb::new(r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let profile = bundled_profile("samsung-oneui");
+        postcheck(&adb, &profile, &a57_snapshot(), baseline)
+    }
+
+    fn crash_log(name: &str) -> String {
+        fx_in("crash", name)
+    }
+
+    #[test]
+    fn parses_java_and_native_crashes() {
+        let java = parse_crashes(&crash_log("systemui_java.txt"));
+        assert_eq!(java.len(), 1);
+        assert_eq!(java[0].process, "com.android.systemui");
+        assert!(java[0].header.contains("FATAL EXCEPTION: main"));
+        let native = parse_crashes(&crash_log("system_server_native.txt"));
+        assert_eq!(native.len(), 1);
+        assert_eq!(native[0].process, "system_server");
+        assert!(native[0].header.contains(">>> system_server <<<"));
+        let both = format!(
+            "{}{}",
+            crash_log("systemui_java.txt"),
+            crash_log("system_server_native.txt")
+        );
+        let procs: Vec<_> = parse_crashes(&both)
+            .into_iter()
+            .map(|c| c.process)
+            .collect();
+        assert_eq!(procs, ["com.android.systemui", "system_server"]);
+        let sys = "12-13 20:00:00.000  900  900 E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main\n";
+        assert_eq!(parse_crashes(sys)[0].process, "system_server");
+    }
+
+    #[test]
+    fn real_a57_crash_log_parses() {
+        assert!(parse_crashes(&fx_in("a57", "logcat_crash.txt")).is_empty());
+    }
+
+    #[test]
+    fn postcheck_passes_on_clean_a57() {
+        let r = a57_runner(&[]);
+        let pc = run_postcheck(&r, &fx_in("a57", "logcat_crash.txt"));
+        assert_eq!(pc.problems, vec![]);
+        assert!(pc.ok());
+    }
+
+    #[test]
+    fn postcheck_flags_new_systemui_crash() {
+        let r = a57_runner(&[(
+            "logcat -d -b crash",
+            CommandOutput::ok(&crash_log("systemui_java.txt")),
+        )]);
+        let pc = run_postcheck(&r, "");
+        assert_eq!(
+            pc.problems,
+            vec![Problem::NewCrash {
+                process: "com.android.systemui".into(),
+                count: 1
+            }]
+        );
+        assert!(!pc.ok());
+    }
+
+    #[test]
+    fn old_crashes_do_not_count() {
+        let log = crash_log("systemui_java.txt");
+        let r = a57_runner(&[("logcat -d -b crash", CommandOutput::ok(&log))]);
+        assert!(run_postcheck(&r, &log).ok());
+    }
+
+    #[test]
+    fn unwatched_new_crash_is_ignored() {
+        let log = crash_log("systemui_java.txt").replace("com.android.systemui", "com.example.app");
+        let r = a57_runner(&[("logcat -d -b crash", CommandOutput::ok(&log))]);
+        assert!(run_postcheck(&r, "").ok());
+    }
+
+    #[test]
+    fn postcheck_flags_missing_vital() {
+        let r = a57_runner(&[("pm path com.android.systemui", CommandOutput::ok(""))]);
+        let pc = run_postcheck(&r, "");
+        assert_eq!(
+            pc.problems,
+            vec![Problem::VitalMissing("com.android.systemui".into())]
+        );
+        // `pm path` sale con 1 cuando no existe el paquete.
+        let r = a57_runner(&[("pm path com.android.systemui", CommandOutput::fail(1, ""))]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![Problem::VitalMissing("com.android.systemui".into())]
+        );
+    }
+
+    #[test]
+    fn postcheck_flags_disabled_vital_and_dead_systemui() {
+        let d = format!(
+            "{}package:com.android.systemui\n",
+            fx_in("a57", "pm_list_d.txt")
+        );
+        let r = a57_runner(&[
+            ("pm list packages -d", CommandOutput::ok(&d)),
+            ("pidof com.android.systemui", CommandOutput::fail(1, "")),
+        ]);
+        let pc = run_postcheck(&r, "");
+        assert_eq!(
+            pc.problems,
+            vec![
+                Problem::VitalDisabled("com.android.systemui".into()),
+                Problem::SystemUiDown
+            ]
+        );
+    }
+
+    #[test]
+    fn postcheck_flags_bad_keyboard() {
+        let d = format!(
+            "{}package:com.example.userapp083\n",
+            fx_in("a57", "pm_list_d.txt")
+        );
+        let r = a57_runner(&[("pm list packages -d", CommandOutput::ok(&d))]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![Problem::KeyboardInvalid("com.example.userapp083".into())]
+        );
+        let r = a57_runner(&[(
+            "settings get secure default_input_method",
+            CommandOutput::ok("com.example.fantasma/.Ime\n"),
+        )]);
+        assert_eq!(
+            run_postcheck(&r, "").problems,
+            vec![Problem::KeyboardInvalid("com.example.fantasma".into())]
+        );
+    }
+
+    #[test]
+    fn postcheck_device_lost() {
+        for args in ["pm path com.android.systemui", "logcat -d -b crash"] {
+            let r = a57_runner(&[(args, CommandOutput::fail(1, "error: device offline"))]);
+            assert_eq!(run_postcheck(&r, "").problems, vec![Problem::DeviceLost]);
+        }
+    }
+
+    #[test]
+    fn problem_serializes_adjacently_and_has_spanish_text() {
+        let p = Problem::NewCrash {
+            process: "system_server".into(),
+            count: 2,
+        };
+        assert_eq!(
+            serde_json::to_string(&p).unwrap(),
+            r#"{"kind":"new_crash","detail":{"process":"system_server","count":2}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Problem::SystemUiDown).unwrap(),
+            r#"{"kind":"system_ui_down"}"#
+        );
+        assert_eq!(
+            p.message_es(),
+            "system_server se ha cerrado de golpe 2 veces después de los cambios."
+        );
+        assert!(Problem::NewCrash {
+            process: "x".into(),
+            count: 1
+        }
+        .message_es()
+        .contains("1 vez "));
+        assert_eq!(
+            Problem::VitalMissing("a.b".into()).message_es(),
+            "Ha desaparecido una pieza vital del sistema: a.b."
+        );
+        let pc = PostCheck {
+            problems: vec![Problem::DeviceLost],
+        };
+        let back: PostCheck = serde_json::from_str(&serde_json::to_string(&pc).unwrap()).unwrap();
+        assert_eq!(back, pc);
     }
 
     #[test]
