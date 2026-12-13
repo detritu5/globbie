@@ -6,7 +6,7 @@ Fecha: 13 de diciembre de 2026 · Estado: borrador para aprobación de Detri
 
 Globbie es una app de escritorio para Windows que "globaliza" un móvil Android con ROM china: lo conecta por ADB y lo deja lo más parecido posible a su versión global **sin cambiar la ROM, sin root y sin desbloquear el bootloader**. Instala las apps de Google y las herramientas libres necesarias, quita el bloqueo del instalador chino, limpia la telemetría y los servicios chinos, arregla las notificaciones y guía al usuario en los ajustes que solo se pueden hacer a mano en la pantalla del móvil.
 
-El primer móvil soportado es el **Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek Dimensity 9600 Pro)**. Después vendrán OPPO, OnePlus y Xiaomi.
+El primer móvil soportado es el **Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek Dimensity 9600 Pro)**. Después vendrán OPPO, OnePlus, Xiaomi y realme.
 
 Hoy todo esto existe como un paquete de instrucciones para que Claude Code dirija siete subagentes (carpeta local del proyecto, fuera de git: `plan.md`, `CLAUDE.md`, `.claude/agents/01-07`, `data/*.json`, `docs/01-04`, `scripts/*.ps1|sh`). **Por qué una app:** para no depender de Claude Code con cada móvil y tener un proceso repetible y seguro que cualquiera pueda lanzar, incluida gente que no sabe qué es ADB.
 
@@ -29,7 +29,7 @@ Para **principiantes** (decisión de Detri). La app tiene tres niveles de usuari
 2. Preparar el PC sin intervención técnica: detectar, instalar o actualizar las platform-tools oficiales de Google y resolver la conexión (USB o inalámbrica), incluido el caso de "Windows no reconoce el móvil".
 3. Guiar todos los pasos manuales con diapositivas ilustradas de la interfaz del móvil y, cuando se pueda, comprobar por ADB que el paso se hizo.
 4. Que todo cambio sea reversible desde la app: un cambio, un lote o todo.
-5. Arquitectura por **perfiles de marca/ROM** para añadir OPPO, OnePlus y Xiaomi cargando un perfil nuevo más poca lógica propia.
+5. Arquitectura por **perfiles de marca/ROM** para añadir OPPO, OnePlus, Xiaomi y realme (ColorOS, HyperOS) cargando un perfil nuevo más poca lógica propia.
 
 **No objetivos (v1)**
 - Otras marcas o modelos (la arquitectura los prevé, pero no se implementan).
@@ -184,7 +184,13 @@ Un módulo **verificador** independiente que todo cambio debe atravesar (equival
 
 **Alerta roja:** detener todo, **no reiniciar**, mostrar "Algo no va bien" y ofrecer "Restaurar el último lote" o "Restaurar todo" de inmediato.
 
-**Bases externas:** si en el futuro se usa la base comunitaria UAD-ng (GPL-3) para descripciones, **las reglas del perfil siempre ganan** (esa base marca `com.vivo.abe` como "recomendado quitar", y aquí es intocable).
+**Bases externas:** si en el futuro se usa la base comunitaria UAD-ng (GPL-3, la que usan Canta y Prune) para descripciones, **las reglas del perfil siempre ganan**.
+
+Cruce hecho el 13 de diciembre entre las listas de Vivo y UAD-ng:
+- **Limpieza (Tier 1 a 4):** todos los paquetes están en UAD-ng como "Recommended". Coinciden.
+- **Intocables:** nuestra lista es bastante más prudente. UAD-ng marca como "Recommended" quitar `com.vivo.abe`, `com.vivo.upslide`, `com.vivo.sps`, `com.vivo.safecenter`, `com.bbk.theme`, `com.vivo.daemonService`, `com.vivo.globalanimation`, `com.vivo.audiofx`, `com.vivo.vibrator4d`, `com.vivo.motionrecognition`, `com.vivo.musicwidgetmix` y otros; como "Expert", `com.iqoo.secure` y `com.bbk.launcher2`. Esas descripciones son de versiones anteriores de OriginOS/Funtouch y no de OriginOS 7 en Android 17, así que se mantienen intocables.
+- **Avisos útiles de UAD-ng** que el perfil recoge como notas: quitar `com.bbk.iqoo.logsystem` rompe el sistema de versiones de prueba; `com.vivo.pushservice` necesita Google Play Services.
+- Cada choque se revisa en la primera sesión con el móvil real (sección 10) antes de mover un paquete de lista.
 
 ## 8. Perfiles de marca y ROM
 
@@ -202,6 +208,7 @@ profiles/
 ```
 
 - Los JSON parten de los de `data/` de la carpeta local, con el mismo formato salvo lo imprescindible.
+- **Las listas actuales son teóricas** (Detri, 13 de diciembre): no se han probado en un X500 Pro Max. El perfil nace con `"probado": false` y la app lo muestra como "en pruebas" hasta que pase la validación con el móvil real (sección 10). Mientras tanto, solo Detri lo usa.
 - **Coincidencia del perfil** (decisión de Claude): mismo modelo, OriginOS 7 (cualquier compilación) y Android 17 = soportado. Otra versión mayor de Android u OriginOS = modo solo lectura hasta revisar el perfil, porque una actualización grande puede cambiar qué paquetes son vitales.
 - Un móvil que no coincide con ningún perfil entra en **modo solo lectura**: copia de seguridad e informe, sin cambios, y el aviso "Este móvil todavía no está soportado".
 - Lógica propia de cada marca (p. ej. OPPO sí permite quitar `com.oplus.appdetail`, según `docs/03`) vive en un módulo de marca pequeño; todo lo demás es datos.
@@ -219,7 +226,9 @@ profiles/
 - **Reglas de seguridad:** pruebas unitarias en Rust por cada regla (intocables, appfilter, navegador, teclado, Qualcomm, desconocidos, sin copia), sin móvil.
 - **Móvil simulado:** un adb falso con salidas grabadas del X500 Pro Max para recorrer los 9 pasos de punta a punta, incluidos fallos (paquete protegido, `unauthorized`, crash en logcat que dispara la alerta roja).
 - **Interfaz:** pruebas de la capa web con Playwright (flujo Novato completo, niveles, revisar cambios, restaurar).
-- **Prueba real:** solo Detri tiene el móvil. Nada se da por terminado sin una pasada real guiada con él, empezando por los pasos de solo lectura.
+- **Prueba real:** solo Detri tiene el móvil. Nada se da por terminado sin una pasada real guiada con él.
+- **Primer hito con el móvil real: sesión de solo lectura.** La app (o un script previo) captura `getprop`, `pm list packages -f -s -d -3`, `dumpsys package` de los paquetes de las listas, `ime list -s`, ajustes de `settings list global|secure|system` y `logcat -d -b crash`. Con eso se confirman qué paquetes existen de verdad, cuáles son de Qualcomm y no están, y los choques con UAD-ng. Esas salidas se guardan como datos del móvil simulado de las pruebas.
+- **Validación del perfil:** se pasa a `"probado": true` solo después de una pasada completa en el móvil real con post-check limpio y un "Restaurar todo" que deje el móvil como estaba.
 
 ## 11. Lo que queda al constructor
 
@@ -229,11 +238,12 @@ profiles/
 - Qué intents de Ajustes existen en OriginOS 7 para abrir cada pantalla y qué pasos se pueden comprobar por ADB; donde no, confirmación manual.
 - Texto final de cada diapositiva a partir de `docs/01` y `docs/02`.
 - Comprobar que cada repo de `apps_catalog.json` existe y publica APK; si alguno no, que la app lo omita y lo diga.
+- Para las marcas siguientes, puntos de partida a contrastar (no para copiar código): UAD-ng, listas de HyperOS en GitHub (p. ej. BloodBlinker/hyperos-debloat), hilos de XDA sobre Vivo y AppOps, y guías de ColorOS. Todo pasa por la misma sesión de solo lectura en un móvil real antes de entrar en un perfil.
 
 ## 12. Decidido y pendiente
 
-**Decidido por Detri:** app para principiantes; tres niveles (Novato sin consola); descargar/actualizar platform-tools oficiales; conexión USB o inalámbrica como primer paso; buscar drivers compatibles si no se reconoce; consola desplegable con todos los registros; guías paso a paso con diapositivas ilustradas por Claude; Tauri; Prune como referencia visual; repositorio privado hasta terminar.
+**Decidido por Detri:** app para principiantes; tres niveles (Novato sin consola); descargar/actualizar platform-tools oficiales; conexión USB o inalámbrica como primer paso; buscar drivers compatibles si no se reconoce; consola desplegable con todos los registros; guías paso a paso con diapositivas ilustradas por Claude; Tauri; Prune como referencia visual; repositorio privado hasta terminar; las listas son teóricas y se validarán pronto con un móvil real; marcas siguientes: OPPO, Xiaomi, OnePlus y realme.
 
 **Decisiones de Claude (corregibles):** USB recomendado sobre inalámbrica; driver de Google solo como último recurso y nunca webs de terceros; no tocar el adb de Android Studio; perfiles dentro de la app en v1; deshacer con valores de la copia inicial; React para la interfaz; modo solo lectura para móviles no soportados.
 
-**Pendiente:** licencia (al publicar: GPL-3 si se quiere libre y sin copias cerradas, MIT si da igual, propia si se quiere vender; si se incluye la base UAD-ng dentro de la app, lo más probable es que obligue a GPL-3).
+**Pendiente:** confirmar en el móvil real los choques entre los intocables y UAD-ng (sección 7). Licencia (al publicar: GPL-3 si se quiere libre y sin copias cerradas, MIT si da igual, propia si se quiere vender; si se incluye la base UAD-ng dentro de la app, lo más probable es que obligue a GPL-3).
