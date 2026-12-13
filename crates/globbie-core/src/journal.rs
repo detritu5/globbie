@@ -55,6 +55,11 @@ pub struct Journal {
     lines: Vec<Line>,
     /// El archivo no termina en salto de línea (línea final cortada): hay que cerrarla al escribir.
     needs_newline: bool,
+    /// Líneas que no se pudieron leer como entrada (dañadas o cortadas).
+    skipped: usize,
+    /// Mayores `id` y `batch` vistos, incluso en líneas dañadas, para no reutilizarlos.
+    floor_id: u64,
+    floor_batch: u64,
 }
 
 impl Journal {
@@ -63,23 +68,44 @@ impl Journal {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let (lines, needs_newline) = match fs::read(&path) {
+        let mut lines = Vec::new();
+        let (mut skipped, mut floor_id, mut floor_batch) = (0usize, 0u64, 0u64);
+        let needs_newline = match fs::read(&path) {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
-                let lines = text
-                    .lines()
-                    .filter_map(|l| serde_json::from_str::<Line>(l).ok())
-                    .collect();
-                (lines, !bytes.is_empty() && !bytes.ends_with(b"\n"))
+                for l in text.lines().filter(|l| !l.trim().is_empty()) {
+                    match serde_json::from_str::<Line>(l) {
+                        Ok(line) => lines.push(line),
+                        Err(_) => {
+                            skipped += 1;
+                            // Mejor esfuerzo: conservar los números para que sigan creciendo.
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(l) {
+                                for key in ["id", "of"] {
+                                    floor_id = floor_id.max(v[key].as_u64().unwrap_or(0));
+                                }
+                                floor_batch = floor_batch.max(v["batch"].as_u64().unwrap_or(0));
+                            }
+                        }
+                    }
+                }
+                !bytes.is_empty() && !bytes.ends_with(b"\n")
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (Vec::new(), false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
             Err(e) => return Err(e),
         };
         Ok(Journal {
             path,
             lines,
             needs_newline,
+            skipped,
+            floor_id,
+            floor_batch,
         })
+    }
+
+    /// Cuántas líneas del historial no se pudieron leer (la interfaz avisa si no es 0).
+    pub fn skipped_lines(&self) -> usize {
+        self.skipped
     }
 
     fn change_entries(&self) -> impl Iterator<Item = &ChangeEntry> {
@@ -90,24 +116,45 @@ impl Journal {
     }
 
     pub fn next_batch(&self) -> u64 {
-        self.change_entries().map(|c| c.batch).max().unwrap_or(0) + 1
+        self.change_entries()
+            .map(|c| c.batch)
+            .max()
+            .unwrap_or(0)
+            .max(self.floor_batch)
+            + 1
     }
 
     pub fn next_id(&self) -> u64 {
-        self.change_entries().map(|c| c.id).max().unwrap_or(0) + 1
+        self.change_entries()
+            .map(|c| c.id)
+            .max()
+            .unwrap_or(0)
+            .max(self.floor_id)
+            + 1
     }
 
     fn append(&mut self, line: Line) -> io::Result<()> {
+        self.append_with(line, |f, bytes| f.write_all(bytes))
+    }
+
+    fn append_with(
+        &mut self,
+        line: Line,
+        write: impl FnOnce(&mut std::fs::File, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
         let mut text = serde_json::to_string(&line).map_err(io::Error::other)?;
         text.push('\n');
         if self.needs_newline {
             text.insert(0, '\n');
         }
+        // Si la escritura falla a medias queda un fragmento sin salto de línea:
+        // se da por hecho hasta que una escritura completa lo confirme.
+        self.needs_newline = true;
         let mut f = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)?;
-        f.write_all(text.as_bytes())?;
+        write(&mut f, text.as_bytes())?;
         f.sync_data()?;
         self.needs_newline = false;
         self.lines.push(line);
@@ -295,5 +342,64 @@ mod tests {
         assert_eq!(v[0]["type"], "change");
         assert_eq!(v[0]["status"]["kind"], "done");
         assert_eq!(v[1]["type"], "restore");
+    }
+
+    #[test]
+    fn failed_partial_write_does_not_glue_next_record() {
+        let (_t, s) = store();
+        let mut j = Journal::open(&s, "SER1").unwrap();
+        j.record_change(&entry(1, 1, done())).unwrap();
+        let r = j.append_with(Line::Change(entry(2, 1, ChangeStatus::Pending)), |f, b| {
+            f.write_all(&b[..b.len() / 2])?;
+            Err(io::Error::other("disco lleno"))
+        });
+        assert!(r.is_err());
+        j.record_change(&entry(3, 1, ChangeStatus::Pending))
+            .unwrap();
+        let j = Journal::open(&s, "SER1").unwrap();
+        let ids: Vec<u64> = j.changes().iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec![1, 3]);
+        assert_eq!(j.skipped_lines(), 1);
+        assert_eq!(j.next_id(), 4);
+    }
+
+    #[test]
+    fn corrupt_line_with_id_keeps_ids_monotonic() {
+        let (_t, s) = store();
+        {
+            let mut j = Journal::open(&s, "SER1").unwrap();
+            j.record_change(&entry(1, 1, done())).unwrap();
+        }
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(s.journal_path("SER1"))
+            .unwrap();
+        f.write_all(b"{\"type\":\"change\",\"id\":7,\"batch\":4,\"status\":\"roto\"}\n")
+            .unwrap();
+        drop(f);
+        let mut j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.skipped_lines(), 1);
+        assert_eq!(j.changes().len(), 1);
+        assert_eq!((j.next_id(), j.next_batch()), (8, 5));
+        j.record_change(&entry(8, 5, done())).unwrap();
+        assert_eq!(Journal::open(&s, "SER1").unwrap().skipped_lines(), 1);
+    }
+
+    #[test]
+    fn garbage_line_is_counted_without_panic() {
+        let (_t, s) = store();
+        {
+            let mut j = Journal::open(&s, "SER1").unwrap();
+            j.record_change(&entry(1, 1, done())).unwrap();
+        }
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(s.journal_path("SER1"))
+            .unwrap();
+        f.write_all(b"esto no es json \xff\n").unwrap();
+        drop(f);
+        let j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.skipped_lines(), 1);
+        assert_eq!((j.next_id(), j.next_batch()), (2, 2));
     }
 }
