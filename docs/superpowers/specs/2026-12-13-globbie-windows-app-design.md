@@ -126,6 +126,10 @@ Equivalente a `scripts/preflight_snapshot.ps1`, ampliado: modelo, marca, disposi
 - **Instalar:** `adb install -r` (reintento con `-t` si `INSTALL_FAILED_TEST_ONLY`; si `INSTALL_FAILED_USER_RESTRICTED`, guía para "Instalación mediante USB"); paquetes divididos con `adb install-multiple -r`.
 - **Gboard:** `ime enable` + `ime set` y verificar `default_input_method`.
 - Intermedio y Avanzado pueden desmarcar apps; Novato instala las de prioridad 1 y 2.
+- **Apps opcionales** (no se instalan si el usuario no las marca, en ningún nivel). La primera es la **grabación de llamadas** (petición de Detri): el marcador chino de Vivo graba llamadas y el global no, así que quien quiera esa función tiene una alternativa libre.
+  - **ShizuCallRecorder** (`kitsumed/ShizuCallRecorder`, paquete `com.kitsumed.shizucallrecorder`, GPL-3, Android 11+, probado por su autor en Android 17; también en F-Droid). Necesita Shizuku, y Shevery ya está en el catálogo; que funcione con Shevery se confirma en el móvil real.
+  - **CallVault** (`madkongo/CallVault`, `com.baba.callvault`) no entra por ahora: es un fork que no necesita Shizuku, pero el autor original lo señala como fork hecho casi todo con IA, sin revisar y con problemas de licencia, y la app corre con permisos de `shell`, casi como root (decisión pendiente de Detri, sección 12).
+  - Antes de instalarla, la app muestra un aviso: grabar llamadas puede exigir el consentimiento de la otra persona según el país.
 
 ### 6.7 Pasos 5 a 7: instalador, limpieza y notificaciones
 
@@ -246,4 +250,4 @@ profiles/
 
 **Decisiones de Claude (corregibles):** USB recomendado sobre inalámbrica; driver de Google solo como último recurso y nunca webs de terceros; no tocar el adb de Android Studio; perfiles dentro de la app en v1; deshacer con valores de la copia inicial; React para la interfaz; modo solo lectura para móviles no soportados.
 
-**Pendiente:** confirmar en el móvil real los choques entre los intocables y UAD-ng (sección 7). Licencia (al publicar: GPL-3 si se quiere libre y sin copias cerradas, MIT si da igual, propia si se quiere vender; si se incluye la base UAD-ng dentro de la app, lo más probable es que obligue a GPL-3).
+**Pendiente:** si CallVault entra como alternativa sin Shizuku (recomendación de Claude: no, solo ShizuCallRecorder); confirmar en el móvil real los choques entre los intocables y UAD-ng (sección 7). Licencia (al publicar: GPL-3 si se quiere libre y sin copias cerradas, MIT si da igual, propia si se quiere vender; si se incluye la base UAD-ng dentro de la app, lo más probable es que obligue a GPL-3).
