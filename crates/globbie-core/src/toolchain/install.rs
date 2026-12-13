@@ -36,6 +36,8 @@ pub enum InstallError {
     },
     #[error("error de disco: {0}")]
     Io(String),
+    #[error("el índice no publica la suma de comprobación; sin ella no se instala nada")]
+    MissingChecksum,
     #[error("no se pudo devolver la instalación anterior; sigue en {}: {cause}", old.display())]
     RestoreFailed { old: PathBuf, cause: String },
 }
@@ -213,6 +215,10 @@ fn install_inner(
     staging: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<AdbCandidate, InstallError> {
+    // Sin suma publicada no hay forma de verificar el zip: ni se descarga.
+    let Some(checksum) = &release.checksum else {
+        return Err(InstallError::MissingChecksum);
+    };
     let written = http
         .download(&release.url, part, progress)
         .map_err(InstallError::Download)?;
@@ -232,9 +238,7 @@ fn install_inner(
     if !is_zip {
         return Err(InstallError::NotAZip);
     }
-    if let Some(c) = &release.checksum {
-        verify_checksum(part, c)?;
-    }
+    verify_checksum(part, checksum)?;
     std::fs::create_dir_all(staging).map_err(io_err)?;
     extract(part, staging)?;
     let new_dir = staging.join("platform-tools");
@@ -268,10 +272,10 @@ fn install_inner(
 
 /// Descarga, verifica y instala platform-tools en `target_dir`.
 ///
-/// Orden: descarga a `work_dir/platform-tools.zip.part`, tamaño, firma `PK`, suma de
-/// comprobación, extracción segura en `work_dir/staging`, `adb version` del adb
-/// extraído, coincidencia con la versión publicada (salvo 0.0.0 = desconocida) y,
-/// solo entonces, intercambio de carpetas (lo anterior queda en `<target>.old`).
+/// Orden: exige la suma de comprobación publicada (sin ella no descarga), descarga a
+/// `work_dir/platform-tools.zip.part`, tamaño, firma `PK`, suma de comprobación,
+/// extracción segura en `work_dir/staging`, `adb version` del adb extraído, coincidencia
+/// con la versión publicada (salvo 0.0.0 = desconocida) y, solo entonces, intercambio de carpetas (lo anterior queda en `<target>.old`).
 /// En cualquier error `target_dir` queda intacto y `staging` y `.part` se borran.
 /// La fuente del candidato devuelto es `Globbie` si `target_dir` cuelga de una carpeta
 /// llamada `Globbie`, y `LooseFolder` si no.
@@ -329,6 +333,16 @@ mod tests {
             (&adb, b"adb falso"),
             ("platform-tools/source.properties", b"Pkg.Revision=37.0.3\n"),
         ])
+    }
+
+    /// Suma SHA-256 real de `zip`, para las pruebas que llegan a verificarla.
+    fn sha(zip: &[u8]) -> Option<Checksum> {
+        Some(Checksum::Sha256(hex::encode(sha2::Sha256::digest(zip))))
+    }
+
+    /// Suma cualquiera, para las pruebas que fallan antes de verificarla.
+    fn any_sum() -> Option<Checksum> {
+        Some(Checksum::Sha256("0".repeat(64)))
     }
 
     fn release(checksum: Option<Checksum>, size: Option<u64>) -> PlatformToolsRelease {
@@ -423,7 +437,7 @@ mod tests {
         let err = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(any_sum(), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -443,7 +457,7 @@ mod tests {
         let cut = zip[..zip.len() / 2].to_vec();
         let http = FakeHttp::new().bytes(URL, cut.clone());
         let r = FakeRunner::new();
-        let rel = release(None, Some(zip.len() as u64));
+        let rel = release(any_sum(), Some(zip.len() as u64));
         let err =
             install_platform_tools(&http, &r, &rel, &target, &work, &mut |_, _| {}).unwrap_err();
         assert_eq!(
@@ -466,7 +480,7 @@ mod tests {
         let err = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(any_sum(), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -495,17 +509,39 @@ mod tests {
     }
 
     #[test]
-    fn zip_slip_entry_is_rejected() {
+    fn missing_checksum_downloads_and_installs_nothing() {
         let (_d, work, target) = setup();
         previous_install(&target);
-        let adb = format!("platform-tools/{ADB_EXE}");
-        let zip = make_zip(&[(&adb, b"x"), ("../evil", b"mal")]);
-        let http = FakeHttp::new().bytes(URL, zip);
+        let http = FakeHttp::new().bytes(URL, good_zip());
         let r = runner_for(&work, VERSION_OUT);
         let err = install_platform_tools(
             &http,
             &r,
             &release(None, None),
+            &target,
+            &work,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, InstallError::MissingChecksum);
+        assert!(http.requests().is_empty(), "no debe descargar nada");
+        assert_eq!(std::fs::read(target.join(ADB_EXE)).unwrap(), b"adb viejo");
+        assert!(!target.with_file_name("platform-tools.old").exists());
+        assert_no_leftovers(&work);
+    }
+
+    #[test]
+    fn zip_slip_entry_is_rejected() {
+        let (_d, work, target) = setup();
+        previous_install(&target);
+        let adb = format!("platform-tools/{ADB_EXE}");
+        let zip = make_zip(&[(&adb, b"x"), ("../evil", b"mal")]);
+        let http = FakeHttp::new().bytes(URL, zip.clone());
+        let r = runner_for(&work, VERSION_OUT);
+        let err = install_platform_tools(
+            &http,
+            &r,
+            &release(sha(&zip), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -522,12 +558,13 @@ mod tests {
     fn version_mismatch_installs_nothing() {
         let (_d, work, target) = setup();
         previous_install(&target);
-        let http = FakeHttp::new().bytes(URL, good_zip());
+        let zip = good_zip();
+        let http = FakeHttp::new().bytes(URL, zip.clone());
         let r = runner_for(&work, "Version 35.0.0-1\n");
         let err = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(sha(&zip), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -547,9 +584,10 @@ mod tests {
     #[test]
     fn unknown_release_version_skips_equality_check() {
         let (_d, work, target) = setup();
-        let http = FakeHttp::new().bytes(URL, good_zip());
+        let zip = good_zip();
+        let http = FakeHttp::new().bytes(URL, zip.clone());
         let r = runner_for(&work, "Version 35.0.0-1\n");
-        let mut rel = release(None, None);
+        let mut rel = release(sha(&zip), None);
         rel.version = v(0, 0, 0);
         let c = install_platform_tools(&http, &r, &rel, &target, &work, &mut |_, _| {}).unwrap();
         assert_eq!(c.version, Some(v(35, 0, 0)));
@@ -559,12 +597,13 @@ mod tests {
     fn adb_that_does_not_run_installs_nothing() {
         let (_d, work, target) = setup();
         previous_install(&target);
-        let http = FakeHttp::new().bytes(URL, good_zip());
+        let zip = good_zip();
+        let http = FakeHttp::new().bytes(URL, zip.clone());
         let r = FakeRunner::new(); // sin respuesta: no se puede ejecutar
         let err = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(sha(&zip), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -582,12 +621,13 @@ mod tests {
         let target = base.join("platform-tools");
         let work = base.join("tmp work");
         std::fs::create_dir_all(&work).unwrap();
-        let http = FakeHttp::new().bytes(URL, good_zip());
+        let zip = good_zip();
+        let http = FakeHttp::new().bytes(URL, zip.clone());
         let r = runner_for(&work, VERSION_OUT);
         let c = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(sha(&zip), None),
             &target,
             &work,
             &mut |_, _| {},
@@ -605,12 +645,13 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         let target = d.path().join("platform-tools");
         previous_install(&target);
-        let http = FakeHttp::new().bytes(URL, good_zip());
+        let zip = good_zip();
+        let http = FakeHttp::new().bytes(URL, zip.clone());
         let r = runner_for(&work, VERSION_OUT);
         let c = install_platform_tools(
             &http,
             &r,
-            &release(None, None),
+            &release(sha(&zip), None),
             &target,
             &work,
             &mut |_, _| {},

@@ -45,6 +45,8 @@ pub enum IndexError {
     NoPlatformTools,
     #[error("platform-tools no tiene archivo para Windows")]
     NoWindowsArchive,
+    #[error("el enlace de descarga no es del repositorio oficial de Google: {0}")]
+    ForeignUrl(String),
     #[error(transparent)]
     Http(#[from] HttpError),
 }
@@ -70,7 +72,10 @@ fn revision(pkg: roxmltree::Node) -> Option<AdbVersion> {
     })
 }
 
-fn windows_release(pkg: roxmltree::Node, version: AdbVersion) -> Option<PlatformToolsRelease> {
+fn windows_release(
+    pkg: roxmltree::Node,
+    version: AdbVersion,
+) -> Option<Result<PlatformToolsRelease, IndexError>> {
     let archive = child(pkg, "archives")?.children().find(|a| {
         a.is_element()
             && a.tag_name().name() == "archive"
@@ -83,6 +88,10 @@ fn windows_release(pkg: roxmltree::Node, version: AdbVersion) -> Option<Platform
     } else {
         format!("{BASE_URL}{raw_url}")
     };
+    // Solo fuentes oficiales: el zip tiene que salir del repositorio del SDK de Google.
+    if !url.starts_with(BASE_URL) {
+        return Some(Err(IndexError::ForeignUrl(url)));
+    }
     let size = child_text(complete, "size").and_then(|t| t.parse().ok());
     let checksum = child(complete, "checksum").and_then(|c| {
         let hex = c.text()?.trim().to_ascii_lowercase();
@@ -94,12 +103,12 @@ fn windows_release(pkg: roxmltree::Node, version: AdbVersion) -> Option<Platform
             _ => Some(Checksum::Sha1(hex)),
         }
     });
-    Some(PlatformToolsRelease {
+    Some(Ok(PlatformToolsRelease {
         version,
         url,
         size,
         checksum,
-    })
+    }))
 }
 
 pub fn parse_repository_xml(xml: &str) -> Result<SdkIndex, IndexError> {
@@ -121,7 +130,7 @@ pub fn parse_repository_xml(xml: &str) -> Result<SdkIndex, IndexError> {
         .max_by_key(|(v, _)| *v)
         .ok_or(IndexError::NoPlatformTools)?;
     let (version, pkg) = best;
-    let release = windows_release(pkg, version).ok_or(IndexError::NoWindowsArchive)?;
+    let release = windows_release(pkg, version).ok_or(IndexError::NoWindowsArchive)??;
 
     let license_text = child(pkg, "uses-license")
         .and_then(|u| u.attribute("ref"))
@@ -207,8 +216,27 @@ mod tests {
                 micro: 0
             }
         );
-        assert_eq!(r.url, "https://example.invalid/pt-38.1.0-win.zip");
+        assert_eq!(r.url, format!("{BASE_URL}platform-tools_r38.1.0-win.zip"));
         assert_eq!(r.checksum, Some(Checksum::Sha256("e".repeat(64))));
+    }
+
+    #[test]
+    fn rejects_download_url_outside_google_repository() {
+        for url in [
+            "https://example.invalid/pt-38.1.0-win.zip",
+            "http://dl.google.com/android/repository/platform-tools_r38.1.0-win.zip",
+            "https://dl.google.com.evil.example/android/repository/pt.zip",
+            "https://dl.google.com/otra/pt.zip",
+        ] {
+            let xml = SHA256.replace(
+                "https://dl.google.com/android/repository/platform-tools_r38.1.0-win.zip",
+                url,
+            );
+            assert!(
+                matches!(parse_repository_xml(&xml), Err(IndexError::ForeignUrl(ref u)) if u == url),
+                "{url}"
+            );
+        }
     }
 
     #[test]

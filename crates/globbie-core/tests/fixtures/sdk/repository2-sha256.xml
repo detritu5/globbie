@@ -7,7 +7,7 @@
   <uses-license ref="android-sdk-license"/>
   <channelRef ref="channel-0"/>
   <archives>
-   <archive><complete><size>123</size><checksum type="sha-256">eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee</checksum><url>https://example.invalid/pt-38.1.0-win.zip</url></complete><host-os>windows</host-os></archive>
+   <archive><complete><size>123</size><checksum type="sha-256">eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee</checksum><url>https://dl.google.com/android/repository/platform-tools_r38.1.0-win.zip</url></complete><host-os>windows</host-os></archive>
   </archives>
  </remotePackage>
 </sdk:sdk-repository>

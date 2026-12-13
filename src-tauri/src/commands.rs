@@ -99,6 +99,48 @@ pub fn toolchain_dto(
     }
 }
 
+/// Qué hace `install_platform_tools` según el estado del adb del PC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallPlan {
+    /// El adb que hay ya sirve: no se pide la licencia ni se descarga nada.
+    UseExisting(AdbCandidate),
+    /// Falta adb o está anticuado, y la licencia vigente está aceptada.
+    Download,
+    /// No se puede seguir; el texto es para el usuario.
+    Refuse(String),
+}
+
+/// Decide sin efectos: la licencia solo se exige en la rama que descarga, y con la última
+/// versión desconocida (índice caído, sin suma de comprobación) nunca se descarga.
+pub fn install_plan(
+    state: &ToolchainState,
+    license_text: Option<&str>,
+    accepted_sha: Option<&str>,
+) -> InstallPlan {
+    match state {
+        ToolchainState::UpToDate(c) => InstallPlan::UseExisting(c.clone()),
+        ToolchainState::LatestUnknown(c) if c.version.is_some() => {
+            InstallPlan::UseExisting(c.clone())
+        }
+        ToolchainState::LatestUnknown(_) => InstallPlan::Refuse(
+            "No se pudo saber cuál es la última versión y no hay ningún adb que usar; inténtalo más tarde.".into(),
+        ),
+        ToolchainState::Missing | ToolchainState::Outdated { .. } => {
+            let Some(text) = license_text else {
+                return InstallPlan::Refuse(
+                    "No se pudo obtener la licencia del SDK; inténtalo más tarde".into(),
+                );
+            };
+            if accepted_sha != Some(license_sha256(text).as_str()) {
+                return InstallPlan::Refuse(
+                    "Antes de descargar hay que aceptar la licencia del SDK de Android.".into(),
+                );
+            }
+            InstallPlan::Download
+        }
+    }
+}
+
 // Los textos de DeviceLost y «Conecta el móvil antes de hacer la copia» los reconoce la interfaz
 // (DEVICE_LOST_PREFIX y NOT_READY_ERROR en ui/src/api.ts): deben mantenerse sincronizados.
 fn snapshot_error_es(e: SnapshotError) -> String {
@@ -217,54 +259,53 @@ fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
     let st = app.state::<AppState>();
     st.runner.set_step(StepId::PreparePc);
     let index = fetch_index(&st.http);
-    let Some(license) = index.license_text.as_deref() else {
-        return Err("No se pudo obtener la licencia del SDK; inténtalo más tarde".into());
-    };
-    let settings = AppSettings::load(&st.store.settings_path());
-    if settings.sdk_license_sha256.as_deref() != Some(license_sha256(license).as_str()) {
-        return Err("Antes de descargar hay que aceptar la licencia del SDK de Android.".into());
-    }
-
     let env = discover_env(&st);
     let candidates = discover(&env, &*st.runner);
     let latest = latest_known(index.release.version);
     let state = evaluate(&candidates, latest.as_ref());
+    let settings = AppSettings::load(&st.store.settings_path());
 
-    // Los servidores en marcha bloquean los archivos del adb que se va a sustituir.
-    for c in &candidates {
-        let _ = Adb::new(&*st.runner, c.exe.clone()).kill_server();
-    }
-
-    let installed = if matches!(state, ToolchainState::UpToDate(_)) {
-        None
-    } else {
-        let target = match best_of(&state) {
-            Some(best) => update_target(best, &st.store.platform_tools_dir()),
-            None => st.store.platform_tools_dir(),
-        };
-        let mut progress = |downloaded: u64, total: Option<u64>| {
-            let _ = app.emit("install-progress", InstallProgress { downloaded, total });
-        };
-        let c = core_install(
-            &st.http,
-            &*st.runner,
-            &index.release,
-            &target,
-            &st.store.work_dir(),
-            &mut progress,
-        )
-        .map_err(|e| format!("No se pudo instalar platform-tools: {e}"))?;
-        Some(c)
+    let chosen = match install_plan(
+        &state,
+        index.license_text.as_deref(),
+        settings.sdk_license_sha256.as_deref(),
+    ) {
+        InstallPlan::Refuse(msg) => return Err(msg),
+        InstallPlan::UseExisting(c) => {
+            stop_foreign_servers(&*st.runner, &c, &candidates);
+            c
+        }
+        InstallPlan::Download => {
+            // Los servidores en marcha bloquean los archivos del adb que se va a sustituir.
+            for c in &candidates {
+                let _ = Adb::new(&*st.runner, c.exe.clone()).kill_server();
+            }
+            let target = match best_of(&state) {
+                Some(best) => update_target(best, &st.store.platform_tools_dir()),
+                None => st.store.platform_tools_dir(),
+            };
+            let mut progress = |downloaded: u64, total: Option<u64>| {
+                let _ = app.emit("install-progress", InstallProgress { downloaded, total });
+            };
+            let installed = core_install(
+                &st.http,
+                &*st.runner,
+                &index.release,
+                &target,
+                &st.store.work_dir(),
+                &mut progress,
+            )
+            .map_err(|e| format!("No se pudo instalar platform-tools: {e}"))?;
+            let all = discover(&env, &*st.runner);
+            let chosen = all
+                .iter()
+                .find(|c| c.exe == installed.exe)
+                .cloned()
+                .unwrap_or(installed);
+            stop_foreign_servers(&*st.runner, &chosen, &all);
+            chosen
+        }
     };
-
-    let all = discover(&env, &*st.runner);
-    let chosen = installed
-        .as_ref()
-        .and_then(|i| all.iter().find(|c| c.exe == i.exe).cloned())
-        .or_else(|| best_of(&evaluate(&all, latest.as_ref())).cloned())
-        .or(installed)
-        .ok_or_else(|| "No se encontró ningún adb utilizable tras la instalación.".to_string())?;
-    stop_foreign_servers(&*st.runner, &chosen, &all);
     *st.adb_exe.lock().unwrap() = Some(chosen.exe.clone());
     Ok(candidate_dto(&chosen))
 }
@@ -439,6 +480,63 @@ mod tests {
         assert_eq!(source_str(AdbSource::Globbie), "globbie");
         assert_eq!(source_str(AdbSource::LooseFolder), "loose_folder");
         assert_eq!(source_str(AdbSource::Path), "path");
+    }
+
+    const NO_LICENSE: &str = "No se pudo obtener la licencia del SDK; inténtalo más tarde";
+    const NOT_ACCEPTED: &str = "Antes de descargar hay que aceptar la licencia del SDK de Android.";
+
+    #[test]
+    fn up_to_date_uses_existing_without_license() {
+        let c = cand("/a/adb", AdbSource::Globbie, Some(v(37, 0, 3)));
+        let st = ToolchainState::UpToDate(c.clone());
+        // Licencia nunca aceptada, o sin texto (índice caído): no importa, no se descarga.
+        assert_eq!(
+            install_plan(&st, Some("Licencia"), None),
+            InstallPlan::UseExisting(c.clone())
+        );
+        assert_eq!(install_plan(&st, None, None), InstallPlan::UseExisting(c));
+    }
+
+    #[test]
+    fn latest_unknown_uses_existing_and_never_downloads() {
+        let c = cand("/a/adb", AdbSource::AndroidStudio, Some(v(35, 0, 2)));
+        let st = ToolchainState::LatestUnknown(c.clone());
+        assert_eq!(install_plan(&st, None, None), InstallPlan::UseExisting(c));
+        let text = "Licencia";
+        let sha = license_sha256(text);
+        let unversioned = ToolchainState::LatestUnknown(cand("/b/adb", AdbSource::Path, None));
+        assert!(matches!(
+            install_plan(&unversioned, Some(text), Some(&sha)),
+            InstallPlan::Refuse(_)
+        ));
+    }
+
+    #[test]
+    fn download_needs_license_text_and_acceptance() {
+        let text = "Licencia";
+        let sha = license_sha256(text);
+        let outdated = ToolchainState::Outdated {
+            current: cand("/a/adb", AdbSource::LooseFolder, Some(v(33, 0, 1))),
+            latest: v(37, 0, 3),
+        };
+        for st in [ToolchainState::Missing, outdated] {
+            assert_eq!(
+                install_plan(&st, None, Some(&sha)),
+                InstallPlan::Refuse(NO_LICENSE.into())
+            );
+            assert_eq!(
+                install_plan(&st, Some(text), None),
+                InstallPlan::Refuse(NOT_ACCEPTED.into())
+            );
+            assert_eq!(
+                install_plan(&st, Some(text), Some("otro")),
+                InstallPlan::Refuse(NOT_ACCEPTED.into())
+            );
+            assert_eq!(
+                install_plan(&st, Some(text), Some(&sha)),
+                InstallPlan::Download
+            );
+        }
     }
 
     #[test]
