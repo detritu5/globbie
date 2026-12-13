@@ -37,6 +37,9 @@ impl ReqwestHttp {
         let client = reqwest::blocking::Client::builder()
             .user_agent(format!("Globbie/{}", crate::VERSION))
             .connect_timeout(Duration::from_secs(20))
+            // reqwest 0.12 blocking no tiene `read_timeout`: tope total para que una descarga
+            // atascada no cuelgue la app para siempre (platform-tools pesa unos 7 MB).
+            .timeout(Duration::from_secs(600))
             .build()
             .expect("cliente HTTP");
         Self { client }
