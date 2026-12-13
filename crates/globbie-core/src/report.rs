@@ -38,7 +38,8 @@ fn push_unique(list: &mut Vec<String>, pkg: &str) {
 
 /// Informe final. Solo da `PassReadyToReboot` si hay cambios en el historial, la última
 /// comprobación existe y salió limpia, y no queda ningún cambio `Pending` ni `Failed` sin
-/// restaurar. Los protegidos por el sistema se listan, pero no impiden el `PASS`.
+/// restaurar (los dos se pueden quitar de en medio restaurándolos). Los protegidos por el
+/// sistema se listan, pero no impiden el `PASS`.
 pub fn final_report(
     current: &Snapshot,
     journal: &Journal,
@@ -264,6 +265,13 @@ mod tests {
         assert!(r.pending.is_empty());
         assert_eq!(r.restored, 2);
         assert_eq!(reasons(&r), ["Hay cambios que fallaron: f.fallido."]);
+
+        // Un fallido restaurado tampoco: se vuelve a poder reiniciar.
+        h.restore(6, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert!(r.failed.is_empty());
+        assert_eq!(r.restored, 3);
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
     }
 
     #[test]

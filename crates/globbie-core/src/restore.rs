@@ -151,7 +151,8 @@ fn restore_one(adb: &Adb, original: &Snapshot, change: &ChangeEntry) -> Step {
     finished(false, detail, wrote)
 }
 
-/// Restaura los cambios del objetivo que siguen sin restaurar (`Pending` o `Done`), del más
+/// Restaura los cambios del objetivo que siguen sin restaurar (`Pending`, `Done` o `Failed`:
+/// en los tres el móvil pudo cambiar; `Protected` nunca cambió nada), del más
 /// nuevo al más antiguo, en lotes de `BATCH_SIZE` con post-check después de cada lote. Cada
 /// paquete vuelve al estado de `original`, leyendo antes el estado real del móvil.
 ///
@@ -183,7 +184,12 @@ pub fn restore(
         .changes()
         .into_iter()
         .filter(|c| target.covers(c))
-        .filter(|c| matches!(c.status, ChangeStatus::Pending | ChangeStatus::Done { .. }))
+        .filter(|c| {
+            matches!(
+                c.status,
+                ChangeStatus::Pending | ChangeStatus::Done { .. } | ChangeStatus::Failed { .. }
+            )
+        })
         .filter(|c| !journal.restored(c.id))
         .collect();
     todo.reverse();
@@ -433,6 +439,51 @@ mod tests {
         assert_eq!(env.sim.state_of(RUBIN), Some(ON));
         let journal = env.journal();
         assert!(journal.restored(1) && journal.restored(2));
+    }
+
+    #[test]
+    fn restore_failed_change_returns_to_original() {
+        let env = Env::a57();
+        let failed = || ChangeStatus::Failed {
+            detail: "adb tardó demasiado".into(),
+        };
+        // La orden llegó y OMC sí se quitó; la de RUBIN no cambió nada.
+        env.record(1, 1, OMC, Action::Uninstall, failed());
+        env.record(2, 1, RUBIN, Action::Disable, failed());
+        env.sim.set_state(OMC, GONE);
+
+        let out = env.restore(RestoreTarget::All);
+        assert_eq!(out.stopped, None);
+        assert_eq!(out.restored, vec![RUBIN.to_string(), OMC.to_string()]);
+        assert!(out.failed.is_empty());
+        assert_eq!(
+            env.sim.writes(),
+            [format!("cmd package install-existing --user 0 {OMC}")]
+        );
+        assert_eq!(env.sim.state_of(OMC), Some(ON));
+        assert_eq!(env.sim.state_of(RUBIN), Some(ON));
+        let journal = env.journal();
+        assert!(journal.restored(1) && journal.restored(2));
+    }
+
+    #[test]
+    fn restore_never_picks_protected_changes() {
+        let env = Env::a57();
+        env.record(
+            1,
+            1,
+            OMC,
+            Action::Uninstall,
+            ChangeStatus::Protected {
+                detail: "Failure [-1000]".into(),
+            },
+        );
+        // Aunque el estado real no coincida, un protegido no se toca.
+        env.sim.set_state(OMC, GONE);
+        let out = env.restore(RestoreTarget::All);
+        assert!(out.restored.is_empty() && out.failed.is_empty());
+        assert!(env.sim.writes().is_empty());
+        assert!(!env.journal().restored(1));
     }
 
     #[test]
