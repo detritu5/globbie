@@ -2,7 +2,7 @@
 
 Guía para Detri. Dura unos 20 minutos. Necesitas el PC con Windows 10 u 11, el móvil y un cable USB de datos.
 
-**Tranquilidad:** en este hito Globbie **no cambia nada en el móvil**. Solo ejecuta órdenes de lectura de una lista fija y cerrada. No instala, no desactiva y no borra nada. Su único objetivo es leer el móvil y guardar una copia para revisar las listas con datos reales.
+**Tranquilidad:** en este hito Globbie **no cambia nada en el móvil**. Solo ejecuta órdenes de lectura de una lista fija y cerrada. No instala, no desactiva y no borra nada. Las opciones de depuración del móvil las activas tú mismo siguiendo la guía de la app (Globbie no las toca). Su único objetivo es leer el móvil y guardar una copia para revisar las listas con datos reales.
 
 ## 1. Descargar el instalador del CI
 
@@ -31,7 +31,7 @@ El instalador lo construye GitHub automáticamente. Hay que iniciar sesión en G
    - Pulsa **Descargar** y espera a ver **Herramientas de Android listas**.
 3. Paso **Conectar el móvil**:
    - Verás una guía en diapositivas. En el móvil: Ajustes › Gestión del sistema › Acerca del teléfono › Información de software, toca 7 veces **Número de compilación**, y en Opciones de desarrollador activa **Depuración USB**, **Depuración inalámbrica** e **Instalación mediante USB** y desactiva **Verificar aplicaciones por USB**.
-   - Conecta el cable de datos. En el móvil aparece el aviso de depuración USB (el diálogo RSA): marca **Permitir siempre desde este ordenador** y pulsa **Permitir**.
+   - Conecta el cable de datos. En el móvil aparece el aviso de depuración USB («¿Permitir depuración USB?»): marca **Permitir siempre desde este ordenador** y pulsa **Permitir**.
    - Usa **Siguiente** y **Hecho** en la guía. No tienes que escribir nada en el PC: Globbie detecta el móvil sola.
    - Cuando salga "Conectado: …", pulsa **Continuar**.
 4. Paso **Copia de seguridad**:
@@ -52,7 +52,8 @@ Envía el `.zip` exportado **en el hilo del proyecto**. Con él se revisará:
 ## Si algo falla
 
 - **El móvil no aparece:** usa un cable de datos (algunos solo cargan), prueba otro puerto USB, desbloquea el móvil y acepta el diálogo de depuración USB.
-- **Pone "unauthorized" o el móvil pide permiso y no lo recuerda:** en Opciones de desarrollador pulsa "Revocar autorizaciones de depuración USB", desconecta el cable, vuelve a conectarlo y acepta el diálogo con **Permitir siempre**.
-- **Hay dos dispositivos conectados:** Globbie no te deja seguir ("Hay N dispositivos conectados"). Desconecta el otro móvil o el emulador, y si el mismo móvil está por USB y por Wi-Fi, deja solo uno.
-- **La descarga falla o no sale la licencia:** verás "Inténtalo más tarde". La app necesita llegar a los servidores de Google para mostrar la licencia y descargar las herramientas. Comprueba la conexión a internet (sin portal de Wi-Fi ni proxy) y pulsa **Reintentar**. Si ya tenías herramientas, siguen funcionando.
+- **Sale «Mira el móvil y pulsa Permitir (marca Permitir siempre)» y el móvil no lo recuerda o no deja de pedirlo:** en Opciones de desarrollador pulsa "Revocar autorizaciones de depuración USB", desconecta el cable, vuelve a conectarlo y acepta el diálogo con **Permitir siempre**.
+- **Hay dos dispositivos conectados:** Globbie no te deja seguir («Hay 2 dispositivos conectados. Deja solo el móvil que quieres globalizar»). Desconecta el otro móvil o el emulador, y si el mismo móvil está por USB y por Wi-Fi, deja solo uno.
+- **No sale la licencia:** verás «No he podido cargar la licencia de Google. Inténtalo más tarde.». La app necesita llegar a los servidores de Google para mostrar la licencia. Comprueba la conexión a internet (sin portal de Wi-Fi ni proxy) y vuelve a abrir el paso.
+- **La descarga falla:** verás «No se ha podido descargar. Tu versión anterior sigue funcionando.» y el botón **Reintentar**. Comprueba la conexión a internet y púlsalo. Si ya tenías herramientas, siguen funcionando.
 - **Cualquier otra cosa:** en la consola pulsa **Exportar registros** y envía ese zip en el hilo.
