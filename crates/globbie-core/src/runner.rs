@@ -21,11 +21,23 @@ pub struct CommandOutput {
 
 impl CommandOutput {
     pub fn ok(stdout: &str) -> Self {
-        Self { exit_code: Some(0), stdout: stdout.to_string(), stderr: String::new(), duration_ms: 0, timed_out: false }
+        Self {
+            exit_code: Some(0),
+            stdout: stdout.to_string(),
+            stderr: String::new(),
+            duration_ms: 0,
+            timed_out: false,
+        }
     }
 
     pub fn fail(code: i32, stderr: &str) -> Self {
-        Self { exit_code: Some(code), stdout: String::new(), stderr: stderr.to_string(), duration_ms: 0, timed_out: false }
+        Self {
+            exit_code: Some(code),
+            stdout: String::new(),
+            stderr: stderr.to_string(),
+            duration_ms: 0,
+            timed_out: false,
+        }
     }
 }
 
@@ -67,7 +79,10 @@ fn text_of(buf: &Arc<Mutex<Vec<u8>>>) -> String {
 impl CommandRunner for RealRunner {
     fn run(&self, program: &Path, args: &[String], timeout: Duration) -> io::Result<CommandOutput> {
         let mut cmd = Command::new(program);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -126,7 +141,12 @@ impl FakeRunner {
     }
 
     pub fn on(&self, key: &str, out: CommandOutput) -> &Self {
-        self.responses.lock().unwrap().entry(key.to_string()).or_default().push(out);
+        self.responses
+            .lock()
+            .unwrap()
+            .entry(key.to_string())
+            .or_default()
+            .push(out);
         self
     }
 
@@ -140,14 +160,22 @@ impl FakeRunner {
 }
 
 impl CommandRunner for FakeRunner {
-    fn run(&self, program: &Path, args: &[String], _timeout: Duration) -> io::Result<CommandOutput> {
+    fn run(
+        &self,
+        program: &Path,
+        args: &[String],
+        _timeout: Duration,
+    ) -> io::Result<CommandOutput> {
         let key = key_of(program, args);
         self.calls.lock().unwrap().push(key.clone());
         let mut map = self.responses.lock().unwrap();
         match map.get_mut(&key) {
             Some(list) if list.len() > 1 => Ok(list.remove(0)),
             Some(list) if list.len() == 1 => Ok(list[0].clone()),
-            _ => Err(io::Error::new(io::ErrorKind::NotFound, format!("FakeRunner: sin respuesta para `{key}`"))),
+            _ => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("FakeRunner: sin respuesta para `{key}`"),
+            )),
         }
     }
 }
@@ -161,7 +189,11 @@ pub struct LoggingRunner<R: CommandRunner> {
 
 impl<R: CommandRunner> LoggingRunner<R> {
     pub fn new(inner: R, sink: Arc<dyn CommandSink>) -> Self {
-        Self { inner, sink, step: Mutex::new(StepId::PreparePc) }
+        Self {
+            inner,
+            sink,
+            step: Mutex::new(StepId::PreparePc),
+        }
     }
 
     pub fn set_step(&self, step: StepId) {
@@ -202,17 +234,25 @@ impl<R: CommandRunner> CommandRunner for LoggingRunner<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::{CommandRecord, CommandSink, StepId};
     use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
-    use crate::session::{CommandRecord, CommandSink, StepId};
 
     #[test]
     fn fake_runner_returns_in_order_and_repeats_last() {
         let f = FakeRunner::new();
         f.on_ok("adb devices", "uno");
         f.on_ok("adb devices", "dos");
-        let run = || f.run(Path::new("adb"), &["devices".to_string()], Duration::from_secs(1)).unwrap().stdout;
+        let run = || {
+            f.run(
+                Path::new("adb"),
+                &["devices".to_string()],
+                Duration::from_secs(1),
+            )
+            .unwrap()
+            .stdout
+        };
         assert_eq!(run(), "uno");
         assert_eq!(run(), "dos");
         assert_eq!(run(), "dos");
@@ -222,7 +262,13 @@ mod tests {
     #[test]
     fn fake_runner_unknown_key_is_not_found() {
         let f = FakeRunner::new();
-        let err = f.run(Path::new("adb"), &["nope".to_string()], Duration::from_secs(1)).unwrap_err();
+        let err = f
+            .run(
+                Path::new("adb"),
+                &["nope".to_string()],
+                Duration::from_secs(1),
+            )
+            .unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
         assert!(err.to_string().contains("adb nope"));
     }
@@ -242,8 +288,20 @@ mod tests {
         let sink = Arc::new(VecSink::default());
         let r = LoggingRunner::new(f, sink.clone());
         r.set_step(StepId::Connect);
-        assert!(r.run(Path::new("adb"), &["version".to_string()], Duration::from_secs(1)).is_ok());
-        assert!(r.run(Path::new("adb"), &["otro".to_string()], Duration::from_secs(1)).is_err());
+        assert!(r
+            .run(
+                Path::new("adb"),
+                &["version".to_string()],
+                Duration::from_secs(1)
+            )
+            .is_ok());
+        assert!(r
+            .run(
+                Path::new("adb"),
+                &["otro".to_string()],
+                Duration::from_secs(1)
+            )
+            .is_err());
         let recs = sink.0.lock().unwrap();
         assert_eq!(recs.len(), 2);
         assert!(recs.iter().all(|x| x.step == StepId::Connect));
@@ -257,9 +315,14 @@ mod tests {
         #[cfg(unix)]
         let (prog, args) = ("sleep", vec!["5".to_string()]);
         #[cfg(windows)]
-        let (prog, args) = ("ping", vec!["-n".to_string(), "6".to_string(), "127.0.0.1".to_string()]);
+        let (prog, args) = (
+            "ping",
+            vec!["-n".to_string(), "6".to_string(), "127.0.0.1".to_string()],
+        );
         let t = Instant::now();
-        let out = RealRunner.run(Path::new(prog), &args, Duration::from_millis(200)).unwrap();
+        let out = RealRunner
+            .run(Path::new(prog), &args, Duration::from_millis(200))
+            .unwrap();
         assert!(out.timed_out);
         assert!(t.elapsed() < Duration::from_secs(3));
     }
@@ -269,7 +332,9 @@ mod tests {
     fn grandchild_holding_pipes_does_not_block_after_exit() {
         let args = vec!["-c".to_string(), "sleep 5 & echo hi".to_string()];
         let t = Instant::now();
-        let out = RealRunner.run(Path::new("sh"), &args, Duration::from_secs(3)).unwrap();
+        let out = RealRunner
+            .run(Path::new("sh"), &args, Duration::from_secs(3))
+            .unwrap();
         assert!(!out.timed_out);
         assert!(out.stdout.contains("hi"));
         assert!(t.elapsed() < Duration::from_secs(2));
@@ -280,7 +345,9 @@ mod tests {
     fn grandchild_holding_pipes_does_not_block_timeout() {
         let args = vec!["-c".to_string(), "sleep 5 & wait".to_string()];
         let t = Instant::now();
-        let out = RealRunner.run(Path::new("sh"), &args, Duration::from_millis(200)).unwrap();
+        let out = RealRunner
+            .run(Path::new("sh"), &args, Duration::from_millis(200))
+            .unwrap();
         assert!(out.timed_out);
         assert!(t.elapsed() < Duration::from_secs(2));
     }

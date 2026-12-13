@@ -24,14 +24,20 @@ pub struct AppSettings {
 impl AppSettings {
     /// Archivo ausente o roto = valores por defecto.
     pub fn load(path: &Path) -> AppSettings {
-        std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
+        std::fs::write(
+            path,
+            serde_json::to_vec_pretty(self).map_err(io::Error::other)?,
+        )
     }
 }
 
@@ -50,7 +56,10 @@ mod tests {
         let s = AppSettings::load(&p);
         assert_eq!(s.level, Level::Novato);
         assert_eq!(s.sdk_license_sha256, None);
-        let saved = AppSettings { level: Level::Avanzado, sdk_license_sha256: Some("ab".into()) };
+        let saved = AppSettings {
+            level: Level::Avanzado,
+            sdk_license_sha256: Some("ab".into()),
+        };
         saved.save(&p).unwrap();
         assert_eq!(AppSettings::load(&p), saved);
     }

@@ -42,14 +42,24 @@ pub trait CommandSink: Send + Sync {
 }
 
 pub(crate) fn now_rfc3339() -> String {
-    OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .unwrap_or_default()
 }
 
 /// Todo carácter fuera de `[A-Za-z0-9._-]` pasa a `_`.
 /// Un resultado vacío, `.` o `..` pasa a `_` para no salir nunca de `sessions/`.
 pub fn sanitize_serial(s: &str) -> String {
-    let out: String =
-        s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect();
+    let out: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     if out.is_empty() || out == "." || out == ".." {
         "_".to_string()
     } else {
@@ -59,7 +69,9 @@ pub fn sanitize_serial(s: &str) -> String {
 
 fn folder_stamp(now: OffsetDateTime) -> String {
     now.to_offset(time::UtcOffset::UTC)
-        .format(format_description!("[year][month][day]-[hour][minute][second]"))
+        .format(format_description!(
+            "[year][month][day]-[hour][minute][second]"
+        ))
         .expect("formato válido")
 }
 
@@ -81,19 +93,30 @@ impl SessionStore {
     }
 
     pub fn open_session(&self, serial: &str, now: OffsetDateTime) -> io::Result<SessionDir> {
-        let path = self.root.join("sessions").join(sanitize_serial(serial)).join(folder_stamp(now));
+        let path = self
+            .root
+            .join("sessions")
+            .join(sanitize_serial(serial))
+            .join(folder_stamp(now));
         fs::create_dir_all(&path)?;
         Ok(SessionDir { path })
     }
 
     pub fn open_pc_session(&self, now: OffsetDateTime) -> io::Result<SessionDir> {
-        let path = self.root.join("sessions").join("_pc").join(folder_stamp(now));
+        let path = self
+            .root
+            .join("sessions")
+            .join("_pc")
+            .join(folder_stamp(now));
         fs::create_dir_all(&path)?;
         Ok(SessionDir { path })
     }
 
     pub fn original_snapshot_path(&self, serial: &str) -> PathBuf {
-        self.root.join("sessions").join(sanitize_serial(serial)).join("original_snapshot.json")
+        self.root
+            .join("sessions")
+            .join(sanitize_serial(serial))
+            .join("original_snapshot.json")
     }
 
     pub fn settings_path(&self) -> PathBuf {
@@ -110,7 +133,10 @@ impl SessionDir {
     pub fn append_command(&self, rec: &CommandRecord) -> io::Result<()> {
         let mut line = serde_json::to_string(rec).map_err(io::Error::other)?;
         line.push('\n');
-        let mut f = OpenOptions::new().create(true).append(true).open(self.path.join("commands.jsonl"))?;
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path.join("commands.jsonl"))?;
         f.write_all(line.as_bytes())
     }
 
@@ -129,12 +155,21 @@ impl SessionDir {
     }
 }
 
-fn add_dir(zip: &mut zip::ZipWriter<File>, base: &Path, dir: &Path, opts: zip::write::SimpleFileOptions) -> io::Result<()> {
+fn add_dir(
+    zip: &mut zip::ZipWriter<File>,
+    base: &Path,
+    dir: &Path,
+    opts: zip::write::SimpleFileOptions,
+) -> io::Result<()> {
     let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let p = e.path();
-        let rel = p.strip_prefix(base).expect("bajo base").to_string_lossy().replace('\\', "/");
+        let rel = p
+            .strip_prefix(base)
+            .expect("bajo base")
+            .to_string_lossy()
+            .replace('\\', "/");
         if p.is_dir() {
             add_dir(zip, base, &p, opts)?;
         } else {
@@ -169,8 +204,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("José Pérez").join("AppData Local");
         let store = SessionStore::new(root.clone());
-        let s = store.open_session("192.168.1.5:37000", datetime!(2026-12-13 10:20:30 UTC)).unwrap();
-        assert!(s.path.ends_with("sessions/192.168.1.5_37000/20261213-102030"));
+        let s = store
+            .open_session("192.168.1.5:37000", datetime!(2026-12-13 10:20:30 UTC))
+            .unwrap();
+        assert!(s
+            .path
+            .ends_with("sessions/192.168.1.5_37000/20261213-102030"));
         s.append_command(&CommandRecord {
             ts: "2026-12-13T10:20:30Z".into(),
             step: StepId::Backup,
@@ -183,19 +222,26 @@ mod tests {
             timed_out: false,
         })
         .unwrap();
-        s.write_json("info.json", &serde_json::json!({"a": 1})).unwrap();
+        s.write_json("info.json", &serde_json::json!({"a": 1}))
+            .unwrap();
         let zip_path = tmp.path().join("salida ñ.zip");
         s.export_zip(&zip_path).unwrap();
         let mut z = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let mut content = String::new();
-        std::io::Read::read_to_string(&mut z.by_name("commands.jsonl").unwrap(), &mut content).unwrap();
+        std::io::Read::read_to_string(&mut z.by_name("commands.jsonl").unwrap(), &mut content)
+            .unwrap();
         assert_eq!(content.lines().count(), 1);
         assert!(z.by_name("info.json").is_ok());
-        assert_eq!(store.original_snapshot_path("a:b"), root.join("sessions/a_b/original_snapshot.json"));
+        assert_eq!(
+            store.original_snapshot_path("a:b"),
+            root.join("sessions/a_b/original_snapshot.json")
+        );
         assert_eq!(store.settings_path(), root.join("settings.json"));
         assert_eq!(store.work_dir(), root.join("tmp"));
         assert_eq!(store.platform_tools_dir(), root.join("platform-tools"));
-        let pc = store.open_pc_session(datetime!(2026-12-13 10:20:30 UTC)).unwrap();
+        let pc = store
+            .open_pc_session(datetime!(2026-12-13 10:20:30 UTC))
+            .unwrap();
         assert!(pc.path.ends_with("sessions/_pc/20261213-102030"));
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sdk:sdk-repository xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/01" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ <license id="android-sdk-license" type="text">Texto de licencia.</license>
+ <channel id="channel-0">stable</channel>
+ <remotePackage path="platform-tools">
+  <revision><major>38</major><minor>1</minor></revision>
+  <uses-license ref="android-sdk-license"/>
+  <channelRef ref="channel-0"/>
+  <archives>
+   <archive><complete><size>123</size><checksum type="sha-256">eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee</checksum><url>https://example.invalid/pt-38.1.0-win.zip</url></complete><host-os>windows</host-os></archive>
+  </archives>
+ </remotePackage>
+</sdk:sdk-repository>
