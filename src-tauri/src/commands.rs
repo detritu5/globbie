@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use globbie_core::adb::{Adb, AdbError, AdbVersion};
-use globbie_core::debloat::{self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress};
+use globbie_core::debloat::{
+    self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress, StopReason,
+};
 use globbie_core::device::{connection_state, ConnectionState};
 use globbie_core::journal::{ChangeEntry, Journal};
 use globbie_core::profiles::{load_guide, GuideDto, Profile, ProfileError};
@@ -564,10 +566,26 @@ fn level(st: &AppState) -> Level {
     AppSettings::load(&st.store.settings_path()).level
 }
 
-fn remember_postcheck(st: &AppState, pc: Option<&PostCheck>) {
-    if let Some(pc) = pc {
-        *st.last_postcheck.lock().unwrap() = Some(pc.clone());
+/// Comprobación que vale para el informe tras una limpieza o restauración:
+/// - móvil perdido u otro móvil: ninguna. Pudo escribir sin comprobar después, así que ni la
+///   anterior ni la de un lote previo de esta pasada valen (el informe dirá que falta);
+/// - si la pasada se comprobó, la suya;
+/// - si no se comprobó (no escribió nada), la anterior.
+fn next_postcheck(
+    previous: Option<PostCheck>,
+    stopped: Option<&StopReason>,
+    checked: Option<&PostCheck>,
+) -> Option<PostCheck> {
+    match (stopped, checked) {
+        (Some(StopReason::DeviceLost | StopReason::WrongDevice), _) => None,
+        (_, Some(pc)) => Some(pc.clone()),
+        (_, None) => previous,
     }
+}
+
+fn remember_postcheck(st: &AppState, stopped: Option<&StopReason>, checked: Option<&PostCheck>) {
+    let mut last = st.last_postcheck.lock().unwrap();
+    *last = next_postcheck(last.take(), stopped, checked);
 }
 
 /// Plan de limpieza del paso 6 para el nivel guardado en los ajustes, con el estado real del
@@ -622,7 +640,11 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
         &mut progress,
     )
     .map_err(|e| format!("No se pudo aplicar la limpieza: {e}"))?;
-    remember_postcheck(&st, outcome.last_postcheck.as_ref());
+    remember_postcheck(
+        &st,
+        outcome.stopped.as_ref(),
+        outcome.last_postcheck.as_ref(),
+    );
     Ok(outcome)
 }
 
@@ -657,7 +679,7 @@ pub async fn restore_changes(
         let adb = adb_for(&st, &serial)?;
         let outcome = restore::restore(&adb, profile, &original, &mut journal, target)
             .map_err(|e| format!("No se pudo restaurar: {e}"))?;
-        remember_postcheck(&st, outcome.postcheck.as_ref());
+        remember_postcheck(&st, outcome.stopped.as_ref(), outcome.postcheck.as_ref());
         Ok(outcome)
     })
     .await
@@ -1041,6 +1063,92 @@ mod tests {
         let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
         let err = refresh(&adb, &snapshot(&[TIER1])).unwrap_err();
         assert!(err.starts_with(DEVICE_LOST_PREFIX), "{err}");
+    }
+
+    fn clean() -> PostCheck {
+        PostCheck { problems: vec![] }
+    }
+
+    fn lost_check() -> PostCheck {
+        PostCheck {
+            problems: vec![globbie_core::safety::Problem::DeviceLost],
+        }
+    }
+
+    fn apply_outcome(stopped: Option<StopReason>, pc: Option<PostCheck>) -> ApplyOutcome {
+        ApplyOutcome {
+            results: Vec::new(),
+            batches: vec![1],
+            stopped,
+            last_postcheck: pc,
+        }
+    }
+
+    fn restore_outcome(stopped: Option<StopReason>, pc: Option<PostCheck>) -> RestoreOutcome {
+        RestoreOutcome {
+            restored: vec!["com.example.p1".into()],
+            failed: Vec::new(),
+            postcheck: pc,
+            stopped,
+        }
+    }
+
+    /// (parada, comprobación de la pasada, comprobación anterior) → la que queda guardada.
+    fn postcheck_cases() -> Vec<(Option<StopReason>, Option<PostCheck>, Option<PostCheck>)> {
+        let red = PostCheck {
+            problems: vec![globbie_core::safety::Problem::SystemUiDown],
+        };
+        vec![
+            // Móvil perdido tras escribir sin comprobar: la limpia anterior ya no vale.
+            (Some(StopReason::DeviceLost), None, None),
+            // …ni la del lote anterior que trae la pasada.
+            (Some(StopReason::DeviceLost), Some(clean()), None),
+            (Some(StopReason::DeviceLost), Some(lost_check()), None),
+            (Some(StopReason::WrongDevice), None, None),
+            // Terminó comprobada: se guarda la suya.
+            (None, Some(clean()), Some(clean())),
+            (
+                Some(StopReason::RedAlert(red.clone())),
+                Some(red.clone()),
+                Some(red),
+            ),
+            (
+                Some(StopReason::JournalFailed("disco lleno".into())),
+                Some(clean()),
+                Some(clean()),
+            ),
+            // No escribió nada: se queda la anterior.
+            (
+                Some(StopReason::JournalFailed("disco lleno".into())),
+                None,
+                Some(clean()),
+            ),
+            (None, None, Some(clean())),
+        ]
+    }
+
+    #[test]
+    fn a_run_that_lost_the_phone_forgets_the_old_clean_check() {
+        for (stopped, pc, expected) in postcheck_cases() {
+            let out = apply_outcome(stopped.clone(), pc.clone());
+            assert_eq!(
+                next_postcheck(
+                    Some(clean()),
+                    out.stopped.as_ref(),
+                    out.last_postcheck.as_ref()
+                ),
+                expected,
+                "apply: {stopped:?} {pc:?}"
+            );
+            let out = restore_outcome(stopped.clone(), pc.clone());
+            assert_eq!(
+                next_postcheck(Some(clean()), out.stopped.as_ref(), out.postcheck.as_ref()),
+                expected,
+                "restore: {stopped:?} {pc:?}"
+            );
+        }
+        // Sin comprobación anterior ni de la pasada, sigue sin haberla.
+        assert_eq!(next_postcheck(None, None, None), None);
     }
 
     const ON: PackageState = PackageState {
