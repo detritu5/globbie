@@ -282,9 +282,9 @@ impl WriteCommand {
                 v.extend([op.as_str().to_string(), mode.as_str().to_string()]);
                 v
             }
-            Self::ImeEnable { id } => with(&["ime", "enable"], id.clone()),
-            Self::ImeDisable { id } => with(&["ime", "disable"], id.clone()),
-            Self::ImeSet { id } => with(&["ime", "set"], id.clone()),
+            Self::ImeEnable { id } => with(&["ime", "enable"], format!("'{id}'")),
+            Self::ImeDisable { id } => with(&["ime", "disable"], format!("'{id}'")),
+            Self::ImeSet { id } => with(&["ime", "set"], format!("'{id}'")),
             Self::ForceStop { package } => with(&["am", "force-stop"], package.clone()),
             Self::OpenMarket { package } => with(
                 &["am", "start", "-a", "android.intent.action.VIEW", "-d"],
@@ -393,21 +393,29 @@ mod tests {
                 id: "com.a.b/.Ime".into()
             }
             .argv(),
-            v(&["ime", "set", "com.a.b/.Ime"])
+            v(&["ime", "set", "'com.a.b/.Ime'"])
         );
         assert_eq!(
             ImeEnable {
                 id: "com.a.b/com.a.b.LatinIME".into()
             }
             .argv(),
-            v(&["ime", "enable", "com.a.b/com.a.b.LatinIME"])
+            v(&["ime", "enable", "'com.a.b/com.a.b.LatinIME'"])
         );
         assert_eq!(
             ImeDisable {
                 id: "com.a.b/.Ime".into()
             }
             .argv(),
-            v(&["ime", "disable", "com.a.b/.Ime"])
+            v(&["ime", "disable", "'com.a.b/.Ime'"])
+        );
+        // La clase interna lleva `$`: va entre comillas simples para que el shell del móvil no lo expanda.
+        assert_eq!(
+            ImeSet {
+                id: "com.a.b/.Foo$Bar".into()
+            }
+            .argv(),
+            v(&["ime", "set", "'com.a.b/.Foo$Bar'"])
         );
         assert_eq!(
             ForceStop { package: p() }.argv(),
