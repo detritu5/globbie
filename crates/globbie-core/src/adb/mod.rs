@@ -35,8 +35,6 @@ pub enum AdbError {
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const LONG_TIMEOUT: Duration = Duration::from_secs(120);
-// Los usa `install`, que consumen los módulos de pasos que llegan después.
-#[allow(dead_code)]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
 const DEVICE_LOST_PATTERNS: &[&str] = &[
     "device offline",
@@ -173,7 +171,6 @@ impl<'a> Adb<'a> {
     /// `adb install -r` (o `install-multiple -r` si son varios archivos) desde el PC.
     /// Solo acepta archivos `.apk` que existan; `allow_test` añade `-t`.
     /// Devuelve la salida aunque el código no sea 0: quien llama la interpreta.
-    #[allow(dead_code)] // Aún sin llamadores: los pasos nuevos la usarán.
     pub(crate) fn install(
         &self,
         files: &[PathBuf],

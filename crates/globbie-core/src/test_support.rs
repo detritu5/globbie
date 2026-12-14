@@ -1,6 +1,6 @@
 //! Ayudas de prueba compartidas: fixtures reales y capturas ya hechas.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -178,6 +178,7 @@ type WriteHook = Box<dyn Fn(&str) + Send + Sync>;
 pub(crate) struct PhoneSim {
     pub(crate) base: FakeRunner,
     prefix: String,
+    serial: String,
     state: Mutex<BTreeMap<String, PackageState>>,
     /// (paquete, verbo) → salida con la que el móvil se niega sin cambiar nada.
     refuse: Mutex<BTreeMap<(String, String), String>>,
@@ -199,6 +200,16 @@ pub(crate) struct PhoneSim {
     ime: Mutex<Option<Vec<String>>>,
     /// Escrituras que el móvil acepta (salida vacía, código 0) sin cambiar nada.
     swallow: Mutex<BTreeSet<String>>,
+    /// Respuestas de `adb install` en orden; sin ninguna, sale bien sin cambiar nada.
+    installs: Mutex<VecDeque<SimInstall>>,
+    /// Paquetes que han llegado con un `adb install` (salen en `pm list packages -3`).
+    third_party_added: Mutex<BTreeSet<String>>,
+}
+
+/// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
+pub(crate) struct SimInstall {
+    pub(crate) out: CommandOutput,
+    pub(crate) adds: Vec<String>,
 }
 
 pub(crate) const VERB_UNINSTALL: &str = "uninstall";
@@ -231,6 +242,7 @@ impl PhoneSim {
         PhoneSim {
             base,
             prefix: format!("adb -s {serial} shell "),
+            serial: serial.to_string(),
             state: Mutex::new(state),
             refuse: Mutex::new(BTreeMap::new()),
             lost: Mutex::new(BTreeSet::new()),
@@ -244,7 +256,39 @@ impl PhoneSim {
             appops: Mutex::new(BTreeMap::new()),
             ime: Mutex::new(None),
             swallow: Mutex::new(BTreeSet::new()),
+            installs: Mutex::new(VecDeque::new()),
+            third_party_added: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// La próxima `adb install` responde `out`; si sale con código 0 deja `adds` instalados.
+    pub(crate) fn queue_install(&self, out: CommandOutput, adds: &[&str]) {
+        self.installs.lock().unwrap().push_back(SimInstall {
+            out,
+            adds: adds.iter().map(|a| a.to_string()).collect(),
+        });
+    }
+
+    /// `adb install` o `install-multiple` desde el PC.
+    fn host_install(&self) -> CommandOutput {
+        let next = self.installs.lock().unwrap().pop_front();
+        let Some(SimInstall { out, adds }) = next else {
+            return CommandOutput::ok("Success\n");
+        };
+        if out.exit_code == Some(0) && !out.timed_out {
+            let mut state = self.state.lock().unwrap();
+            for p in adds {
+                state.insert(
+                    p.clone(),
+                    PackageState {
+                        installed: true,
+                        disabled: false,
+                    },
+                );
+                self.third_party_added.lock().unwrap().insert(p);
+            }
+        }
+        out
     }
 
     /// La orden de escritura `shell_args` sale bien pero no cambia nada.
@@ -341,11 +385,20 @@ impl PhoneSim {
 
     /// Órdenes de escritura recibidas (solo lo que va tras `adb -s … shell`).
     pub(crate) fn writes(&self) -> Vec<String> {
+        let host = format!("adb -s {} ", self.serial);
         self.calls()
             .iter()
-            .filter_map(|c| c.strip_prefix(&self.prefix))
-            .filter(|c| !is_read_only_shell(&c.split(' ').collect::<Vec<_>>()))
-            .map(str::to_string)
+            .filter_map(|c| {
+                if let Some(shell) = c.strip_prefix(&self.prefix) {
+                    return (!is_read_only_shell(&shell.split(' ').collect::<Vec<_>>()))
+                        .then(|| shell.to_string());
+                }
+                // Instalaciones desde el PC: `install -r <apk>`.
+                let host_cmd = c.strip_prefix(&host)?;
+                host_cmd
+                    .starts_with("install")
+                    .then(|| host_cmd.to_string())
+            })
             .collect()
     }
 
@@ -408,6 +461,11 @@ impl CommandRunner for PhoneSim {
         let full = format!("{} {}", program.display(), args.join(" "));
         self.calls.lock().unwrap().push(full.clone());
         let Some(shell) = full.strip_prefix(&self.prefix) else {
+            if let Some(host) = full.strip_prefix(&format!("adb -s {} ", self.serial)) {
+                if host.starts_with("install ") || host.starts_with("install-multiple ") {
+                    return Ok(self.host_install());
+                }
+            }
             return self.base.run(program, args, timeout);
         };
         let argv: Vec<&str> = shell.split(' ').collect();
@@ -536,6 +594,14 @@ impl CommandRunner for PhoneSim {
                     .map(|p| format!("package:{p}\n"))
                     .collect::<String>(),
             ),
+            ["pm", "list", "packages", "-3"] => {
+                let base = self.base.run(program, args, timeout)?;
+                let mut text = base.stdout;
+                for p in self.third_party_added.lock().unwrap().iter() {
+                    text.push_str(&format!("package:{p}\n"));
+                }
+                CommandOutput::ok(&text)
+            }
             ["pm", "list", "packages", "-d", pkg] => CommandOutput::ok(&self.list(true, Some(pkg))),
             ["pm", "list", "packages", pkg] if !pkg.starts_with('-') => {
                 CommandOutput::ok(&self.list(false, Some(pkg)))

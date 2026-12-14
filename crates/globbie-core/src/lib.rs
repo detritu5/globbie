@@ -7,6 +7,7 @@ pub mod debloat;
 pub mod device;
 pub mod downloads;
 pub mod http;
+pub mod install_apps;
 pub mod journal;
 pub mod profiles;
 pub mod report;

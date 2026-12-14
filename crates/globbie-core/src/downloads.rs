@@ -165,7 +165,7 @@ pub fn pick_assets(release: &Release, prefer: &str, exclude: &str, mode: AssetMo
 }
 
 /// Carpeta segura para un trozo de ruta que viene de fuera (etiqueta, nombre de archivo).
-fn safe_component(s: &str) -> String {
+pub(crate) fn safe_component(s: &str) -> String {
     let c: String = s
         .chars()
         .map(|c| {
