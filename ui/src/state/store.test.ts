@@ -81,3 +81,35 @@ test("completeInstallApps deja activo el paso 5, o la limpieza si el paso 5 no h
   expect(s.stepStatus.debloat).toBe("active");
   expect(s.stepStatus.installer_bypass).toBe("skipped");
 });
+
+test("el recorrido sigue 5 -> 6 -> 7 -> 8, o el informe si el paso 8 no hace falta", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().completeInstallApps();
+  expect(useStore.getState().step).toBe("installer_bypass");
+  useStore.getState().completeInstallerBypass();
+  expect(useStore.getState().step).toBe("debloat");
+  expect(useStore.getState().stepStatus.installer_bypass).toBe("done");
+  useStore.getState().completeDebloat();
+  expect(useStore.getState().step).toBe("notifications");
+  useStore.getState().completeNotifications();
+  expect(useStore.getState().step).toBe("phone_settings");
+  expect(useStore.getState().stepStatus.notifications).toBe("done");
+
+  useStore.getState().setStepStatus("phone_settings", "skipped");
+  useStore.getState().setStep("notifications");
+  useStore.getState().completeNotifications();
+  expect(useStore.getState().step).toBe("report");
+  expect(useStore.getState().stepStatus.report).toBe("active");
+});
+
+test("backToInstallApps reactiva el paso 4 y vuelve a bloquear el 5", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().completeInstallApps();
+  useStore.getState().backToInstallApps();
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("locked");
+});

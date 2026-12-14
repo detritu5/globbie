@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { DEVICE_LOST_PREFIX, history, type HistoryItem, type HistoryView, type RestoreTarget } from "../api";
+import {
+  DEVICE_LOST_PREFIX,
+  history,
+  type HistoryItem,
+  type HistoryView,
+  type RestoreTarget,
+  type TweakItem,
+} from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
@@ -37,6 +44,13 @@ function statusText(it: HistoryItem): string {
   }
 }
 
+/** Un ajuste se puede deshacer mientras no se haya deshecho. */
+const tweakRestorable = (it: TweakItem) => !it.restored;
+
+function tweakStatusText(it: TweakItem): string {
+  return it.restored ? t("history.status.restored") : t(`history.tweak_status.${it.entry.status.kind}`);
+}
+
 /** Fecha y hora local; si la marca no se puede leer, tal cual. */
 function localTime(ts: string): string {
   const d = new Date(ts);
@@ -44,24 +58,41 @@ function localTime(ts: string): string {
   return d.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** Lotes de más reciente a más antiguo; dentro de cada lote, en el orden en que se hicieron. */
-function batches(items: HistoryItem[]): [number, HistoryItem[]][] {
-  const byBatch = new Map<number, HistoryItem[]>();
-  for (const it of items) {
-    const list = byBatch.get(it.entry.batch) ?? [];
-    list.push(it);
-    byBatch.set(it.entry.batch, list);
+interface Batch {
+  n: number;
+  changes: HistoryItem[];
+  tweaks: TweakItem[];
+  /** Hora del primer cambio del lote (el más antiguo). */
+  ts: string;
+}
+
+/**
+ * Lotes de más reciente a más antiguo, con los cambios de paquetes y los ajustes juntos (los
+ * dos comparten la numeración); dentro de cada lote, en el orden en que se hicieron.
+ */
+function batches(items: HistoryItem[], tweaks: TweakItem[]): Batch[] {
+  const byBatch = new Map<number, Batch>();
+  const get = (n: number, ts: string) => {
+    let b = byBatch.get(n);
+    if (!b) byBatch.set(n, (b = { n, changes: [], tweaks: [], ts }));
+    return b;
+  };
+  for (const it of items) get(it.entry.batch, it.entry.ts).changes.push(it);
+  for (const it of tweaks) get(it.entry.batch, it.entry.ts).tweaks.push(it);
+  const all = [...byBatch.values()].sort((a, b) => b.n - a.n);
+  for (const b of all) {
+    b.changes.sort((x, y) => x.entry.id - y.entry.id);
+    b.tweaks.sort((x, y) => x.entry.id - y.entry.id);
+    const first = [...b.changes.map((c) => c.entry), ...b.tweaks.map((x) => x.entry)].sort((x, y) => x.id - y.id)[0];
+    b.ts = first.ts;
   }
-  return [...byBatch.entries()]
-    .sort(([a], [b]) => b - a)
-    .map(([n, list]) => [n, [...list].sort((a, b) => a.entry.id - b.entry.id)]);
+  return all;
 }
 
 /** El lote más reciente que todavía tiene algo que deshacer. */
-function newestRestorableBatch(items: HistoryItem[]): number | undefined {
-  return items
-    .filter(restorable)
-    .reduce<number | undefined>((max, it) => (max === undefined || it.entry.batch > max ? it.entry.batch : max), undefined);
+function newestRestorableBatch(items: HistoryItem[], tweaks: TweakItem[]): number | undefined {
+  return [...items.filter(restorable).map((it) => it.entry.batch), ...tweaks.filter(tweakRestorable).map((it) => it.entry.batch)]
+    .reduce<number | undefined>((max, n) => (max === undefined || n > max ? n : max), undefined);
 }
 
 export default function History() {
@@ -74,6 +105,9 @@ export default function History() {
   const busy = useRef(false);
   const loadId = useRef(0);
   const items = phase.kind === "ready" ? phase.view.items : [];
+  const tweaks = phase.kind === "ready" ? phase.view.tweaks : [];
+  /** «Restaurar todo» también desinstala las apps que instaló Globbie (si se marca). */
+  const [uninstallInstalled, setUninstallInstalled] = useState(false);
 
   const load = async () => {
     const id = ++loadId.current;
@@ -104,7 +138,8 @@ export default function History() {
       const run = await runRestore(
         target,
         { lostStopped: t("history.lost_restoring"), lost: t("history.lost") },
-        newestRestorableBatch(items),
+        newestRestorableBatch(items, tweaks),
+        target.kind === "all" && uninstallInstalled,
       );
       if (run.kind === "lost") {
         setRestore({ kind: "idle" });
@@ -115,6 +150,7 @@ export default function History() {
       if (run.kind === "done") await load();
     } finally {
       busy.current = false;
+      setUninstallInstalled(false);
     }
   };
 
@@ -124,7 +160,7 @@ export default function History() {
   // Sin móvil, el panel de volver a conectar va primero; la parada sigue pendiente.
   const showStop = lastStop !== null && phase.kind !== "lost";
   // Con el historial a la vista, el último lote es el más reciente que aún se puede deshacer.
-  const lastBatch = phase.kind === "ready" ? newestRestorableBatch(items) : lastStop?.lastBatch;
+  const lastBatch = phase.kind === "ready" ? newestRestorableBatch(items, tweaks) : lastStop?.lastBatch;
 
   return (
     <div className="debloat history">
@@ -169,19 +205,33 @@ export default function History() {
               <ExportLogsButton />
             </div>
           )}
-          {items.length === 0 ? (
+          {items.length === 0 && tweaks.length === 0 ? (
             <p className="muted">{t("history.empty")}</p>
           ) : (
             <>
-              {items.some(restorable) && (
+              {(items.some(restorable) || tweaks.some(tweakRestorable)) && (
                 <div className="debloat-actions">
                   {restore.kind === "confirm_all" ? (
                     <div role="dialog" aria-modal="false" className="confirm">
                       <p>{t("history.confirm_all")}</p>
+                      <label className="toggle">
+                        <input
+                          type="checkbox"
+                          checked={uninstallInstalled}
+                          onChange={() => setUninstallInstalled(!uninstallInstalled)}
+                        />
+                        {t("history.uninstall_installed")}
+                      </label>
                       <button type="button" className="primary" onClick={() => void restoreNow({ kind: "all" })}>
                         {t("history.confirm_yes")}
                       </button>
-                      <button type="button" onClick={() => setRestore({ kind: "idle" })}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUninstallInstalled(false);
+                          setRestore({ kind: "idle" });
+                        }}
+                      >
                         {t("history.confirm_no")}
                       </button>
                     </div>
@@ -196,9 +246,9 @@ export default function History() {
                   )}
                 </div>
               )}
-              {batches(items).map(([n, list]) => (
+              {batches(items, tweaks).map(({ n, changes: list, tweaks: tweakList, ts }) => (
                 <section key={n} className="tier-card">
-                  <h3>{t("history.batch", { n, date: localTime(list[0].entry.ts) })}</h3>
+                  <h3>{t("history.batch", { n, date: localTime(ts) })}</h3>
                   <ul className="plan-rows">
                     {list.map((it) => (
                       <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
@@ -223,8 +273,26 @@ export default function History() {
                         )}
                       </li>
                     ))}
+                    {tweakList.map((it) => (
+                      <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
+                        <div className="plan-main">
+                          <strong>{it.label}</strong>
+                        </div>
+                        <span className="tag">{tweakStatusText(it)}</span>
+                        {tweakRestorable(it) && (
+                          <button
+                            type="button"
+                            aria-label={t("history.undo_aria", { name: it.label })}
+                            disabled={working}
+                            onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
+                          >
+                            {t("history.undo")}
+                          </button>
+                        )}
+                      </li>
+                    ))}
                   </ul>
-                  {list.some(restorable) && (
+                  {(list.some(restorable) || tweakList.some(tweakRestorable)) && (
                     <div className="restore-actions">
                       <button
                         type="button"

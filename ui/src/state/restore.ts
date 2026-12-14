@@ -31,16 +31,18 @@ export function lostMessage(stop: StopReason | null, lostText: string): string |
  * Restaura `target` con `writing` puesto mientras dura. Solo una restauración limpia resuelve la
  * parada guardada; una alerta nueva la sustituye, con el lote de la anterior o `fallbackBatch`.
  * Perder el móvil la deja como estaba. `texts.lostStopped`: se perdió a mitad;
- * `texts.lost`: no se pudo ni empezar.
+ * `texts.lost`: no se pudo ni empezar. `uninstallInstalled`: «todo» también desinstala las apps
+ * que instaló Globbie.
  */
 export async function runRestore(
   target: RestoreTarget,
   texts: { lostStopped: string; lost: string },
   fallbackBatch?: number,
+  uninstallInstalled = false,
 ): Promise<RestoreRun> {
   useStore.getState().setWriting(true);
   try {
-    const outcome = await restoreChanges(target);
+    const outcome = uninstallInstalled ? await restoreChanges(target, true) : await restoreChanges(target);
     const st = useStore.getState();
     if (restoreClean(outcome)) st.setLastStop(null);
     else if (isAlertStop(outcome.stopped)) st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? fallbackBatch);

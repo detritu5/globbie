@@ -6,6 +6,8 @@ import Backup from "./steps/Backup";
 import ConnectPhone from "./steps/ConnectPhone";
 import Debloat from "./steps/Debloat";
 import InstallApps from "./steps/InstallApps";
+import InstallerBypass from "./steps/InstallerBypass";
+import Notifications from "./steps/Notifications";
 import PreparePc from "./steps/PreparePc";
 import Report from "./steps/Report";
 import History from "./history/History";
@@ -73,8 +75,12 @@ export default function App() {
             <Backup />
           ) : step === "install_apps" ? (
             <InstallApps />
+          ) : step === "installer_bypass" ? (
+            <InstallerBypass />
           ) : step === "debloat" ? (
             <Debloat />
+          ) : step === "notifications" ? (
+            <Notifications />
           ) : step === "report" ? (
             <Report />
           ) : (

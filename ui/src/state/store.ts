@@ -95,8 +95,17 @@ interface Actions {
    * (o «Limpieza» si ese paso no hace falta en este móvil).
    */
   completeInstallApps: () => void;
-  /** Termina «Limpieza»: la marca hecha y deja activo el «Informe final». */
+  /** Termina «Quitar bloqueo del instalador»: lo marca hecho y deja activa la «Limpieza». */
+  completeInstallerBypass: () => void;
+  /** Termina «Limpieza»: la marca hecha y deja activas las «Notificaciones». */
   completeDebloat: () => void;
+  /**
+   * Termina «Notificaciones»: las marca hechas y deja activos los «Ajustes en el móvil»
+   * (o el «Informe final» si ese paso no hace falta en este móvil).
+   */
+  completeNotifications: () => void;
+  /** Vuelve al paso 4 (p. ej. falta InstallerX Revived): el paso 5 se vuelve a bloquear. */
+  backToInstallApps: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
   backToConnect: () => void;
 }
@@ -180,10 +189,28 @@ export const useStore = create<State & Actions>((set) => ({
         stepStatus: { ...s.stepStatus, install_apps: "done", [next]: "active" },
       };
     }),
+  completeInstallerBypass: () =>
+    set((s) => ({
+      step: "debloat",
+      stepStatus: { ...s.stepStatus, installer_bypass: "done", debloat: "active" },
+    })),
   completeDebloat: () =>
     set((s) => ({
-      step: "report",
-      stepStatus: { ...s.stepStatus, debloat: "done", report: "active" },
+      step: "notifications",
+      stepStatus: { ...s.stepStatus, debloat: "done", notifications: "active" },
+    })),
+  completeNotifications: () =>
+    set((s) => {
+      const next = s.stepStatus.phone_settings === "skipped" ? "report" : "phone_settings";
+      return {
+        step: next,
+        stepStatus: { ...s.stepStatus, notifications: "done", [next]: "active" },
+      };
+    }),
+  backToInstallApps: () =>
+    set((s) => ({
+      step: "install_apps",
+      stepStatus: { ...s.stepStatus, install_apps: "active", installer_bypass: "locked" },
     })),
   backToConnect: () =>
     set((s) => {
@@ -200,6 +227,8 @@ export const useStore = create<State & Actions>((set) => ({
           install_apps: after.install_apps,
           installer_bypass: after.installer_bypass,
           debloat: after.debloat,
+          notifications: after.notifications,
+          phone_settings: after.phone_settings,
           report: after.report,
         },
       };

@@ -13,6 +13,7 @@ import {
   type Level,
   type PlanItem,
   type RestoreTarget,
+  type TweakOutcome,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
@@ -232,6 +233,32 @@ function Results({ plan, outcome, level }: { plan: DebloatPlan; outcome: ApplyOu
   );
 }
 
+/** Paquetes de la capa 3 (segundo plano restringido) que quedaron limitados y los que no. */
+function layer3Counts(l3: TweakOutcome): { limited: number; failed: number } {
+  const state = new Map<string, boolean>();
+  for (const [tw, r] of l3.results) {
+    if (tw.kind !== "app_op") continue;
+    const ok = r.kind === "applied" || r.kind === "already_done";
+    state.set(tw.detail.package, (state.get(tw.detail.package) ?? true) && ok);
+  }
+  const all = [...state.values()];
+  return { limited: all.filter(Boolean).length, failed: all.filter((v) => !v).length };
+}
+
+/** Resumen corto de la capa 3: apps protegidas a las que se limitó el segundo plano. */
+function Layer3({ outcome }: { outcome: TweakOutcome | null }) {
+  if (!outcome) return null;
+  const { limited, failed } = layer3Counts(outcome);
+  if (limited === 0 && failed === 0) return null;
+  return (
+    <section className="tier-card layer3">
+      {limited > 0 && <p>{plural("debloat.layer3", limited)}</p>}
+      {failed > 0 && <p className="blocked-msg">{plural("debloat.layer3_failed", failed)}</p>}
+      <p className="muted">{t("debloat.layer3_hint")}</p>
+    </section>
+  );
+}
+
 export default function Debloat() {
   const level = useStore((s) => s.level);
   const lastStop = useStore((s) => s.lastStop);
@@ -434,6 +461,7 @@ export default function Debloat() {
         <>
           <RestoreResult restore={restore} alerted={showStop} />
           <Results plan={phase.plan} outcome={phase.outcome} level={level} />
+          <Layer3 outcome={phase.outcome.layer3} />
           {(stopped === null || restoreLeftPhoneOk(restore)) && (
             <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
               {t("debloat.report")}

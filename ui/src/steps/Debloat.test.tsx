@@ -198,7 +198,7 @@ test("la alerta roja ofrece restaurar el lote y nunca reiniciar", async () => {
     screen.getByText("La pantalla del sistema (barra de estado y ajustes rápidos) no está funcionando."),
   ).toBeInTheDocument();
   expect(screen.getByText("system_server se ha cerrado de golpe 3 veces después de los cambios.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con las notificaciones" })).not.toBeInTheDocument();
   // Ningún texto invita a reiniciar: solo «No reinicies».
   const text = (document.body.textContent ?? "").replaceAll("No reinicies", "");
   expect(text).not.toMatch(/reinici/i);
@@ -243,7 +243,7 @@ test("si falla el historial pide no reiniciar, restaurar todo y exportar los reg
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con las notificaciones" })).not.toBeInTheDocument();
   expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Restaurar todo" }));
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
@@ -284,7 +284,7 @@ test("si el móvil conectado no es el de la copia lo dice y vuelve a conectar", 
   expect(useStore.getState().step).toBe("connect");
 });
 
-test("muestra el progreso por lote y, sin alerta, lleva al informe final", async () => {
+test("muestra el progreso por lote y, sin alerta, lleva a las notificaciones", async () => {
   let finish!: (o: api.ApplyOutcome) => void;
   vi.mocked(api.applyDebloat).mockReturnValue(new Promise((r) => (finish = r)));
   setup("novato");
@@ -311,11 +311,49 @@ test("muestra el progreso por lote y, sin alerta, lleva al informe final", async
   const results = screen.getByRole("list", { name: "Resultado" });
   expect(within(results).getByText("Desinstalada")).toBeInTheDocument();
   expect(within(results).getByText("Protegida por el sistema")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Ver el informe final" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continuar con las notificaciones" }));
   const s = useStore.getState();
   expect(s.stepStatus.debloat).toBe("done");
-  expect(s.stepStatus.report).toBe("active");
-  expect(s.step).toBe("report");
+  expect(s.stepStatus.notifications).toBe("active");
+  expect(s.step).toBe("notifications");
+});
+
+function layer3Outcome(layer3: api.TweakOutcome | null): api.ApplyOutcome {
+  return { ...ok(["com.facebook.appmanager"]), layer3 };
+}
+const bg = (pkg: string, op: api.AppOp): api.Tweak => ({
+  kind: "app_op",
+  detail: { package: pkg, op, mode: "ignore" },
+});
+
+test("debloat_shows_layer3_result", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(
+    layer3Outcome({
+      results: [
+        [bg("com.a", "RUN_IN_BACKGROUND"), { kind: "applied" }],
+        [bg("com.b", "RUN_ANY_IN_BACKGROUND"), { kind: "failed", detail: "boom" }],
+        [bg("com.a", "RUN_ANY_IN_BACKGROUND"), { kind: "applied" }],
+        [bg("com.c", "RUN_IN_BACKGROUND"), { kind: "already_done" }],
+        [bg("com.b", "RUN_IN_BACKGROUND"), { kind: "applied" }],
+      ],
+      batches: [2],
+      stopped: null,
+      last_postcheck: { problems: [] },
+    }),
+  );
+  setup("novato");
+  await applyAndConfirm(3);
+  // com.a y com.c limitadas del todo; com.b falló en una de las dos órdenes.
+  expect(await screen.findByText("Segundo plano limitado en 2 apps protegidas por el sistema.")).toBeInTheDocument();
+  expect(screen.getByText("1 app protegida no se pudo limitar.")).toBeInTheDocument();
+});
+
+test("sin capa 3 no se muestra su resumen", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(layer3Outcome(null));
+  setup("novato");
+  await applyAndConfirm(3);
+  await screen.findByRole("list", { name: "Resultado" });
+  expect(screen.queryByText(/Segundo plano limitado/)).not.toBeInTheDocument();
 });
 
 test("con una alerta roja pendiente no prepara otro plan; restaurar bien la resuelve", async () => {
@@ -388,7 +426,7 @@ test("una restauración con paquetes que no vuelven deja la alerta y no lleva al
   expect(useStore.getState().lastStop).toEqual(stop);
   expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
   expect(screen.queryByText("El móvil ha pasado la comprobación después de restaurar.")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con las notificaciones" })).not.toBeInTheDocument();
 });
 
 test("mientras se aplica, el historial no se puede abrir (writing)", async () => {
