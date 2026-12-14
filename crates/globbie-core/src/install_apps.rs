@@ -2,7 +2,7 @@
 //! los archivos que arrastra el usuario (`.apk`, `.apkm`, `.apks`) también.
 
 use std::collections::BTreeSet;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -235,7 +235,25 @@ fn lost() -> InstallResult {
 
 /// Instala los archivos y, si el móvil confirma que están los `packages`, da `Installed`.
 /// `Err(())` = se perdió el móvil.
-fn install_files(adb: &Adb, files: &[PathBuf], packages: &[String]) -> Result<InstallResult, ()> {
+/// También devuelve los paquetes que no estaban antes en el móvil: solo esos son de Globbie.
+fn install_files(
+    adb: &Adb,
+    files: &[PathBuf],
+    packages: &[String],
+) -> Result<(InstallResult, Vec<String>), ()> {
+    let mut new_packages = Vec::new();
+    for p in packages {
+        match adb.package_state(p) {
+            Ok(st) if !st.installed => new_packages.push(p.clone()),
+            Ok(_) => {}
+            Err(AdbError::DeviceLost(_)) => return Err(()),
+            Err(e) => return Ok((InstallResult::Failed(e.to_string()), vec![])),
+        }
+    }
+    install_checked(adb, files, packages).map(|r| (r, new_packages))
+}
+
+fn install_checked(adb: &Adb, files: &[PathBuf], packages: &[String]) -> Result<InstallResult, ()> {
     let out = match try_install(adb, files) {
         Ok(Some(out)) => out,
         Ok(None) => return Ok(InstallResult::NotConfirmedOnPhone),
@@ -365,14 +383,16 @@ pub fn install_github(
             }
         };
         report("Instalando en el móvil", None);
-        let result = match install_files(adb, &files, &job.packages) {
+        let (result, new_packages) = match install_files(adb, &files, &job.packages) {
             Ok(r) => r,
             Err(()) => {
                 device_lost = true;
-                lost()
+                (lost(), vec![])
             }
         };
         if result == InstallResult::Installed {
+            // Solo se anotan los paquetes que no estaban antes: una actualización sobre una app
+            // del usuario no es de Globbie y «Restaurar todo» no debe quitarla.
             // La carpeta de la descarga lleva la versión: `<cache>/<app>/<versión>/<apk>`.
             let tag = files
                 .first()
@@ -380,7 +400,7 @@ pub fn install_github(
                 .and_then(|d| d.file_name())
                 .map(|t| t.to_string_lossy().into_owned());
             let source = format!("github:{}", job.repo);
-            for p in &job.packages {
+            for p in &new_packages {
                 record(journal, session, p, &source, tag.as_deref())?;
             }
         }
@@ -389,21 +409,63 @@ pub fn install_github(
     Ok(results)
 }
 
-/// Saca de un `.apkm`/`.apks` los `.apk` de la raíz (la base y sus divisiones). `None` si el
-/// archivo no es un ZIP legible o está cifrado.
-fn extract_splits(file: &Path, dest: &Path) -> io::Result<Option<Vec<PathBuf>>> {
+/// Tope de bytes que se extraen de un `.apkm`/`.apks` (una bomba ZIP no llena el disco).
+const MAX_EXTRACT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Tope de `.apk` en la raíz de un `.apkm`/`.apks`.
+const MAX_EXTRACT_APKS: usize = 64;
+const TOO_BIG_ES: &str = "El archivo es demasiado grande o tiene demasiadas piezas.";
+
+#[derive(Debug)]
+pub(crate) enum ExtractError {
+    Unreadable,
+    TooBig,
+    Io(io::Error),
+}
+
+impl From<io::Error> for ExtractError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// Saca de un `.apkm`/`.apks` los `.apk` de la raíz (la base y sus divisiones), con tope de
+/// bytes y de piezas. Si falla por lo que sea, `dest` se borra.
+fn extract_splits(file: &Path, dest: &Path) -> Result<Vec<PathBuf>, ExtractError> {
+    extract_splits_limited(file, dest, MAX_EXTRACT_BYTES, MAX_EXTRACT_APKS)
+}
+
+pub(crate) fn extract_splits_limited(
+    file: &Path,
+    dest: &Path,
+    max_bytes: u64,
+    max_apks: usize,
+) -> Result<Vec<PathBuf>, ExtractError> {
     let Ok(mut zip) = zip::ZipArchive::new(std::fs::File::open(file)?) else {
-        return Ok(None);
+        return Err(ExtractError::Unreadable);
     };
     // Sin restos de una instalación anterior del mismo nombre.
     if dest.exists() {
         std::fs::remove_dir_all(dest)?;
     }
     std::fs::create_dir_all(dest)?;
+    let result = extract_entries(&mut zip, dest, max_bytes, max_apks);
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(dest);
+    }
+    result
+}
+
+fn extract_entries(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    dest: &Path,
+    max_bytes: u64,
+    max_apks: usize,
+) -> Result<Vec<PathBuf>, ExtractError> {
     let mut out = BTreeSet::new();
+    let mut total = 0u64;
     for i in 0..zip.len() {
-        let Ok(mut entry) = zip.by_index(i) else {
-            return Ok(None);
+        let Ok(entry) = zip.by_index(i) else {
+            return Err(ExtractError::Unreadable);
         };
         let name = entry.name().to_string();
         if entry.is_dir() || name.contains('/') || name.contains('\\') {
@@ -412,14 +474,22 @@ fn extract_splits(file: &Path, dest: &Path) -> io::Result<Option<Vec<PathBuf>>> 
         if !name.to_lowercase().ends_with(".apk") {
             continue;
         }
+        if out.len() >= max_apks {
+            return Err(ExtractError::TooBig);
+        }
+        // Se lee como mucho lo que queda de tope más uno: lo que declare el ZIP no manda.
+        let room = max_bytes - total;
+        let mut limited = entry.take(room + 1);
         let path = dest.join(safe_component(&name));
         let mut f = std::fs::File::create(&path)?;
-        if io::copy(&mut entry, &mut f).is_err() {
-            return Ok(None);
+        let n = io::copy(&mut limited, &mut f).map_err(|_| ExtractError::Unreadable)?;
+        if n > room {
+            return Err(ExtractError::TooBig);
         }
+        total += n;
         out.insert(path);
     }
-    Ok(Some(out.into_iter().collect()))
+    Ok(out.into_iter().collect())
 }
 
 fn third_party(adb: &Adb) -> Result<BTreeSet<String>, AdbError> {
@@ -448,12 +518,14 @@ pub fn install_dropped(
             let dest = work
                 .join("dropped")
                 .join(safe_component(stem.as_deref().unwrap_or("archivo")));
-            match extract_splits(file, &dest)? {
-                None => return failed(UNREADABLE_ES),
-                Some(f) if f.is_empty() => {
+            match extract_splits(file, &dest) {
+                Err(ExtractError::Io(e)) => return Err(e),
+                Err(ExtractError::Unreadable) => return failed(UNREADABLE_ES),
+                Err(ExtractError::TooBig) => return failed(TOO_BIG_ES),
+                Ok(f) if f.is_empty() => {
                     return failed("Este archivo no contiene ningún APK que instalar.")
                 }
-                Some(f) => f,
+                Ok(f) => f,
             }
         }
         _ => return failed("Solo se pueden instalar archivos .apk, .apkm o .apks."),
@@ -501,6 +573,7 @@ mod tests {
         devices_ready, fixture_runner, fx, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
     };
     use std::io::Write;
+    use zip::unstable::write::FileOptionsExt;
 
     const SOLCUBE: &str = "com.herrkaizer.solcube";
     const PLUCK: &str = "com.thebuildshelf.pluck";
@@ -888,5 +961,130 @@ mod tests {
         let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &txt, &work).unwrap();
         assert!(matches!(res, InstallResult::Failed(_)));
         assert_eq!(env.sim.writes().len(), 1);
+    }
+
+    #[test]
+    fn update_over_existing_app_is_not_journaled() {
+        let env = Env::new();
+        // Shevery ya estaba en el móvil: se actualiza, pero no es de Globbie.
+        env.sim.queue_install(CommandOutput::ok("Success\n"), &[]);
+        let http = with_release(FakeHttp::new(), "HmnDev-Tech/shevery", "shevery.apk");
+        let mut journal = env.journal();
+        let out = env.github(&http, &mut journal, &["shevery"]);
+        assert_eq!(out[0].1, InstallResult::Installed);
+        assert!(journal.installs().is_empty());
+    }
+
+    fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+        let f = std::fs::File::create(path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, body) in entries {
+            z.start_file(*name, opts).unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn hostile_entries_never_leave_the_dropped_folder() {
+        let env = Env::new();
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &["com.example.h"]);
+        let file = env.dir.path().join("..apkm");
+        write_zip(
+            &file,
+            &[
+                ("../evil.apk", b"x"),
+                ("sub/x.apk", b"x"),
+                ("a\\b.apk", b"x"),
+                ("/abs.apk", b"x"),
+                ("base.apk", b"base"),
+            ],
+        );
+        let work = env.dir.path().join("work");
+        let mut journal = env.journal();
+        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &file, &work).unwrap();
+        assert_eq!(res, InstallResult::Installed);
+        // El nombre `..` se sanea a `_`; solo la base de la raíz se instala.
+        let dir = work.join("dropped/_");
+        assert_eq!(
+            env.sim.writes(),
+            [format!("install -r {}", dir.join("base.apk").display())]
+        );
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["base.apk"]);
+        assert!(!env.dir.path().join("evil.apk").exists());
+        assert!(!work.join("evil.apk").exists());
+        assert!(!work.join("dropped/evil.apk").exists());
+        assert!(!Path::new("/abs.apk").exists());
+        // Todo lo creado bajo `work` está dentro de `dropped/_`.
+        let top: Vec<_> = std::fs::read_dir(work.join("dropped")).unwrap().collect();
+        assert_eq!(top.len(), 1);
+    }
+
+    #[test]
+    fn archive_without_apks_or_encrypted_is_rejected() {
+        let env = Env::new();
+        let work = env.dir.path().join("work");
+        let mut journal = env.journal();
+        let empty = env.dir.path().join("vacio.apks");
+        write_zip(&empty, &[("info.json", b"{}"), ("sub/a.apk", b"x")]);
+        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &empty, &work).unwrap();
+        assert_eq!(
+            res,
+            InstallResult::Failed("Este archivo no contiene ningún APK que instalar.".into())
+        );
+        // Entrada cifrada: no se puede leer.
+        let enc = env.dir.path().join("cifrado.apkm");
+        {
+            let f = std::fs::File::create(&enc).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let opts =
+                zip::write::SimpleFileOptions::default().with_deprecated_encryption(b"clave");
+            z.start_file("base.apk", opts).unwrap();
+            z.write_all(b"secreto").unwrap();
+            z.finish().unwrap();
+        }
+        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &enc, &work).unwrap();
+        assert_eq!(res, InstallResult::Failed(UNREADABLE_ES.into()));
+        assert!(!work.join("dropped/cifrado").exists());
+        assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn extraction_caps_bytes_and_pieces_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.apkm");
+        write_zip(
+            &file,
+            &[
+                ("a.apk", &[1u8; 600]),
+                ("b.apk", &[2u8; 600]),
+                ("c.apk", b"c"),
+            ],
+        );
+        let dest = dir.path().join("out");
+        // Cabe todo.
+        assert_eq!(
+            extract_splits_limited(&file, &dest, 2000, 3).unwrap().len(),
+            3
+        );
+        // Demasiados bytes: el tope se aplica a lo realmente extraído.
+        assert!(matches!(
+            extract_splits_limited(&file, &dest, 1000, 64),
+            Err(ExtractError::TooBig)
+        ));
+        assert!(!dest.exists());
+        // Demasiadas piezas.
+        assert!(matches!(
+            extract_splits_limited(&file, &dest, 2000, 2),
+            Err(ExtractError::TooBig)
+        ));
+        assert!(!dest.exists());
     }
 }
