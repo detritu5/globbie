@@ -386,5 +386,9 @@
   "notif.rules_failed": "No se ha podido cargar la lista completa de apps para las reglas manuales.",
   "notif.manual_partial": "Esta es una lista parcial (solo las apps que ya estaban fuera del ahorro de batería). Reintenta para ver la lista completa antes de seguir.",
   "notif.remove_aria": "Quitar {name}",
-  "notif.apply_failed_extra": "Puede que alguna app añadida no esté instalada o no sea una app de terceros."
+  "notif.apply_failed_extra": "Puede que alguna app añadida no esté instalada o no sea una app de terceros.",
+  "notif.checking": "Comprobando…",
+  "notif.retry_failed": "Ha vuelto a fallar: {detail}",
+  "notif.continue_partial": "Continuar con la lista parcial",
+  "notif.manual_partial_missing": "Es una lista parcial: pueden faltar apps. Si sigues así, apunta las apps que blindaste y ponles a mano las 4 reglas en el paso siguiente."
 }

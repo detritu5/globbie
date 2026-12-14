@@ -226,3 +226,26 @@ test("si apply_notifications falla con apps añadidas sugiere que quizá no est�
   expect(await screen.findByText(/No se han podido aplicar los cambios/)).toBeInTheDocument();
   expect(screen.getByText(/alguna app añadida no esté instalada/)).toBeInTheDocument();
 });
+
+test("si Reintentar vuelve a fallar lo dice con el detalle y deja continuar con la lista parcial", async () => {
+  vi.mocked(api.applyNotifications).mockResolvedValue(outcome(["com.whatsapp", "org.telegram.messenger"]));
+  let fail!: (e: unknown) => void;
+  vi.mocked(api.manualRules)
+    .mockRejectedValueOnce("sin diario")
+    .mockReturnValueOnce(new Promise((_, rej) => (fail = rej)));
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Blindar 2 apps" }));
+  const section = (await screen.findByText("Reglas manuales para el paso «Ajustes en el móvil»")).closest("section")!;
+  // Antes de reintentar no hay salida.
+  expect(within(section).queryByRole("button", { name: "Continuar con la lista parcial" })).not.toBeInTheDocument();
+  fireEvent.click(within(section).getByRole("button", { name: "Reintentar" }));
+  // Mientras comprueba, el botón está desactivado y lo dice.
+  expect(within(section).getByRole("button", { name: "Comprobando…" })).toBeDisabled();
+  fail("disco lleno");
+  expect(await within(section).findByText(/Ha vuelto a fallar: disco lleno/)).toBeInTheDocument();
+  expect(within(section).getByText(/pueden faltar apps/)).toBeInTheDocument();
+  expect(within(section).getByRole("button", { name: "Reintentar" })).toBeEnabled();
+  fireEvent.click(within(section).getByRole("button", { name: "Continuar con la lista parcial" }));
+  await waitFor(() => expect(api.markStep).toHaveBeenCalledWith("notifications", "done"));
+  await waitFor(() => expect(useStore.getState().step).toBe("phone_settings"));
+});

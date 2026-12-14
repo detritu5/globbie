@@ -106,6 +106,9 @@ export default function Notifications() {
   const [gate, setGate] = useState<Gate>();
   const [gateError, setGateError] = useState(false);
   const [markError, setMarkError] = useState<string>();
+  /** Reintento de `manual_rules` en marcha, y el detalle si el último reintento falló. */
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string>();
   const busy = useRef(false);
   const loadId = useRef(0);
   const mounted = useRef(true);
@@ -237,14 +240,19 @@ export default function Notifications() {
   };
 
   const retryRules = async () => {
+    setRetrying(true);
+    setRetryError(undefined);
     try {
       const rules = await manualRules();
       if (!mounted.current) return;
       setPhase((ph) =>
         ph.kind === "done" ? { ...ph, rules: mergeRules(rules, ph.plan), rulesFailed: false } : ph,
       );
-    } catch {
+    } catch (e) {
       // Se queda el aviso: la lista sigue siendo parcial.
+      if (mounted.current) setRetryError(detail(e));
+    } finally {
+      if (mounted.current) setRetrying(false);
     }
   };
 
@@ -468,12 +476,20 @@ export default function Notifications() {
               {phase.rulesFailed && (
                 <div role="alert" className="debloat-warn">
                   <p>{t("notif.rules_failed")}</p>
-                  <button type="button" onClick={() => void retryRules()}>
-                    {t("notif.retry")}
+                  {retryError !== undefined && <p>{t("notif.retry_failed", { detail: retryError })}</p>}
+                  <button type="button" disabled={retrying} onClick={() => void retryRules()}>
+                    {retrying ? t("notif.checking") : t("notif.retry")}
                   </button>
+                  {retryError !== undefined && (
+                    <button type="button" disabled={retrying || !gate?.open || alerted || working} onClick={() => void proceed()}>
+                      {t("notif.continue_partial")}
+                    </button>
+                  )}
                 </div>
               )}
-              <p className="muted">{t(phase.rulesFailed ? "notif.manual_partial" : "notif.manual_hint")}</p>
+              <p className="muted">
+                {t(phase.rulesFailed ? (retryError !== undefined ? "notif.manual_partial_missing" : "notif.manual_partial") : "notif.manual_hint")}
+              </p>
               <ul>
                 {phase.rules.map((r) => (
                   <li key={r.package}>{r.name ?? r.package}</li>
