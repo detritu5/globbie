@@ -77,12 +77,13 @@ test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
   expect(installer).toHaveAttribute("data-status", "skipped");
   expect(within(installer).getByText("No hace falta en este móvil")).toBeInTheDocument();
   expect(within(installer).queryByText("Próximamente")).not.toBeInTheDocument();
-  for (const label of ["Instalar apps", "Notificaciones", "Ajustes en el móvil"]) {
+  expect(screen.getByText("Instalar apps").closest("li")).toHaveAttribute("data-status", "active");
+  for (const label of ["Notificaciones", "Ajustes en el móvil"]) {
     const li = screen.getByText(label).closest("li")!;
     expect(li).toHaveAttribute("data-status", "locked");
     expect(within(li).getByText("Próximamente")).toBeInTheDocument();
   }
-  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("data-status", "active");
+  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("data-status", "locked");
 });
 
 test("con ajustes de instalador el paso 5 sigue como 'Próximamente'", () => {

@@ -61,3 +61,23 @@ test("la copia de otro móvil también olvida la parada", () => {
   useStore.getState().setDevice({ ...a57, serial: "RFOTHER999" });
   expect(useStore.getState().lastStop).toBeNull();
 });
+
+test("completeInstallApps deja activo el paso 5, o la limpieza si el paso 5 no hace falta", () => {
+  const summary = (installer_step: boolean) =>
+    ({ serial: "S", installer_step, writes_allowed: true }) as never;
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup(summary(true));
+  useStore.getState().completeInstallApps();
+  let s = useStore.getState();
+  expect(s.step).toBe("installer_bypass");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("active");
+
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup(summary(false));
+  useStore.getState().completeInstallApps();
+  s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+});

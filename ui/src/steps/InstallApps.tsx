@@ -1,0 +1,545 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  DEVICE_LOST_PREFIX,
+  getGuide,
+  installApps,
+  installDropped,
+  installPlan,
+  keyboardChoices,
+  markStep,
+  onAppInstallProgress,
+  onFileDrop,
+  openPlayStore,
+  packageInstalled,
+  setKeyboard,
+  stepGate,
+  type AppInstallProgress,
+  type AppInstallResult,
+  type AppRow,
+  type Gate,
+  type InstallPlan,
+  type KeyboardChoice,
+  type Level,
+} from "../api";
+import LostPanel from "../components/LostPanel";
+import SlideViewer from "../guides/SlideViewer";
+import type { GuideDto } from "../guides/types";
+import { t } from "../i18n/t";
+import { detail } from "../state/errors";
+import { useStore } from "../state/store";
+
+const RECORDERS = ["shizucallrecorder", "callvault"];
+const GOOGLE_GUIDE = "servicios-google";
+const POLL_MS = 3000;
+/** 5 minutos de comprobaciones cada 3 s. */
+const POLL_MAX = 100;
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "failed"; detail: string }
+  | { kind: "lost"; message: string }
+  | { kind: "ready"; plan: InstallPlan };
+
+/** El evento `install-progress` también lo usa el paso 1 ({downloaded,total}): se ignora. */
+function isStepProgress(p: unknown): p is AppInstallProgress {
+  return typeof p === "object" && p !== null && "id" in p && "phase" in p;
+}
+
+function progressText(p: AppInstallProgress): string {
+  if (p.phase === "download") {
+    const [got, total] = p.bytes ?? [0, null];
+    return total ? t("install.phase.download", { pct: Math.round((got / total) * 100) }) : t("install.phase.download_wait");
+  }
+  if (p.phase === "install") return t("install.phase.install");
+  return t("install.phase.other", { phase: p.phase });
+}
+
+function rowStatus(r: AppRow): string | null {
+  if (r.status === "installed") return t("install.already");
+  if (r.status === "disabled") return t("install.disabled");
+  return null;
+}
+
+type PlayState = "idle" | "polling" | "installed" | "timeout";
+
+/** Una app de Google: abre Play Store en el móvil y pregunta cada 3 s hasta 5 minutos. */
+function GoogleRow({ row, onInstalled }: { row: AppRow; onInstalled: () => void }) {
+  const [state, setState] = useState<PlayState>(row.status === "installed" ? "installed" : "idle");
+  const [error, setError] = useState<string>();
+  const pkg = row.packages[0];
+
+  useEffect(() => {
+    if (state !== "polling") return;
+    let ticks = 0;
+    let alive = true;
+    const timer = setInterval(() => {
+      const last = ++ticks >= POLL_MAX;
+      packageInstalled(pkg)
+        .then((yes) => {
+          if (!alive) return;
+          if (yes) {
+            alive = false;
+            clearInterval(timer);
+            setState("installed");
+            onInstalled();
+          } else if (last) {
+            setState("timeout");
+          }
+        })
+        .catch(() => {
+          if (alive && last) setState("timeout");
+        });
+    }, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [state, pkg, onInstalled]);
+
+  const open = async () => {
+    setError(undefined);
+    try {
+      await openPlayStore(pkg);
+      setState("polling");
+    } catch (e) {
+      setError(detail(e));
+    }
+  };
+
+  return (
+    <li className="plan-row">
+      <div className="plan-main">
+        <strong>{row.name}</strong>
+        {state === "polling" && <p className="muted">{t("install.play_waiting")}</p>}
+        {state === "timeout" && <p className="muted">{t("install.play_timeout")}</p>}
+        {error && <p className="blocked-msg">{error}</p>}
+      </div>
+      {state === "installed" ? (
+        <span className="tag">{t("install.play_installed")}</span>
+      ) : state === "timeout" ? (
+        <button type="button" onClick={() => setState("polling")}>
+          {t("install.play_recheck")}
+        </button>
+      ) : (
+        <button type="button" disabled={state === "polling"} onClick={() => void open()}>
+          {t("install.play_open")}
+        </button>
+      )}
+    </li>
+  );
+}
+
+export default function InstallApps() {
+  const level: Level = useStore((s) => s.level);
+  const device = useStore((s) => s.device);
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [gate, setGate] = useState<Gate>();
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [recorder, setRecorder] = useState<string>("");
+  const [ack, setAck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<Record<string, AppInstallProgress>>({});
+  const [results, setResults] = useState<Record<string, AppInstallResult>>({});
+  const [installError, setInstallError] = useState<string>();
+  const [guide, setGuide] = useState<GuideDto>();
+  const [keyboards, setKeyboards] = useState<KeyboardChoice[]>([]);
+  const [keyboardMsg, setKeyboardMsg] = useState<string>();
+  const [dropped, setDropped] = useState<{ name: string; result: AppInstallResult }[]>([]);
+  const [dropError, setDropError] = useState<string>();
+  const mounted = useRef(true);
+
+  const refreshGate = useCallback(async () => {
+    try {
+      const g = await stepGate("install_apps");
+      if (mounted.current) setGate(g);
+    } catch {
+      /* sin puerta no se puede continuar */
+    }
+  }, []);
+
+  const refreshKeyboards = useCallback(async () => {
+    try {
+      const k = await keyboardChoices();
+      if (mounted.current) setKeyboards(k);
+    } catch {
+      if (mounted.current) setKeyboards([]);
+    }
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const plan = await installPlan();
+      if (!mounted.current) return;
+      setPhase({ kind: "ready", plan });
+      setChecked(
+        (prev) => new Set([...prev, ...plan.rows.filter((r) => r.source === "github" && r.preselected).map((r) => r.id)]),
+      );
+    } catch (e) {
+      if (!mounted.current) return;
+      const msg = detail(e);
+      setPhase(msg.startsWith(DEVICE_LOST_PREFIX) ? { kind: "lost", message: msg } : { kind: "failed", detail: msg });
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    void refreshGate();
+    void refreshKeyboards();
+    return () => {
+      mounted.current = false;
+    };
+  }, [load, refreshGate, refreshKeyboards]);
+
+  // Avance de la descarga e instalación (se suelta al salir de la pantalla).
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    onAppInstallProgress((p) => {
+      if (isStepProgress(p)) setProgress((prev) => ({ ...prev, [p.id]: p }));
+    })
+      .then((un) => {
+        if (cancelled) un();
+        else unlisten = un;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const gmsOff = phase.kind === "ready" && !phase.plan.gms_enabled;
+  const profileId = device && "profile_match" in device && device.profile_match.kind !== "no_profile"
+    ? device.profile_match.profile_id
+    : undefined;
+
+  // La guía de los servicios de Google solo hace falta con ellos apagados.
+  useEffect(() => {
+    if (!gmsOff || !profileId) return;
+    let cancelled = false;
+    getGuide(profileId, GOOGLE_GUIDE)
+      .then((g) => {
+        if (!cancelled) setGuide(g);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [gmsOff, profileId]);
+
+  // Soltar un .apk/.apkm/.apks sobre la ventana.
+  const dropping = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    onFileDrop(async (paths) => {
+      if (dropping.current) return;
+      dropping.current = true;
+      setDropError(undefined);
+      try {
+        for (const path of paths) {
+          const [pkg, result] = await installDropped(path);
+          const name = pkg ?? path.split(/[\\/]/).pop() ?? t("install.dropped_unknown");
+          if (mounted.current) setDropped((d) => [...d, { name, result }]);
+        }
+        if (mounted.current) {
+          void load();
+          void refreshGate();
+        }
+      } catch (e) {
+        if (mounted.current) setDropError(detail(e));
+      } finally {
+        dropping.current = false;
+      }
+    })
+      .then((un) => {
+        if (cancelled) un();
+        else unlisten = un;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [load, refreshGate]);
+
+  if (phase.kind === "loading") return <p className="muted">{t("install.loading")}</p>;
+  if (phase.kind === "lost") return <LostPanel message={phase.message} />;
+  if (phase.kind === "failed") {
+    return (
+      <div role="alert">
+        <p>{t("install.plan_failed")}</p>
+        <p className="muted">{t("debloat.failed_detail", { detail: phase.detail })}</p>
+        <button type="button" onClick={() => void load()}>
+          {t("install.retry")}
+        </button>
+      </div>
+    );
+  }
+
+  const { plan } = phase;
+  const novato = level === "novato";
+  const github = plan.rows.filter((r) => r.source === "github");
+  const google = plan.rows.filter((r) => r.source === "google");
+  // CallVault solo en Avanzado (el PC ya lo filtra; aquí se repite por seguridad).
+  const optional = plan.rows.filter(
+    (r) => r.source === "optional" && (r.id !== "callvault" || level === "avanzado"),
+  );
+  const recorders = optional.filter((r) => RECORDERS.includes(r.id));
+  const otherOptional = optional.filter((r) => !RECORDERS.includes(r.id));
+  const chosenRecorder = recorders.find((r) => r.id === recorder);
+  const isCallVault = recorder === "callvault";
+
+  const ids = [
+    ...github.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
+    ...otherOptional.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
+    ...(chosenRecorder && chosenRecorder.status !== "installed" ? [chosenRecorder.id] : []),
+  ];
+  const canInstall = !busy && ids.length > 0 && (!isCallVault || ack);
+
+  const toggle = (id: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const install = async () => {
+    setBusy(true);
+    setInstallError(undefined);
+    setProgress({});
+    useStore.getState().setWriting(true);
+    try {
+      const out = await installApps(ids);
+      if (!mounted.current) return;
+      setResults((prev) => ({ ...prev, ...Object.fromEntries(out) }));
+      await load();
+      await refreshGate();
+      await refreshKeyboards();
+    } catch (e) {
+      if (mounted.current) setInstallError(detail(e));
+    } finally {
+      useStore.getState().setWriting(false);
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  const chooseKeyboard = async (id: string) => {
+    setKeyboardMsg(undefined);
+    try {
+      const out = await setKeyboard(id);
+      const failed = out.stopped !== null || out.results.some(([, r]) => r.kind !== "applied" && r.kind !== "already_done");
+      if (mounted.current) setKeyboardMsg(failed ? t("install.keyboard_failed") : t("install.keyboard_done"));
+    } catch (e) {
+      if (mounted.current) setKeyboardMsg(`${t("install.keyboard_failed")} ${detail(e)}`);
+    }
+    await refreshKeyboards();
+    await refreshGate();
+  };
+
+  const proceed = async () => {
+    try {
+      await markStep("install_apps", "done");
+      useStore.getState().completeInstallApps();
+    } catch (e) {
+      useStore.getState().setError(detail(e));
+    }
+  };
+
+  const official = keyboards.find((k) => k.official);
+  const keyboardRows = novato && official ? [official] : keyboards;
+
+  return (
+    <div className="install-apps">
+      <section className="tier-card">
+        <h3>{t("install.tools")}</h3>
+        <p className="muted">{t("install.tools_intro")}</p>
+        <ul className="plan-rows">
+          {github.map((r) => {
+            const done = rowStatus(r);
+            const res = results[r.id];
+            const prog = progress[r.id];
+            return (
+              <li key={r.id} className="plan-row">
+                <div className="plan-main">
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      aria-label={r.name}
+                      checked={r.status === "installed" ? false : checked.has(r.id)}
+                      disabled={novato || busy || r.status === "installed"}
+                      onChange={() => toggle(r.id)}
+                    />
+                    <strong>{r.name}</strong>
+                  </label>
+                  {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
+                  {res && <p className={res.kind === "installed" || res.kind === "already_installed" ? "muted" : "blocked-msg"}>{res.message}</p>}
+                </div>
+                {done && <span className="tag">{done}</span>}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="muted">{t("install.notice")}</p>
+        {(novato || optional.length === 0) && (
+          <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
+            {busy ? t("install.installing") : t("install.button")}
+          </button>
+        )}
+        {installError && <p role="alert" className="blocked-msg">{installError}</p>}
+      </section>
+
+      {!novato && optional.length > 0 && (
+        <section className="tier-card">
+          <h3>{t("install.optional")}</h3>
+          <p className="muted">{t("install.optional_intro")}</p>
+          <ul className="plan-rows">
+            {otherOptional.map((r) => (
+              <li key={r.id} className="plan-row">
+                <div className="plan-main">
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      aria-label={r.name}
+                      checked={r.status === "installed" ? false : checked.has(r.id)}
+                      disabled={busy || r.status === "installed"}
+                      onChange={() => toggle(r.id)}
+                    />
+                    <strong>{r.name}</strong>
+                  </label>
+                  {r.warning && <p className="muted">{r.warning}</p>}
+                  {results[r.id] && <p className="muted">{results[r.id].message}</p>}
+                </div>
+                {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
+              </li>
+            ))}
+          </ul>
+          {recorders.length > 0 && (
+            <fieldset disabled={busy}>
+              <legend>{t("install.recorder")}</legend>
+              <label className="toggle">
+                <input
+                  type="radio"
+                  name="recorder"
+                  aria-label={t("install.recorder_none")}
+                  checked={recorder === ""}
+                  onChange={() => {
+                    setRecorder("");
+                    setAck(false);
+                  }}
+                />
+                {t("install.recorder_none")}
+              </label>
+              {recorders.map((r) => (
+                <label key={r.id} className="toggle">
+                  <input
+                    type="radio"
+                    name="recorder"
+                    aria-label={r.name}
+                    checked={recorder === r.id}
+                    onChange={() => {
+                      setRecorder(r.id);
+                      setAck(false);
+                    }}
+                  />
+                  {r.name}
+                  {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
+                </label>
+              ))}
+              {chosenRecorder?.warning && <p className="blocked-msg">{chosenRecorder.warning}</p>}
+              {isCallVault && (
+                <label className="toggle">
+                  <input type="checkbox" checked={ack} onChange={() => setAck(!ack)} />
+                  {t("install.ack")}
+                </label>
+              )}
+              {chosenRecorder && results[chosenRecorder.id] && <p className="muted">{results[chosenRecorder.id].message}</p>}
+            </fieldset>
+          )}
+          <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
+            {busy ? t("install.installing") : t("install.button")}
+          </button>
+        </section>
+      )}
+
+      <section className="tier-card">
+        <h3>{t("install.google")}</h3>
+        {gmsOff ? (
+          <>
+            <p className="muted">{t("install.google_off")}</p>
+            {guide && <SlideViewer guide={guide} level={level} onFinish={() => {}} />}
+            <button type="button" className="primary" onClick={() => void load()}>
+              {t("install.google_activated")}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="muted">{t("install.google_intro")}</p>
+            <ul className="plan-rows">
+              {google.map((r) => (
+                <GoogleRow key={r.id} row={r} onInstalled={() => void refreshGate()} />
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="tier-card drop-zone">
+        <h3>{t("install.drop_title")}</h3>
+        <p className="muted">{t("install.drop")}</p>
+        {dropped.map((d, i) => (
+          <p key={`${d.name}${i}`} className={d.result.kind === "installed" || d.result.kind === "already_installed" ? "muted" : "blocked-msg"}>
+            {d.result.message}
+          </p>
+        ))}
+        {dropError && <p role="alert" className="blocked-msg">{dropError}</p>}
+      </section>
+
+      {keyboardRows.length > 0 && (
+        <section className="tier-card">
+          <h3>{t("install.keyboard")}</h3>
+          <p className="muted">{t("install.keyboard_intro")}</p>
+          <ul className="plan-rows">
+            {keyboardRows.map((k) => (
+              <li key={k.id} className="plan-row">
+                <div className="plan-main">
+                  <strong>{k.official ? k.label : t("install.keyboard_other")}</strong>
+                  {!novato && (
+                    <p className="muted">
+                      <code>{k.id}</code>
+                    </p>
+                  )}
+                </div>
+                {k.is_default ? (
+                  <span className="tag">{t("install.keyboard_default")}</span>
+                ) : (
+                  <button type="button" onClick={() => void chooseKeyboard(k.id)}>
+                    {novato && k.official ? t("install.keyboard_set") : t("install.keyboard_use")}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {keyboardMsg && <p role="status" className="muted">{keyboardMsg}</p>}
+        </section>
+      )}
+
+      <div className="debloat-actions">
+        {gate && !gate.open && (
+          <div className="muted">
+            <p>{t("install.gate_closed")}</p>
+            <ul>
+              {gate.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <button type="button" className="primary" disabled={!gate?.open || busy} onClick={() => void proceed()}>
+          {t("install.continue")}
+        </button>
+      </div>
+    </div>
+  );
+}

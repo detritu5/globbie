@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { GuideDto } from "./guides/types";
 
 export type { GuideDto } from "./guides/types";
@@ -522,6 +523,12 @@ export async function onAppInstallProgress(
   cb: (p: AppInstallProgress) => void,
 ): Promise<() => void> {
   return listen<AppInstallProgress>("install-progress", (e) => cb(e.payload));
+}
+/** Archivos que el usuario suelta sobre la ventana (rutas completas). Devuelve cómo cancelar. */
+export async function onFileDrop(cb: (paths: string[]) => void): Promise<() => void> {
+  return getCurrentWebview().onDragDropEvent((e) => {
+    if (e.payload.type === "drop") cb(e.payload.paths);
+  });
 }
 /** Avance de los ajustes (pasos 4, 5 y 7): mismo formato que el de la limpieza. */
 export async function onTweakProgress(cb: (p: DebloatProgress) => void): Promise<() => void> {

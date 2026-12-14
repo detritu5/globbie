@@ -86,10 +86,15 @@ interface Actions {
   /** Termina «Copia de seguridad»: la marca hecha y se queda en ella para ver el resumen. */
   completeBackup: () => void;
   /**
-   * Tras la copia (solo si `writes_allowed`): los pasos 4, 7 y 8 quedan «Próximamente», el 5
-   * «No hace falta» si el perfil no tiene ajustes del instalador, y pasa a «Limpieza».
+   * Tras la copia (solo si `writes_allowed`): pasa al paso 4 «Instalar apps»; el 5 queda
+   * «No hace falta» si el perfil no tiene ajustes del instalador; el resto sigue «Próximamente».
    */
   continueAfterBackup: (summary: SnapshotSummary) => void;
+  /**
+   * Termina «Instalar apps»: lo marca hecho y deja activo «Quitar bloqueo del instalador»
+   * (o «Limpieza» si ese paso no hace falta en este móvil).
+   */
+  completeInstallApps: () => void;
   /** Termina «Limpieza»: la marca hecha y deja activo el «Informe final». */
   completeDebloat: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
@@ -156,17 +161,25 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({ stepStatus: { ...s.stepStatus, backup: "done" } })),
   continueAfterBackup: (summary) =>
     set((s) => ({
-      step: "debloat",
+      step: "install_apps",
       stepStatus: {
         ...s.stepStatus,
         backup: "done",
-        install_apps: "locked",
+        install_apps: "active",
         installer_bypass: summary.installer_step ? "locked" : "skipped",
-        debloat: "active",
+        debloat: "locked",
         notifications: "locked",
         phone_settings: "locked",
       },
     })),
+  completeInstallApps: () =>
+    set((s) => {
+      const next = s.stepStatus.installer_bypass === "skipped" ? "debloat" : "installer_bypass";
+      return {
+        step: next,
+        stepStatus: { ...s.stepStatus, install_apps: "done", [next]: "active" },
+      };
+    }),
   completeDebloat: () =>
     set((s) => ({
       step: "report",
@@ -184,6 +197,7 @@ export const useStore = create<State & Actions>((set) => ({
           ...s.stepStatus,
           connect: "active",
           backup: "todo",
+          install_apps: after.install_apps,
           installer_bypass: after.installer_bypass,
           debloat: after.debloat,
           report: after.report,

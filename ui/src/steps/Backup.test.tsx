@@ -145,16 +145,16 @@ test("sin writes_allowed no aparece Continuar con la limpieza", async () => {
   ).toBeInTheDocument();
 });
 
-test("con writes_allowed se continúa a la limpieza", async () => {
+test("con writes_allowed se continúa al paso 4, Instalar apps", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true, installer_step: false });
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
   fireEvent.click(await screen.findByRole("button", { name: "Continuar con la limpieza" }));
   const s = useStore.getState();
-  expect(s.step).toBe("debloat");
-  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
   expect(s.stepStatus.installer_bypass).toBe("skipped");
-  expect(s.stepStatus.install_apps).toBe("locked");
+  expect(s.stepStatus.debloat).toBe("locked");
   expect(s.stepStatus.notifications).toBe("locked");
   expect(s.stepStatus.phone_settings).toBe("locked");
   expect(s.stepStatus.backup).toBe("done");
