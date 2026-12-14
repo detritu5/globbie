@@ -1,0 +1,51 @@
+{
+  "id": "gestos-escritorio",
+  "title": "Quitar los gestos chinos del escritorio",
+  "slides": [
+    {
+      "illustration": "escritorio-menu.svg",
+      "title": "Abre Ajustes de pantalla de inicio",
+      "body": [
+        "En el escritorio, mantén pulsado un hueco vacío hasta que salga un menú.",
+        "Toca Ajustes de pantalla de inicio."
+      ],
+      "highlight": {
+        "x": 20,
+        "y": 69.4,
+        "w": 60,
+        "h": 6.3
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "ajustes-inicio.svg",
+      "title": "Cambia Deslizar hacia abajo",
+      "body": [
+        "Toca Deslizar hacia abajo y cambia Búsqueda global por Centro de notificaciones.",
+        "Así, al deslizar en el escritorio, bajan tus notificaciones."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.3,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "ajustes-inicio.svg",
+      "title": "Apaga Jovi y el Super Pocket",
+      "body": [
+        "Desactiva el asistente Jovi.",
+        "Desactiva también el gesto de esquina del Super Pocket para que no se abra sin querer."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 35.6,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    }
+  ]
+}

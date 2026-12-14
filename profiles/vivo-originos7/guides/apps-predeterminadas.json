@@ -1,0 +1,69 @@
+{
+  "id": "apps-predeterminadas",
+  "title": "Elegir las apps predeterminadas",
+  "slides": [
+    {
+      "illustration": "ajustes-aplicaciones.svg",
+      "title": "Abre Aplicaciones predeterminadas",
+      "body": [
+        "Ve a Ajustes › Aplicaciones y permisos › Aplicaciones predeterminadas.",
+        "Desde aquí eliges qué app se abre para cada tarea."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 24.1,
+        "w": 91.1,
+        "h": 7.8
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.MANAGE_DEFAULT_APPS_SETTINGS"
+      }
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Elige tu navegador",
+      "body": [
+        "Toca Navegador y elige el que tengas instalado: Google Chrome o, si tu móvil no lo tiene, Iceraven.",
+        "Si no sabes cuál usar, el que ya aparece marcado suele valer."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.3,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Pon Google o Gemini como asistente",
+      "body": [
+        "Toca App de asistencia digital y elige Google o Gemini.",
+        "Para correo, calendario y SMS puedes elegir las apps de Google."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 25.6,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Cuidado con la doble SIM",
+      "body": [
+        "Si usas dos SIM a diario, antes de dejar de usar Teléfono y Mensajes de Vivo comprueba que las apps de Google te dejan elegir la SIM.",
+        "Si no te dejan, deja las de Vivo para llamadas y SMS."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 25.6,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    }
+  ]
+}

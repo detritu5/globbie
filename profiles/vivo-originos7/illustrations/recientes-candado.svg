@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="Recientes con el candado en la tarjeta de la app">
+<title>Recientes con el candado en la tarjeta de la app</title>
+<rect width="360" height="640" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<text x="20" y="84" font-size="28" font-weight="700" fill="#E6EDF3">Recientes</text>
+<rect x="40" y="110" width="280" height="400" rx="22" fill="#1A212C" stroke="#262F3C"/><rect x="52" y="122" width="256" height="40" rx="12" fill="#232B38"/><text x="64" y="148" font-size="14" font-weight="600" fill="#E6EDF3">Tu app</text>
+<circle cx="288" cy="142" r="14" fill="#2C3646"/><rect x="281" y="141" width="14" height="10" rx="2" fill="#E6EDF3"/><path d="M284 141v-3a4 4 0 0 1 8 0v3" fill="none" stroke="#E6EDF3" stroke-width="2"/>
+<text x="180" y="330" text-anchor="middle" font-size="13" fill="#8B97A6">Vista previa de la app</text>
+<text x="180" y="560" text-anchor="middle" font-size="13" fill="#8B97A6">Toca el candado para bloquearla en memoria</text>
+</svg>

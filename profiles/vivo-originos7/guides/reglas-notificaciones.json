@@ -1,0 +1,69 @@
+{
+  "id": "reglas-notificaciones",
+  "title": "Las 4 reglas para recibir avisos al instante",
+  "slides": [
+    {
+      "illustration": "app-permisos.svg",
+      "title": "Regla 1: Inicio automático",
+      "body": [
+        "Abre la información de la app y entra en Permisos.",
+        "Activa Inicio automático."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 45.6,
+        "w": 91.1,
+        "h": 7.8
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.APPLICATION_DETAILS_SETTINGS"
+      }
+    },
+    {
+      "illustration": "app-permisos.svg",
+      "title": "Regla 2: Inicio asociado",
+      "body": [
+        "En el mismo menú de Permisos, activa Inicio asociado.",
+        "Así otras apps pueden despertar a esta cuando haga falta."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 53.4,
+        "w": 91.1,
+        "h": 7.8
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "app-bateria.svg",
+      "title": "Regla 3: Batería sin restricciones",
+      "body": [
+        "Vuelve a la información de la app y toca Batería.",
+        "Marca Permitir alto consumo en segundo plano."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 24.1,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "recientes-candado.svg",
+      "title": "Regla 4: Fijar la app en memoria",
+      "body": [
+        "Abre la app y entra en Recientes. En la tarjeta de la app, toca la flecha o el menú de arriba.",
+        "Elige Bloquear (el candado) para que el móvil no la cierre."
+      ],
+      "highlight": {
+        "x": 75,
+        "y": 19.4,
+        "w": 10,
+        "h": 5.6
+      },
+      "only_novato": false
+    }
+  ]
+}

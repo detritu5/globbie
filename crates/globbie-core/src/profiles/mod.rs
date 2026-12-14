@@ -1272,6 +1272,40 @@ mod tests {
     }
 
     #[test]
+    fn every_phone_guide_loads() {
+        let vivo = bundled("vivo-originos7");
+        let mut ids: Vec<String> = vivo.phone_settings_guides.clone();
+        ids.push("servicios-google".into());
+        for id in &ids {
+            let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
+                .unwrap_or_else(|e| panic!("la guía {id} no carga: {e}"));
+            assert!(g.slides.len() >= 2, "{id} tiene menos de 2 diapositivas");
+            for s in &g.slides {
+                if let Some(r) = &s.highlight {
+                    let inside = r.x >= 0.0
+                        && r.y >= 0.0
+                        && r.w > 0.0
+                        && r.h > 0.0
+                        && r.x + r.w <= 100.0
+                        && r.y + r.h <= 100.0;
+                    assert!(
+                        inside,
+                        "{id}: «{}» tiene un resaltado fuera del 0–100",
+                        s.title
+                    );
+                }
+                assert!(
+                    !s.body.is_empty() && s.body.len() <= 4,
+                    "{id}: «{}»",
+                    s.title
+                );
+            }
+        }
+        let launcher = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "launcher").unwrap();
+        assert_eq!(launcher.slides.last().unwrap().wait_minutes, Some(30));
+    }
+
+    #[test]
     fn vivo_profile_lists_phone_guides() {
         assert_eq!(bundled("vivo-originos7").phone_settings_guides.len(), 9);
         assert!(bundled("samsung-oneui").phone_settings_guides.is_empty());

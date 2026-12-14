@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="Seguridad con Más ajustes de seguridad">
+<title>Seguridad con Más ajustes de seguridad</title>
+<rect width="360" height="640" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<text x="20" y="84" font-size="28" font-weight="700" fill="#E6EDF3">Seguridad</text>
+<rect x="16" y="108" width="328" height="150" rx="18" fill="#1A212C"/>
+<text x="32" y="138" font-size="15" fill="#E6EDF3">Huella y desbloqueo facial</text>
+<path d="M328 127l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="32" y1="158" x2="340" y2="158" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="188" font-size="15" fill="#E6EDF3">Contraseña de bloqueo</text>
+<path d="M328 177l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="32" y1="208" x2="340" y2="208" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="238" font-size="15" font-weight="600" fill="#E6EDF3">Más ajustes de seguridad</text>
+<path d="M328 227l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="560" width="328" height="64" rx="16" fill="#151A22" stroke="#262F3C"/><text x="32" y="580" font-size="12" fill="#8B97A6">Ruta</text>
+<text x="32" y="600" font-size="13" font-weight="600" fill="#3DDC97">Seguridad</text>
+<text x="32" y="618" font-size="13" font-weight="600" fill="#3DDC97">› Más ajustes de seguridad</text>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="Elegir el motor Servicios de voz de Google">
+<title>Elegir el motor Servicios de voz de Google</title>
+<rect width="360" height="640" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<path d="M30 70l-8 8 8 8" fill="none" stroke="#E6EDF3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><text x="46" y="84" font-size="20" font-weight="700" fill="#E6EDF3">Salida de texto a voz</text>
+<text x="24" y="118" font-size="12.5" fill="#8B97A6">Motor preferido</text>
+<rect x="16" y="128" width="328" height="100" rx="18" fill="#1A212C"/>
+<text x="32" y="158" font-size="15" fill="#E6EDF3">Motor de voz chino (Baidu / iFlyTek)</text>
+<circle cx="318" cy="153" r="10" fill="none" stroke="#8B97A6" stroke-width="2"/>
+<line x1="32" y1="178" x2="340" y2="178" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="208" font-size="15" fill="#E6EDF3">Servicios de voz de Google</text>
+<circle cx="318" cy="203" r="10" fill="none" stroke="#3DDC97" stroke-width="2"/><circle cx="318" cy="203" r="5" fill="#3DDC97"/>
+<text x="24" y="256" font-size="12.5" fill="#8B97A6">La voz del móvil y el dictado usarán</text>
+<text x="24" y="274" font-size="12.5" fill="#8B97A6">el motor que marques aquí.</text>
+<rect x="16" y="560" width="328" height="64" rx="16" fill="#151A22" stroke="#262F3C"/><text x="32" y="580" font-size="12" fill="#8B97A6">Ruta</text>
+<text x="32" y="600" font-size="13" font-weight="600" fill="#3DDC97">Salida de texto a voz</text>
+<text x="32" y="618" font-size="13" font-weight="600" fill="#3DDC97">› Servicios de voz de Google</text>
+</svg>

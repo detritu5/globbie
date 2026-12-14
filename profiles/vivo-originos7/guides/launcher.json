@@ -1,0 +1,85 @@
+{
+  "id": "launcher",
+  "title": "Cambiar de launcher sin que se deshaga",
+  "slides": [
+    {
+      "illustration": "launcher-reemplazo.svg",
+      "title": "Permite reemplazar la pantalla de inicio",
+      "body": [
+        "Antes, instala tu launcher (Nova, Niagara o Smart Launcher) y dale Inicio automático y Alto consumo en segundo plano. Si el menú pide cuenta de Vivo, crea una con tu correo en passport.vivo.com.",
+        "Ve a Ajustes › Seguridad › Más ajustes de seguridad › Reemplazar pantalla de inicio del sistema. Activa Permitir reemplazo y desactiva el bloqueo con el botón de inicio."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.3,
+        "w": 91.1,
+        "h": 7.8
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Elige tu launcher como App de inicio",
+      "body": [
+        "Sin volver al escritorio (solo con el gesto o botón de atrás), ve a Ajustes › Aplicaciones › Aplicaciones predeterminadas › App de inicio.",
+        "Selecciona tu launcher."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 63.1,
+        "w": 91.1,
+        "h": 9.4
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.HOME_SETTINGS"
+      }
+    },
+    {
+      "illustration": "gestor-apps.svg",
+      "title": "Fuerza la detención del launcher de Vivo",
+      "body": [
+        "Ve a Ajustes › Aplicaciones › Gestor de aplicaciones › Pantalla de inicio del sistema (la de Vivo).",
+        "Pulsa Forzar detención."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 51.6,
+        "w": 91.1,
+        "h": 6.9
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "recientes-candado.svg",
+      "title": "Pon el candado a tu launcher",
+      "body": [
+        "Abre tu launcher, entra en Recientes y ponle el candado.",
+        "Así el sistema no lo cierra."
+      ],
+      "highlight": {
+        "x": 75,
+        "y": 19.4,
+        "w": 10,
+        "h": 5.6
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "reposo.svg",
+      "title": "Deja el móvil en reposo",
+      "body": [
+        "Bloquea la pantalla y deja el móvil quieto entre 10 y 30 minutos, sin encenderlo.",
+        "En ese tiempo OriginOS 7 consolida tu launcher. Globbie te avisa cuando pase el tiempo."
+      ],
+      "highlight": {
+        "x": 30,
+        "y": 26.3,
+        "w": 40,
+        "h": 22.5
+      },
+      "only_novato": false,
+      "wait_minutes": 30
+    }
+  ]
+}
