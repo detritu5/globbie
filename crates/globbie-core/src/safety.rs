@@ -190,6 +190,10 @@ pub fn precheck(
             return Err(Rejection::NoOtherBrowser);
         }
     }
+    // El teclado predeterminado no se toca nunca, se llame como se llame.
+    if default_keyboard(ctx.current).as_deref() == Some(pkg) {
+        return Err(Rejection::NoOtherKeyboard);
+    }
     if is_keyboard(pkg) {
         // Hace falta un teclado predeterminado que siga siendo utilizable después del cambio.
         // Sin ajuste legible no se puede demostrar, así que también se rechaza.
@@ -713,6 +717,22 @@ mod tests {
             .all
             .remove("dev.jason.com.google.android.inputmethod.latin");
         assert_eq!(f.check(&r, &[]), Err(Rejection::NoOtherKeyboard));
+    }
+
+    #[test]
+    fn keyboard_rule_blocks_the_default_even_without_a_keyboard_name() {
+        let mut f = Fixture::a57();
+        // Un teclado con un nombre que no parece de teclado, puesto como predeterminado.
+        f.add_to_tier1("com.example.typing", None);
+        f.set_default_keyboard("com.example.typing/.Service");
+        assert_eq!(
+            f.check(&req("com.example.typing", Uninstall), &[]),
+            Err(Rejection::NoOtherKeyboard)
+        );
+        assert_eq!(
+            f.check(&req("com.example.typing", Disable), &[]),
+            Err(Rejection::NoOtherKeyboard)
+        );
     }
 
     #[test]

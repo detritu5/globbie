@@ -120,6 +120,8 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                 ItemStatus::NotPresent
             } else if !lists.all.contains(pkg)
                 || (*action == Action::Disable && lists.disabled.contains(pkg))
+                // Desactivado ya antes de Globbie: se deja así, aunque la acción sea quitar.
+                || ctx.original.is_some_and(|o| o.packages.disabled.contains(pkg))
             {
                 ItemStatus::AlreadyDone
             } else {
@@ -768,10 +770,23 @@ pub(crate) mod tests {
             ItemStatus::AlreadyDone
         );
         assert_eq!(item(&plan, RUBIN).status, ItemStatus::AlreadyDone);
-        // Google Maps venía desactivado pero su acción es quitar: sigue propuesto.
+        // Google Maps venía desactivado de fábrica (en la copia original): aunque su acción
+        // sea quitarlo, ya está hecho y no se propone.
+        assert!(orig
+            .packages
+            .disabled
+            .contains("com.google.android.apps.maps"));
         assert_eq!(
             item(&plan, "com.google.android.apps.maps").status,
-            ItemStatus::Proposed { selected: false }
+            ItemStatus::AlreadyDone
+        );
+        // Desactivado después de la copia original y con acción quitar: sigue propuesto.
+        let mut cur2 = orig.clone();
+        cur2.packages.disabled.insert(OMC.into());
+        let plan2 = plan_debloat(&ctx(&p, &cur2, Some(&orig)), Level::Avanzado);
+        assert_eq!(
+            item(&plan2, OMC).status,
+            ItemStatus::Proposed { selected: true }
         );
 
         // Sin copia original todo lo presente queda bloqueado.

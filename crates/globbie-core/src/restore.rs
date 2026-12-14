@@ -72,7 +72,9 @@ fn matches(state: PackageState, target: PackageState) -> bool {
 
 /// Lleva un paquete al estado de la copia original. Solo manda `install-existing` si en la
 /// copia estaba instalado, y `disable-user` si en la copia estaba desactivado: nunca quita nada.
-fn restore_one(adb: &Adb, original: &Snapshot, change: &ChangeEntry) -> Step {
+/// Un intocable del perfil (también los comunes) no se desactiva nunca, ni aunque la copia
+/// original diga que estaba desactivado.
+fn restore_one(adb: &Adb, profile: &Profile, original: &Snapshot, change: &ChangeEntry) -> Step {
     let pkg = change.package.as_str();
     // Manda la copia original, aunque el historial diga otra cosa.
     let Some(target) = PackageState::from_lists(&original.packages, pkg) else {
@@ -124,6 +126,14 @@ fn restore_one(adb: &Adb, original: &Snapshot, change: &ChangeEntry) -> Step {
         };
     }
     if target.installed && state.installed && state.disabled != target.disabled {
+        if target.disabled && profile.all_untouchable().contains(pkg) {
+            // `outputs` no está vacío si ya se mandó `install-existing`.
+            return finished(
+                false,
+                "Es una pieza vital del sistema: Globbie no la desactiva nunca, tampoco al restaurar.",
+                !outputs.is_empty(),
+            );
+        }
         let cmd = if target.disabled {
             WriteCommand::Disable { package }
         } else {
@@ -206,7 +216,7 @@ pub fn restore(
     for chunk in todo.chunks(BATCH_SIZE) {
         let mut wrote = false;
         for change in chunk {
-            let (ok, detail, w) = match restore_one(adb, original, change) {
+            let (ok, detail, w) = match restore_one(adb, profile, original, change) {
                 Step::Finished { ok, detail, wrote } => (ok, detail, wrote),
                 Step::Lost => {
                     outcome.stopped = Some(StopReason::DeviceLost);
@@ -406,6 +416,27 @@ mod tests {
                 format!("pm disable-user --user 0 {MAPSAGENT}"),
             ]
         );
+    }
+
+    #[test]
+    fn restore_never_disables_an_untouchable() {
+        const SYSUI: &str = "com.android.systemui";
+        let env = Env::a57();
+        assert!(env.profile.all_untouchable().contains(SYSUI));
+        // Una copia original rara con systemui desactivado, y un cambio suyo en el historial:
+        // restaurar no lo desactiva nunca.
+        let mut original = env.snap.clone();
+        original.packages.disabled.insert(SYSUI.into());
+        env.record(1, 1, SYSUI, Action::Disable, ChangeStatus::Pending);
+        let out = env.restore_from(&original, RestoreTarget::All);
+        assert!(out.restored.is_empty());
+        assert_eq!(out.failed.len(), 1);
+        assert_eq!(out.failed[0].0, SYSUI);
+        assert!(out.failed[0].1.contains("vital"), "{}", out.failed[0].1);
+        assert!(env.sim.writes().is_empty());
+        assert_eq!(env.sim.state_of(SYSUI), Some(ON));
+        let journal = env.journal();
+        assert!(!journal.restored(1) && journal.restore_failed(1));
     }
 
     #[test]
