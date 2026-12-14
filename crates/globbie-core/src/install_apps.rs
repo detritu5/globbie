@@ -929,7 +929,7 @@ mod tests {
         let mut journal = env.journal();
         let out = env.github(&solcube_http(), &mut journal, &["solcube"]);
         assert_eq!(out, [("solcube".to_string(), InstallResult::Installed)]);
-        let apk = env.cache().join("solcube/v1/SolCube.apk");
+        let apk = env.cache().join("solcube").join("v1").join("SolCube.apk");
         assert_eq!(env.sim.writes(), [format!("install -r {}", apk.display())]);
         let installs = journal.installs();
         assert_eq!(installs.len(), 1);
@@ -974,7 +974,7 @@ mod tests {
         let mut journal = env.journal();
         let out = env.github(&solcube_http(), &mut journal, &["solcube"]);
         assert_eq!(out[0].1, InstallResult::Installed);
-        let apk = env.cache().join("solcube/v1/SolCube.apk");
+        let apk = env.cache().join("solcube").join("v1").join("SolCube.apk");
         assert_eq!(
             env.sim.writes(),
             [
@@ -1090,7 +1090,7 @@ mod tests {
             install_dropped(&env.adb(), &mut journal, "20261214-170000", &file, &work).unwrap();
         assert_eq!(res, InstallResult::Installed);
         assert_eq!(pkg.as_deref(), Some("com.example.dropped"));
-        let dir = work.join("dropped/Mi_App");
+        let dir = work.join("dropped").join("Mi_App");
         assert_eq!(
             env.sim.writes(),
             [format!(
@@ -1183,7 +1183,7 @@ mod tests {
         let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &file, &work).unwrap();
         assert_eq!(res, InstallResult::Installed);
         // El nombre `..` se sanea a `_`; solo la base de la raíz se instala.
-        let dir = work.join("dropped/_");
+        let dir = work.join("dropped").join("_");
         assert_eq!(
             env.sim.writes(),
             [format!("install -r {}", dir.join("base.apk").display())]
@@ -1196,7 +1196,7 @@ mod tests {
         assert_eq!(names, ["base.apk"]);
         assert!(!env.dir.path().join("evil.apk").exists());
         assert!(!work.join("evil.apk").exists());
-        assert!(!work.join("dropped/evil.apk").exists());
+        assert!(!work.join("dropped").join("evil.apk").exists());
         assert!(!Path::new("/abs.apk").exists());
         // Todo lo creado bajo `work` está dentro de `dropped/_`.
         let top: Vec<_> = std::fs::read_dir(work.join("dropped")).unwrap().collect();
@@ -1228,7 +1228,7 @@ mod tests {
         }
         let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &enc, &work).unwrap();
         assert_eq!(res, InstallResult::Failed(UNREADABLE_ES.into()));
-        assert!(!work.join("dropped/cifrado").exists());
+        assert!(!work.join("dropped").join("cifrado").exists());
         assert!(env.sim.writes().is_empty());
     }
 

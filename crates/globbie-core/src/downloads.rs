@@ -358,14 +358,14 @@ mod tests {
             fetch(&h, dir.path()),
             Err(DownloadError::NotAnApk("a.apk".into()))
         );
-        assert!(!dir.path().join("app/v1/a.apk").exists());
-        assert!(!dir.path().join("app/v1/a.part").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.apk").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.part").exists());
         // ZIP de 2 KB.
         let h = FakeHttp::new()
             .text(API, &release_json("v1", &["a.apk"]))
             .bytes(&dl("a.apk"), fake_zip(2048));
         assert_eq!(fetch(&h, dir.path()), Err(DownloadError::TooSmall(2048)));
-        assert!(!dir.path().join("app/v1/a.apk").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.apk").exists());
     }
 
     #[test]
@@ -404,7 +404,10 @@ mod tests {
             .text(API, &release_json("v1", &["a-arm64.apk"]))
             .bytes(&dl("a-arm64.apk"), fake_zip(150 * 1024));
         let first = fetch(&h, dir.path()).unwrap();
-        assert_eq!(first, vec![dir.path().join("app/v1/a-arm64.apk")]);
+        assert_eq!(
+            first,
+            vec![dir.path().join("app").join("v1").join("a-arm64.apk")]
+        );
         assert_eq!(h.requests().len(), 2);
         let second = fetch(&h, dir.path()).unwrap();
         assert_eq!(second, first);
