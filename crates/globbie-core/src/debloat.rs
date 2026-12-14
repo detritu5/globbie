@@ -655,6 +655,7 @@ pub fn apply_debloat(
         .filter(|(p, r)| {
             matches!(r, ItemResult::Protected(_))
                 && !untouchable.contains(p.as_str())
+                // Solo entradas de tipo DISABLE o sin política; las UNINSTALL_ON_PHONE van a la Tarea 15.
                 && policy_action(ctx.profile, p).is_some()
         })
         .flat_map(|(p, _)| {
@@ -666,7 +667,7 @@ pub fn apply_debloat(
         })
         .collect();
     if !layer3.is_empty() {
-        outcome.layer3 = Some(apply_tweaks(
+        match apply_tweaks(
             adb,
             ctx,
             journal,
@@ -674,7 +675,19 @@ pub fn apply_debloat(
             StepId::Debloat,
             &layer3,
             progress,
-        )?);
+        ) {
+            Ok(l3) => {
+                // Una parada o un post-check de la capa 3 cuentan como los de la limpieza.
+                outcome.stopped = l3.stopped.clone();
+                outcome.batches.extend(l3.batches.iter().copied());
+                if l3.last_postcheck.is_some() {
+                    outcome.last_postcheck = l3.last_postcheck.clone();
+                }
+                outcome.layer3 = Some(l3);
+            }
+            // El error de E/S no tira lo ya hecho: se para y se conservan los resultados.
+            Err(e) => outcome.stopped = Some(StopReason::JournalFailed(e.to_string())),
+        }
     }
     Ok(outcome)
 }

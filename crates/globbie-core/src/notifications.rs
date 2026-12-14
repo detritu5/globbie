@@ -23,7 +23,7 @@ pub struct NotifRow {
     pub package: String,
     pub name: Option<String>,
     pub preselected: bool,
-    /// Ya está sacada de Doze (lo único que se puede ver sin preguntar al móvil).
+    /// En la lista blanca de Doze (lo único que se puede ver sin preguntar al móvil).
     pub done: bool,
 }
 
@@ -133,33 +133,35 @@ pub struct ManualRules {
     pub name: Option<String>,
 }
 
-/// Paquetes tocados en el paso 7 cuyos ajustes anotados acabaron todos en `Done`.
-fn notif_packages(journal: &Journal, only_done: bool) -> Vec<String> {
-    let mut by_pkg: BTreeMap<String, bool> = BTreeMap::new();
+/// Ajustes del paso 7 anotados por paquete, sin los ya restaurados (ya no cuentan).
+fn notif_entries(journal: &Journal) -> BTreeMap<String, Vec<(Tweak, TweakStatus)>> {
+    let mut by_pkg: BTreeMap<String, Vec<(Tweak, TweakStatus)>> = BTreeMap::new();
     for e in journal.tweaks() {
-        if e.step != StepId::Notifications {
+        if e.step != StepId::Notifications || journal.restored(e.id) {
             continue;
         }
-        let package = match e.tweak {
-            Tweak::DozeAllow { package } | Tweak::AppOp { package, .. } => package,
+        let package = match &e.tweak {
+            Tweak::DozeAllow { package } | Tweak::AppOp { package, .. } => package.clone(),
             _ => continue,
         };
-        let ok = by_pkg.entry(package).or_insert(true);
-        *ok &= e.status == TweakStatus::Done;
+        by_pkg.entry(package).or_default().push((e.tweak, e.status));
     }
     by_pkg
-        .into_iter()
-        .filter(|(_, ok)| *ok || !only_done)
-        .map(|(p, _)| p)
-        .collect()
 }
 
-/// Apps ya blindadas en el paso 7, para la lista de reglas manuales del paso 8. El historial solo
-/// guarda lo que se cambió; lo que ya estaba hecho (`AlreadyDone`) no deja línea.
+/// Apps blindadas en el paso 7 para la lista de reglas manuales del paso 8: las que tienen
+/// anotados como `Done` sus 4 ajustes. Lo que ya estaba hecho (`AlreadyDone`) no deja línea.
 pub fn manual_rules(journal: &Journal) -> Vec<ManualRules> {
-    notif_packages(journal, true)
+    notif_entries(journal)
         .into_iter()
-        .map(|package| ManualRules {
+        .filter(|(package, entries)| {
+            notif_tweaks(package).iter().all(|t| {
+                entries
+                    .iter()
+                    .any(|(e, st)| e == t && *st == TweakStatus::Done)
+            })
+        })
+        .map(|(package, _)| ManualRules {
             package,
             name: None,
         })
@@ -169,7 +171,7 @@ pub fn manual_rules(journal: &Journal) -> Vec<ManualRules> {
 /// Abierta si cada app tocada en el paso tiene sus 4 ajustes en el valor objetivo, leído de nuevo.
 pub fn notifications_gate(adb: &Adb, journal: &Journal) -> Result<Gate, AdbError> {
     let mut reasons = Vec::new();
-    for package in notif_packages(journal, false) {
+    for package in notif_entries(journal).into_keys() {
         for t in notif_tweaks(&package) {
             if read_state(adb, &t)? != t.target() {
                 reasons.push(format!("Falta por aplicar: {}.", t.label_es()));
@@ -288,6 +290,16 @@ mod tests {
     }
 
     #[test]
+    fn done_means_in_the_doze_whitelist() {
+        let mut env = Env::x500();
+        env.snap.deviceidle_whitelist = vec!["com.android.vending".into()];
+        let plan = env.plan(Level::Novato);
+        let done = |p: &str| plan.rows.iter().find(|r| r.package == p).unwrap().done;
+        assert!(done("com.android.vending"));
+        assert!(!done("com.hamondev.shevery"));
+    }
+
+    #[test]
     fn extra_apps_allowed_from_intermedio() {
         let env = Env::x500();
         assert!(!env.plan(Level::Novato).extra_allowed);
@@ -355,6 +367,70 @@ mod tests {
         let gate = notifications_gate(&env.adb(), &journal).unwrap();
         assert!(!gate.open);
         assert_eq!(gate.reasons.len(), 1);
+    }
+
+    #[test]
+    fn one_of_four_done_is_not_a_manual_rule() {
+        let env = Env::x500();
+        let shevery = "com.hamondev.shevery".to_string();
+        // Los tres permisos ya estaban: solo Doze deja línea `Done` en el historial.
+        for op in ["RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND", "WAKE_LOCK"] {
+            env.sim.set_appop(&shevery, op, "allow");
+        }
+        let mut journal = env.journal();
+        let out = apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            std::slice::from_ref(&shevery),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(journal.tweaks().len(), 1);
+        assert_eq!(
+            out.results
+                .iter()
+                .filter(|(_, r)| *r == TweakResult::AlreadyDone)
+                .count(),
+            3
+        );
+        assert!(manual_rules(&journal).is_empty());
+        // La puerta sí está abierta: los 4 ajustes están en su valor.
+        assert!(notifications_gate(&env.adb(), &journal).unwrap().open);
+    }
+
+    #[test]
+    fn restored_lines_do_not_keep_the_gate_closed() {
+        let env = Env::x500();
+        let shevery = "com.hamondev.shevery".to_string();
+        let mut journal = env.journal();
+        apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            std::slice::from_ref(&shevery),
+            &mut |_| {},
+        )
+        .unwrap();
+        // Se restauran los 4 ajustes: el móvil vuelve a su valor y el historial lo dice.
+        env.sim.set_appop(&shevery, "RUN_IN_BACKGROUND", "default");
+        env.sim
+            .set_appop(&shevery, "RUN_ANY_IN_BACKGROUND", "default");
+        env.sim.set_appop(&shevery, "WAKE_LOCK", "default");
+        for e in journal.tweaks() {
+            journal
+                .record_restore(&crate::journal::RestoreEntry {
+                    of: e.id,
+                    ts: String::new(),
+                    ok: true,
+                    detail: String::new(),
+                })
+                .unwrap();
+        }
+        assert!(notifications_gate(&env.adb(), &journal).unwrap().open);
+        assert!(manual_rules(&journal).is_empty());
     }
 
     #[test]
@@ -438,6 +514,43 @@ mod tests {
                 2
             ]
         );
+    }
+
+    #[test]
+    fn layer3_device_lost_is_lifted_to_the_outcome() {
+        let env = protected_env();
+        // Uninstall y disable llegan; el móvil se pierde con la primera orden de la capa 3.
+        env.sim.lose_after_writes(3);
+        let out = debloat(&env, &["com.vivo.globalsearch"]);
+        assert!(matches!(out.results[0].1, ItemResult::Protected(_)));
+        assert_eq!(out.stopped, Some(crate::debloat::StopReason::DeviceLost));
+        let l3 = out.layer3.expect("capa 3 completa");
+        assert_eq!(l3.stopped, out.stopped);
+        assert_eq!(out.batches.len(), 2);
+    }
+
+    #[test]
+    fn layer3_journal_failure_is_lifted_and_keeps_results() {
+        let env = protected_env();
+        let path = env.store.journal_path(SERIAL);
+        env.sim.before_write(move |w| {
+            if w.contains("appops") && path.is_file() {
+                std::fs::remove_file(&path).unwrap();
+                std::fs::create_dir(&path).unwrap();
+            }
+        });
+        let out = debloat(&env, &["com.vivo.globalsearch"]);
+        assert!(
+            matches!(
+                out.stopped,
+                Some(crate::debloat::StopReason::JournalFailed(_))
+            ),
+            "{:?}",
+            out.stopped
+        );
+        // Lo ya hecho en la limpieza no se pierde.
+        assert!(matches!(out.results[0].1, ItemResult::Protected(_)));
+        assert!(out.layer3.is_some());
     }
 
     #[test]
