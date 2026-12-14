@@ -16,6 +16,9 @@ const base: api.FinalReport = {
   failed: [],
   pending: [],
   restore_failed: [],
+  tweaks_failed: [],
+  tweaks_pending: [],
+  steps: {},
   restored: 2,
   postcheck: { problems: [] },
 };

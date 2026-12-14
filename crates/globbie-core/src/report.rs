@@ -1,13 +1,17 @@
 //! Informe final (paso 9): el único sitio que dice si el móvil se puede reiniciar.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::adb::Adb;
 use crate::debloat::{check_device, StopReason};
 use crate::journal::{ChangeStatus, Journal, TweakStatus};
 use crate::profiles::Profile;
+use crate::progress::StepMark;
 use crate::restore::{restorable, restorable_tweaks, RestoreTarget};
 use crate::safety::{postcheck, PostCheck, Problem};
+use crate::session::StepId;
 use crate::snapshot::Snapshot;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -36,6 +40,8 @@ pub struct FinalReport {
     pub tweaks_failed: Vec<String>,
     /// Ajustes sin confirmar (el móvil se desconectó a mitad).
     pub tweaks_pending: Vec<String>,
+    /// Pasos marcados como hechos u omitidos en `progress.json` (no cambian el veredicto).
+    pub steps: BTreeMap<StepId, StepMark>,
     pub postcheck: Option<PostCheck>,
 }
 
@@ -76,6 +82,7 @@ pub fn final_report(
     current: &Snapshot,
     journal: &Journal,
     last_postcheck: Option<&PostCheck>,
+    steps: &BTreeMap<StepId, StepMark>,
 ) -> FinalReport {
     let changes = journal.changes();
     let (mut uninstalled, mut disabled, mut restored) = (0, 0, 0);
@@ -195,6 +202,7 @@ pub fn final_report(
         restored,
         tweaks_failed,
         tweaks_pending,
+        steps: steps.clone(),
         postcheck: last_postcheck.cloned(),
     }
 }
@@ -292,7 +300,7 @@ mod tests {
 
         // Sin cambios todavía.
         let h = Hist::new();
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(reasons(&r), ["Todavía no se ha hecho ningún cambio."]);
         assert_eq!(r.model, snap.device.model);
 
@@ -303,14 +311,14 @@ mod tests {
         h.change(4, "d.restaurado", done(GONE, false));
         h.restore(4, true);
         let j = h.journal();
-        let r = final_report(&snap, &j, Some(&clean()));
+        let r = final_report(&snap, &j, Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 2, 1));
         assert!(r.pending.is_empty() && r.failed.is_empty() && r.protected.is_empty());
         assert_eq!(r.postcheck, Some(clean()));
 
         // Sin comprobación después de los cambios.
-        let r = final_report(&snap, &j, None);
+        let r = final_report(&snap, &j, None, &Default::default());
         assert_eq!(
             reasons(&r),
             ["Todavía no se ha comprobado el móvil después de los cambios."]
@@ -320,7 +328,7 @@ mod tests {
         let dirty = PostCheck {
             problems: vec![Problem::SystemUiDown],
         };
-        let r = final_report(&snap, &j, Some(&dirty));
+        let r = final_report(&snap, &j, Some(&dirty), &Default::default());
         let rs = reasons(&r);
         assert_eq!(rs.len(), 1);
         assert!(
@@ -343,7 +351,7 @@ mod tests {
                 detail: "sin respuesta".into(),
             },
         );
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.pending, ["e.pendiente"]);
         assert_eq!(r.failed, ["f.fallido"]);
         assert_eq!(
@@ -356,14 +364,14 @@ mod tests {
 
         // Un pendiente ya restaurado deja de contar.
         h.restore(5, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert!(r.pending.is_empty());
         assert_eq!(r.restored, 2);
         assert_eq!(reasons(&r), ["Hay cambios que fallaron: f.fallido."]);
 
         // Un fallido restaurado tampoco: se vuelve a poder reiniciar.
         h.restore(6, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert!(r.failed.is_empty());
         assert_eq!(r.restored, 3);
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
@@ -381,7 +389,7 @@ mod tests {
                 detail: "Failure [-1000]".into(),
             },
         );
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!(r.protected, ["b.protegido"]);
         assert!(r.failed.is_empty());
@@ -414,17 +422,17 @@ mod tests {
         // Se restauró el último lote y esa comprobación salió limpia: no basta, el crash
         // pudo venir del lote 1.
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(reasons(&r), [alert]);
 
         // Con todo restaurado (el protegido nunca cambió nada) ya se puede.
         h.restore(1, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
 
         // Un lote posterior a la alerta no la reabre.
         h.change_in(3, 4, "d.lote3", done(GONE, false));
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
     }
 
@@ -440,7 +448,7 @@ mod tests {
             })
             .unwrap();
         h.restore(1, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert!(
             reasons(&r).contains(
                 &"Hubo una alerta roja: restaura todos los cambios hasta el lote 1 antes de reiniciar."
@@ -460,7 +468,7 @@ mod tests {
         h.change(3, "c.desactivado", done(OFF, false));
         h.restore(2, false);
         h.restore(3, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 0, 0));
         assert_eq!(r.restore_failed, ["b.sin_volver", "c.desactivado"]);
         assert_eq!(
@@ -470,7 +478,7 @@ mod tests {
         // Un segundo intento que sale bien lo arregla.
         h.restore(2, true);
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert!(r.restore_failed.is_empty());
     }
@@ -582,7 +590,7 @@ mod tests {
                 detail: "el móvil no ha cambiado el valor".into(),
             },
         );
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.tweaks_failed, [tweak.label_es()]);
         assert!(r.tweaks_pending.is_empty());
         let rs = reasons(&r);
@@ -591,27 +599,49 @@ mod tests {
 
         // Una restauración fallida también bloquea.
         h.restore(2, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.tweaks_failed, [tweak.label_es()]);
         assert!(matches!(r.verdict, Verdict::NotReady { .. }));
 
         // Sin confirmar (el móvil se desconectó).
         record(3, TweakStatus::Pending);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.tweaks_pending, [tweak.label_es()]);
         assert!(reasons(&r).iter().any(|m| m.contains("sin confirmar")));
 
         // Restaurados bien: vuelve a depender solo de lo demás.
         h.restore(2, true);
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert!(r.tweaks_failed.is_empty() && r.tweaks_pending.is_empty());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!(r.restored, 2);
 
         // Un ajuste hecho (Done) no bloquea.
         record(4, TweakStatus::Done);
-        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn report_lists_step_marks() {
+        use crate::progress::StepMark;
+        use crate::session::StepId;
+        use std::collections::BTreeMap;
+        let h = Hist::new();
+        h.change(1, "com.example.p1", done(GONE, false));
+        let snap = a57_snapshot();
+        let mut steps = BTreeMap::new();
+        steps.insert(StepId::InstallApps, StepMark::Done);
+        steps.insert(StepId::InstallerBypass, StepMark::Skipped);
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &steps);
+        assert_eq!(r.steps, steps);
+        // Las marcas no cambian el veredicto.
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["steps"]["install_apps"], "done");
+        assert_eq!(json["steps"]["installer_bypass"], "skipped");
+        let none = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        assert!(none.steps.is_empty());
     }
 }

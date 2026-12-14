@@ -57,7 +57,7 @@ const view: api.HistoryView = {
     }),
     change(8, 3, "com.samsung.android.arzone", "AR Zone", done(), true),
   ],
-  skipped_lines: 0,
+  tweaks: [], skipped_lines: 0,
 };
 
 const okOutcome = (restored: string[]): api.RestoreOutcome => ({
@@ -143,7 +143,7 @@ test("restaurar todo pide confirmación", async () => {
 });
 
 test("avisa de las líneas dañadas del historial", async () => {
-  vi.mocked(api.history).mockResolvedValue({ ...view, skipped_lines: 3 });
+  vi.mocked(api.history).mockResolvedValue({ ...view, tweaks: [], skipped_lines: 3 });
   setup();
   expect(
     await screen.findByText(

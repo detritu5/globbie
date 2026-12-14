@@ -70,6 +70,23 @@ pub enum InstallResult {
 }
 
 impl InstallResult {
+    /// Nombre estable del resultado, el que lee la interfaz.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::AlreadyInstalled => "already_installed",
+            Self::NotConfirmedOnPhone => "not_confirmed_on_phone",
+            Self::UserRestricted => "user_restricted",
+            Self::Download(_) => "download",
+            Self::Failed(_) => "failed",
+        }
+    }
+
+    /// ¿Quedó la app puesta (ahora o desde antes)?
+    pub fn is_ok(&self) -> bool {
+        matches!(self, Self::Installed | Self::AlreadyInstalled)
+    }
+
     pub fn message_es(&self) -> String {
         match self {
             Self::Installed => "Instalada.".into(),
@@ -85,6 +102,17 @@ impl InstallResult {
             Self::Download(e) => e.message_es(),
             Self::Failed(m) => m.clone(),
         }
+    }
+}
+
+/// A la interfaz le llega `{ kind, message }`: el texto en español ya va dentro.
+impl Serialize for InstallResult {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut st = s.serialize_struct("InstallResult", 2)?;
+        st.serialize_field("kind", self.kind())?;
+        st.serialize_field("message", &self.message_es())?;
+        st.end()
     }
 }
 
@@ -709,12 +737,7 @@ pub fn set_keyboard(
 
 /// ¿Se puede pasar al paso siguiente? InstallerX Revived y Shevery instalados y, si en este
 /// paso se eligió Gboard, que sea el teclado predeterminado.
-pub fn install_gate(
-    adb: &Adb,
-    _original: &Snapshot,
-    _journal: &Journal,
-    keyboard_chosen: bool,
-) -> Result<Gate, AdbError> {
+pub fn install_gate(adb: &Adb, keyboard_chosen: bool) -> Result<Gate, AdbError> {
     let mut reasons = Vec::new();
     for (pkg, name) in [(INSTALLERX, "InstallerX Revived"), (SHEVERY, "Shevery")] {
         if !adb.package_state(pkg)?.installed {
@@ -1467,20 +1490,15 @@ mod tests {
     #[test]
     fn gate_open_on_real_vivo() {
         let env = Env::new();
-        let journal = env.journal();
-        let g = install_gate(&env.adb(), &env.snapshot, &journal, false).unwrap();
+        let g = install_gate(&env.adb(), false).unwrap();
         assert!(g.open, "{:?}", g.reasons);
         // Eligió Gboard pero el teclado de siempre sigue siendo el predeterminado.
-        let g = install_gate(&env.adb(), &env.snapshot, &journal, true).unwrap();
+        let g = install_gate(&env.adb(), true).unwrap();
         assert!(!g.open);
         assert_eq!(g.reasons.len(), 1);
         env.sim
             .set_setting("secure", "default_input_method", Some(OFFICIAL_IME));
-        assert!(
-            install_gate(&env.adb(), &env.snapshot, &journal, true)
-                .unwrap()
-                .open
-        );
+        assert!(install_gate(&env.adb(), true).unwrap().open);
         // Si falta InstallerX o Shevery, se dice cuál.
         env.sim.set_state(
             INSTALLERX,
@@ -1489,8 +1507,20 @@ mod tests {
                 disabled: false,
             },
         );
-        let g = install_gate(&env.adb(), &env.snapshot, &journal, false).unwrap();
+        let g = install_gate(&env.adb(), false).unwrap();
         assert!(!g.open);
         assert!(g.reasons[0].contains("InstallerX"));
+    }
+
+    #[test]
+    fn install_result_serializes_with_kind_and_spanish_message() {
+        let v = serde_json::to_value(InstallResult::NotConfirmedOnPhone).unwrap();
+        assert_eq!(v["kind"], "not_confirmed_on_phone");
+        assert!(v["message"].as_str().unwrap().contains("Sin confirmar"));
+        let v = serde_json::to_value(InstallResult::Download(DownloadError::RateLimited)).unwrap();
+        assert_eq!(v["kind"], "download");
+        assert!(v["message"].as_str().unwrap().contains("GitHub"));
+        assert!(InstallResult::AlreadyInstalled.is_ok());
+        assert!(!InstallResult::UserRestricted.is_ok());
     }
 }

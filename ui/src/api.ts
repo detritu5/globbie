@@ -170,6 +170,8 @@ export interface ApplyOutcome {
   batches: number[];
   stopped: StopReason | null;
   last_postcheck: PostCheck | null;
+  /** Capa 3: segundo plano restringido a los «Protegidos por el sistema». `null` si no hubo. */
+  layer3: TweakOutcome | null;
 }
 
 export interface DebloatProgress {
@@ -205,6 +207,8 @@ export interface HistoryItem {
 
 export interface HistoryView {
   items: HistoryItem[];
+  /** Ajustes (no de paquetes): Doze, permisos de segundo plano, teclado, instalador… */
+  tweaks: TweakItem[];
   /** Líneas dañadas del historial que no se pudieron leer: si no es 0, hay que avisar. */
   skipped_lines: number;
 }
@@ -237,7 +241,189 @@ export interface FinalReport {
   /** Cambios cuya última restauración no salió. */
   restore_failed: string[];
   restored: number;
+  /** Ajustes (frase en español) que fallaron o cuya restauración no salió. */
+  tweaks_failed: string[];
+  /** Ajustes sin confirmar (el móvil se desconectó a mitad). */
+  tweaks_pending: string[];
+  /** Pasos marcados como hechos u omitidos (no cambian el veredicto). */
+  steps: StepMarks;
   postcheck: PostCheck | null;
+}
+
+// ---- Pasos 4, 5, 7 y 8 (src-tauri/src/commands.rs) --------------------------------------
+
+export type Namespace = "global" | "secure" | "system";
+export type AppOp = "RUN_IN_BACKGROUND" | "RUN_ANY_IN_BACKGROUND" | "WAKE_LOCK";
+export type AppOpMode = "allow" | "ignore" | "deny" | "default";
+
+/** Un cambio que no es de paquetes. */
+export type Tweak =
+  | { kind: "setting"; detail: { namespace: Namespace; key: string; value: string } }
+  | { kind: "doze_allow"; detail: { package: string } }
+  | { kind: "app_op"; detail: { package: string; op: AppOp; mode: AppOpMode } }
+  | { kind: "enable_ime"; detail: { id: string } }
+  | { kind: "default_ime"; detail: { id: string } };
+
+export type SettingValue = { kind: "value"; value: string } | { kind: "absent" };
+
+/** Valor real leído del móvil, o el original guardado. */
+export type TweakState =
+  | { kind: "setting"; detail: SettingValue }
+  | { kind: "doze"; detail: { whitelisted: boolean } }
+  | { kind: "app_op"; detail: { mode: string } }
+  | { kind: "ime"; detail: { enabled: boolean } }
+  | { kind: "default_ime"; detail: { id: string | null } };
+
+export type TweakResult =
+  | { kind: "applied" }
+  | { kind: "already_done" }
+  | { kind: "rejected"; detail: Rejection }
+  | { kind: "failed"; detail: string };
+
+/** Los resultados no vienen en el orden de la petición: se buscan por `Tweak`, no por posición. */
+export interface TweakOutcome {
+  results: [Tweak, TweakResult][];
+  batches: number[];
+  stopped: StopReason | null;
+  last_postcheck: PostCheck | null;
+}
+
+export type TweakStatus =
+  | { kind: "pending" }
+  | { kind: "done" }
+  | { kind: "failed"; detail: { detail: string } };
+
+export interface TweakEntry {
+  id: number;
+  batch: number;
+  ts: string;
+  session: string;
+  step: StepId;
+  tweak: Tweak;
+  original: TweakState;
+  status: TweakStatus;
+}
+
+export interface TweakItem {
+  entry: TweakEntry;
+  /** Frase en español. */
+  label: string;
+  restored: boolean;
+}
+
+export type AppSource = "github" | "google" | "optional" | "dropped";
+export type AppStatus = "missing" | "installed" | "disabled";
+
+export interface AppRow {
+  id: string;
+  name: string;
+  packages: string[];
+  source: AppSource;
+  /** 1 y 2 van marcadas de partida; las opcionales valen 255. */
+  priority: number;
+  status: AppStatus;
+  preselected: boolean;
+  /** Novato no puede desmarcarla. */
+  locked: boolean;
+  warning: string | null;
+}
+
+export interface InstallPlan {
+  rows: AppRow[];
+  /** Los servicios de Google están activos. */
+  gms_enabled: boolean;
+}
+
+export type AppInstallResultKind =
+  | "installed"
+  | "already_installed"
+  | "not_confirmed_on_phone"
+  | "user_restricted"
+  | "download"
+  | "failed";
+
+/** Resultado de instalar una app; `message` ya está en español. */
+export interface AppInstallResult {
+  kind: AppInstallResultKind;
+  message: string;
+}
+
+/** Evento `install-progress` del paso 4 (no confundir con `InstallProgress` del paso 1). */
+export interface AppInstallProgress {
+  id: string;
+  phase: string;
+  done: number;
+  total: number;
+  bytes: [number, number | null] | null;
+}
+
+export interface KeyboardChoice {
+  id: string;
+  label: string;
+  official: boolean;
+  is_default: boolean;
+}
+
+export type BypassItem =
+  | {
+      kind: "flag";
+      detail: {
+        namespace: Namespace;
+        key: string;
+        target_value: string;
+        default_rollback_value: string;
+        purpose: string;
+      };
+    }
+  | { kind: "freeze"; detail: { package: string } }
+  | { kind: "shield"; detail: { package: string } };
+
+export interface BypassPlan {
+  items: [BypassItem, ItemStatus][];
+  /** `false` si el perfil no tiene nada que hacer en este paso (Samsung). */
+  needed: boolean;
+}
+
+export interface BypassOutcome {
+  tweaks: TweakOutcome;
+  freeze: ApplyOutcome | null;
+}
+
+export interface NotifRow {
+  package: string;
+  name: string | null;
+  preselected: boolean;
+  /** Ya está en la lista blanca de Doze. */
+  done: boolean;
+}
+
+export interface NotifPlan {
+  rows: NotifRow[];
+  /** Intermedio y Avanzado pueden añadir cualquier app de terceros instalada. */
+  extra_allowed: boolean;
+}
+
+export interface ManualRules {
+  package: string;
+  name: string | null;
+}
+
+export interface Gate {
+  open: boolean;
+  /** Motivos en español de que siga cerrada. */
+  reasons: string[];
+}
+
+export type StepMark = "done" | "skipped";
+export type StepMarks = Partial<Record<StepId, StepMark>>;
+
+export interface DeviceProgress {
+  steps: StepMarks;
+  /** Guías del paso 8 que el usuario ya confirmó. */
+  guides_done: string[];
+  /** El usuario eligió Gboard en el paso 4. */
+  keyboard_chosen: boolean;
+  updated: string;
 }
 
 export interface InstallProgress {
@@ -272,15 +458,58 @@ export const NO_BACKUP_ERROR = "Haz primero la copia de seguridad";
 export const BUSY_ERROR = "Ya hay cambios en marcha; espera a que terminen";
 export const NOT_IN_PLAN_ERROR = "Hay paquetes que no están en la lista de este nivel";
 export const NOTHING_TO_RESTORE_ERROR = "No hay cambios que restaurar";
+/** Errores de los pasos 4 a 8 (también comprobados contra commands.rs). */
+export const EXCLUSIVE_ERROR = "Solo se puede instalar una de las apps que se excluyen entre sí (por ejemplo, una sola grabadora de llamadas)";
+export const STEP_NOT_READY_ERROR = "Todavía no se puede dar este paso por hecho: queda algo por resolver";
+export const SKIP_NOT_ALLOWED_ERROR = "Este paso hace falta en este móvil: no se puede omitir";
 
 /** Plan del nivel guardado en los ajustes (el nivel lo decide el PC, no la interfaz). */
 export const debloatPlan = () => invoke<DebloatPlan>("debloat_plan");
 export const applyDebloat = (packages: string[]) =>
   invoke<ApplyOutcome>("apply_debloat", { packages });
 export const history = () => invoke<HistoryView>("history");
-export const restoreChanges = (target: RestoreTarget) =>
-  invoke<RestoreOutcome>("restore_changes", { target });
+/** `uninstallInstalled`: «Restaurar todo» también desinstala las apps que instaló Globbie. */
+export const restoreChanges = (target: RestoreTarget, uninstallInstalled = false) =>
+  invoke<RestoreOutcome>("restore_changes", { target, uninstallInstalled });
 export const finalReport = () => invoke<FinalReport>("final_report");
+
+/** Paso 4: apps que se pueden instalar. */
+export const installPlan = () => invoke<InstallPlan>("install_plan");
+/** Descarga e instala; emite `install-progress` (`onAppInstallProgress`). */
+export const installApps = (ids: string[]) =>
+  invoke<[string, AppInstallResult][]>("install_apps", { ids });
+/** Instala un `.apk`, `.apkm` o `.apks` arrastrado; devuelve el paquete nuevo, si se detecta. */
+export const installDropped = (path: string) =>
+  invoke<[string | null, AppInstallResult]>("install_dropped", { path });
+export const openPlayStore = (pkg: string) => invoke<void>("open_play_store", { package: pkg });
+export const packageInstalled = (pkg: string) =>
+  invoke<boolean>("package_installed", { package: pkg });
+export const keyboardChoices = () => invoke<KeyboardChoice[]>("keyboard_choices");
+/** Emite `tweak-progress`. */
+export const setKeyboard = (id: string) => invoke<TweakOutcome>("set_keyboard", { id });
+/** Paso 5. */
+export const bypassPlan = () => invoke<BypassPlan>("bypass_plan");
+/** Emite `tweak-progress`. */
+export const applyBypass = () => invoke<BypassOutcome>("apply_bypass");
+/** Paso 7. */
+export const notificationsPlan = () => invoke<NotifPlan>("notifications_plan");
+/** Emite `tweak-progress`. */
+export const applyNotifications = (packages: string[]) =>
+  invoke<TweakOutcome>("apply_notifications", { packages });
+export const manualRules = () => invoke<ManualRules[]>("manual_rules");
+/** Puerta de los pasos `install_apps`, `installer_bypass`, `notifications` y `phone_settings`. */
+export const stepGate = (step: StepId) => invoke<Gate>("step_gate", { step });
+export const getProgress = () => invoke<DeviceProgress>("get_progress");
+/** «Hecho» solo con la puerta abierta; «Omitido» solo si el paso no hace falta. */
+export const markStep = (step: StepId, mark: StepMark) =>
+  invoke<DeviceProgress>("mark_step", { step, mark });
+export const confirmGuide = (guideId: string) =>
+  invoke<DeviceProgress>("confirm_guide", { guideId });
+export const runSlideCheck = (guideId: string, slide: number) =>
+  invoke<boolean>("run_slide_check", { guideId, slide });
+/** `pkg` solo en la guía «reglas-notificaciones». */
+export const openSlide = (guideId: string, slide: number, pkg: string | null = null) =>
+  invoke<void>("open_slide", { guideId, slide, package: pkg });
 
 /** Devuelve la función que cancela la suscripción. */
 export async function onConsoleLine(cb: (rec: CommandRecord) => void): Promise<() => void> {
@@ -288,6 +517,15 @@ export async function onConsoleLine(cb: (rec: CommandRecord) => void): Promise<(
 }
 export async function onInstallProgress(cb: (p: InstallProgress) => void): Promise<() => void> {
   return listen<InstallProgress>("install-progress", (e) => cb(e.payload));
+}
+export async function onAppInstallProgress(
+  cb: (p: AppInstallProgress) => void,
+): Promise<() => void> {
+  return listen<AppInstallProgress>("install-progress", (e) => cb(e.payload));
+}
+/** Avance de los ajustes (pasos 4, 5 y 7): mismo formato que el de la limpieza. */
+export async function onTweakProgress(cb: (p: DebloatProgress) => void): Promise<() => void> {
+  return listen<DebloatProgress>("tweak-progress", (e) => cb(e.payload));
 }
 export async function onDebloatProgress(cb: (p: DebloatProgress) => void): Promise<() => void> {
   return listen<DebloatProgress>("debloat-progress", (e) => cb(e.payload));

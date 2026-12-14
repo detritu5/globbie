@@ -206,7 +206,7 @@ pub fn restorable_tweaks(journal: &Journal, target: RestoreTarget) -> Vec<TweakE
 /// Apps instaladas por Globbie que «Restaurar todo» puede desinstalar: sin repetir, ni las que
 /// ya estaban en la copia original (aunque fuera quitadas solo para el usuario 0) ni los
 /// intocables del perfil, y sin restaurar. Del más nuevo al más antiguo.
-fn restorable_installs(
+pub fn restorable_installs(
     journal: &Journal,
     profile: &Profile,
     original: &Snapshot,

@@ -1,9 +1,11 @@
 //! Estado compartido de la app y el sink que lleva cada orden a disco y a la consola.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use globbie_core::http::ReqwestHttp;
+use globbie_core::install_apps::InstallResult;
 use globbie_core::profiles::Profile;
 use globbie_core::runner::{LoggingRunner, RealRunner};
 use globbie_core::safety::PostCheck;
@@ -53,6 +55,12 @@ pub struct AppState {
     pub last_postcheck: Mutex<Option<PostCheck>>,
     /// Solo una limpieza o restauración a la vez.
     pub write_lock: Mutex<()>,
+    /// Último resultado de instalar cada app (por número de serie y luego por id del catálogo).
+    /// No se guarda en el historial: la puerta del paso 4 lo usa para no dejar pasar un fallo
+    /// de una app de prioridad 1 sin que el usuario lo haya visto y resuelto.
+    pub last_installs: Mutex<BTreeMap<String, BTreeMap<String, InstallResult>>>,
+    /// Leer, cambiar y guardar `progress.json` de una vez (marcar paso, confirmar guía).
+    pub progress_lock: Mutex<()>,
 }
 
 impl AppState {

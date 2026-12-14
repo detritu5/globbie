@@ -46,6 +46,7 @@ const ok = (pkgs: string[], batches = [1]): api.ApplyOutcome => ({
   batches,
   stopped: null,
   last_postcheck: { problems: [] },
+  layer3: null,
 });
 
 let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
@@ -181,6 +182,7 @@ test("la alerta roja ofrece restaurar el lote y nunca reiniciar", async () => {
       detail: { problems: [{ kind: "system_ui_down" }, { kind: "new_crash", detail: { process: "system_server", count: 3 } }] },
     },
     last_postcheck: null,
+    layer3: null,
   });
   vi.mocked(api.restoreChanges).mockResolvedValue({
     restored: ["com.samsung.android.ardrawing"],
@@ -230,6 +232,7 @@ test("si falla el historial pide no reiniciar, restaurar todo y exportar los reg
     batches: [1],
     stopped: { kind: "journal_failed", detail: "disco lleno" },
     last_postcheck: { problems: [] },
+    layer3: null,
   });
   vi.mocked(api.restoreChanges).mockRejectedValue(api.NOTHING_TO_RESTORE_ERROR);
   setup("novato");
@@ -268,6 +271,7 @@ test("si el móvil conectado no es el de la copia lo dice y vuelve a conectar", 
     batches: [],
     stopped: { kind: "wrong_device" },
     last_postcheck: null,
+    layer3: null,
   });
   setup("novato");
   await applyAndConfirm(3);
@@ -301,6 +305,7 @@ test("muestra el progreso por lote y, sin alerta, lleva al informe final", async
       batches: [1],
       stopped: null,
       last_postcheck: { problems: [] },
+      layer3: null,
     }),
   );
   const results = screen.getByRole("list", { name: "Resultado" });

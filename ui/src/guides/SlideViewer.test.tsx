@@ -9,6 +9,9 @@ const slide = (title: string, over: Partial<SlideDto> = {}): SlideDto => ({
   body: [`Texto de ${title}`],
   highlight: null,
   only_novato: false,
+  open: null,
+  check: null,
+  wait_minutes: null,
   svg: `<svg xmlns="http://www.w3.org/2000/svg"><text>${title}</text></svg>`,
   ...over,
 });
