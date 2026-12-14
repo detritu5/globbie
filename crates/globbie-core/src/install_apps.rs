@@ -16,7 +16,7 @@ use crate::http::Http;
 use crate::journal::{InstallEntry, Journal};
 use crate::profiles::Namespace;
 use crate::runner::CommandOutput;
-use crate::safety::{WriteContext, GBOARD_SUFFIX};
+use crate::safety::{is_gboard_ime, WriteContext, GBOARD_SUFFIX};
 use crate::session::{now_rfc3339, StepId};
 use crate::settings::Level;
 use crate::snapshot::{SettingValue, Snapshot};
@@ -723,8 +723,7 @@ pub fn install_gate(
     }
     if keyboard_chosen {
         let default = read_setting(adb, Namespace::Secure, "default_input_method")?;
-        let is_gboard = matches!(&default, SettingValue::Value(v)
-            if v.split('/').next().is_some_and(|p| p.ends_with(GBOARD_SUFFIX)));
+        let is_gboard = matches!(&default, SettingValue::Value(v) if is_gboard_ime(v));
         if !is_gboard {
             reasons.push("Gboard no es todavía el teclado predeterminado.".to_string());
         }

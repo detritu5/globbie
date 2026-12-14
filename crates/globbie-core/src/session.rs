@@ -9,7 +9,7 @@ use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 use time::OffsetDateTime;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepId {
     PreparePc,
@@ -125,6 +125,14 @@ impl SessionStore {
             .join("sessions")
             .join(sanitize_serial(serial))
             .join("journal.jsonl")
+    }
+
+    /// Pasos hechos y guías confirmadas de este móvil; sirve entre sesiones.
+    pub fn progress_path(&self, serial: &str) -> PathBuf {
+        self.root
+            .join("sessions")
+            .join(sanitize_serial(serial))
+            .join("progress.json")
     }
 
     pub fn settings_path(&self) -> PathBuf {

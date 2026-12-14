@@ -10,6 +10,17 @@
     "rom_pattern": "(?i)(origin\\s*os\\s*7|^7(\\.|$))"
   },
   "soc_props": ["ro.soc.manufacturer", "ro.hardware", "ro.board.platform"],
+  "phone_settings_guides": [
+    "tts-voz-google",
+    "apps-predeterminadas",
+    "gestos-escritorio",
+    "instalador-seguridad",
+    "entrada-segura",
+    "installerx-shevery",
+    "reglas-notificaciones",
+    "gestos-globales",
+    "launcher"
+  ],
   "files": {
     "untouchable": "packages_blacklist_untouchable.json",
     "debloat": "packages_debloat_vivo_cn.json",

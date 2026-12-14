@@ -324,6 +324,15 @@ pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(),
 /// Gboard oficial o el modificado: cualquier paquete que termine así.
 pub const GBOARD_SUFFIX: &str = "com.google.android.inputmethod.latin";
 
+/// ¿El valor de `default_input_method` (`<paquete>/<servicio>`) es un Gboard? Vale el oficial y
+/// los modificados cuyo paquete termina igual (decisión D1).
+pub(crate) fn is_gboard_ime(value: &str) -> bool {
+    value
+        .split('/')
+        .next()
+        .is_some_and(|p| p.ends_with(GBOARD_SUFFIX))
+}
+
 /// Procesos cuya caída después de los cambios se toma como alerta roja. Más estricto que
 /// «crashes repetidos»: una alerta de más solo cuesta restaurar un lote.
 pub const WATCHED_PROCESSES: &[&str] = &[
