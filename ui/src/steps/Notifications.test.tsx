@@ -184,3 +184,45 @@ test("escucha tweak-progress mientras está montada y se da de baja al salir", a
   expect(unlisten).toHaveBeenCalled();
   finish(outcome([]));
 });
+
+test("si manual_rules falla avisa, muestra la lista parcial y Reintentar la completa", async () => {
+  vi.mocked(api.applyNotifications).mockResolvedValue(outcome(["com.whatsapp", "org.telegram.messenger"]));
+  vi.mocked(api.manualRules)
+    .mockRejectedValueOnce("sin diario")
+    .mockResolvedValueOnce([{ package: "com.whatsapp", name: "WhatsApp" }]);
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Blindar 2 apps" }));
+  expect(await screen.findByText(/No se ha podido cargar la lista completa/)).toBeInTheDocument();
+  // Lista parcial: solo las que ya estaban en Doze, marcada como parcial.
+  const section = screen.getByText("Reglas manuales para el paso «Ajustes en el móvil»").closest("section")!;
+  expect(within(section).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Telegram"]);
+  expect(within(section).getByText(/lista parcial/i)).toBeInTheDocument();
+  // Con la lista parcial no se puede dar el paso por hecho.
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  fireEvent.click(within(section).getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(screen.queryByText(/No se ha podido cargar la lista completa/)).not.toBeInTheDocument());
+  expect(within(section).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["WhatsApp", "Telegram"]);
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+});
+
+test("una app añadida se puede quitar con la ×", async () => {
+  setup("intermedio", true);
+  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "com.ejemplo.app" } });
+  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
+  expect(screen.getByRole("checkbox", { name: "Blindar com.ejemplo.app" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Quitar com.ejemplo.app" }));
+  expect(screen.queryByRole("checkbox", { name: "Blindar com.ejemplo.app" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Blindar 2 apps" })).toBeInTheDocument();
+});
+
+test("si apply_notifications falla con apps añadidas sugiere que quizá no estén instaladas", async () => {
+  vi.mocked(api.applyNotifications).mockRejectedValue("Hay paquetes que no están en la lista");
+  setup("intermedio", true);
+  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "com.ejemplo.app" } });
+  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
+  fireEvent.click(screen.getByRole("button", { name: "Blindar 3 apps" }));
+  expect(await screen.findByText(/No se han podido aplicar los cambios/)).toBeInTheDocument();
+  expect(screen.getByText(/alguna app añadida no esté instalada/)).toBeInTheDocument();
+});

@@ -41,7 +41,15 @@ type Phase =
   | { kind: "applying"; plan: NotifPlan; packages: string[]; progress?: DebloatProgress }
   /** Hay una alerta roja o un fallo del historial sin resolver (de antes de entrar): sin plan. */
   | { kind: "stopped" }
-  | { kind: "done"; plan: NotifPlan; packages: string[]; outcome: TweakOutcome; rules: ManualRules[] };
+  | {
+      kind: "done";
+      plan: NotifPlan;
+      packages: string[];
+      outcome: TweakOutcome;
+      rules: ManualRules[];
+      /** `manual_rules` falló: la lista es parcial (solo las que ya estaban en Doze). */
+      rulesFailed: boolean;
+    };
 
 /** Los cuatro ajustes de una app, en el orden de `plan.md`. */
 function fourTweaks(pkg: string): Tweak[] {
@@ -203,20 +211,50 @@ export default function Notifications() {
         setPhase({ kind: "lost", message: lost });
         return;
       }
-      const rules = await manualRules().catch(() => [] as ManualRules[]);
+      let rules: ManualRules[] = [];
+      let rulesFailed = false;
+      try {
+        rules = await manualRules();
+      } catch {
+        rulesFailed = true;
+      }
       if (!mounted.current) return;
-      setPhase({ kind: "done", plan, packages, outcome, rules: mergeRules(rules, plan) });
+      setPhase({ kind: "done", plan, packages, outcome, rules: mergeRules(rules, plan), rulesFailed });
       void refreshGate();
     } catch (e) {
       if (!mounted.current) return;
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost", message: t("notif.lost") });
       else if (msg === BUSY_ERROR) setPhase({ kind: "review", plan, notice: t("notif.busy") });
-      else setPhase({ kind: "review", plan, notice: t("notif.apply_failed", { detail: msg }) });
+      else {
+        const hint = extras.length > 0 ? ` ${t("notif.apply_failed_extra")}` : "";
+        setPhase({ kind: "review", plan, notice: t("notif.apply_failed", { detail: msg }) + hint });
+      }
     } finally {
       busy.current = false;
       useStore.getState().setWriting(false);
     }
+  };
+
+  const retryRules = async () => {
+    try {
+      const rules = await manualRules();
+      if (!mounted.current) return;
+      setPhase((ph) =>
+        ph.kind === "done" ? { ...ph, rules: mergeRules(rules, ph.plan), rulesFailed: false } : ph,
+      );
+    } catch {
+      // Se queda el aviso: la lista sigue siendo parcial.
+    }
+  };
+
+  const removeExtra = (pkg: string) => {
+    setExtras((e) => e.filter((x) => x !== pkg));
+    setSelected((s) => {
+      const next = new Set(s);
+      next.delete(pkg);
+      return next;
+    });
   };
 
   const restoreNow = async (target: RestoreTarget) => {
@@ -254,7 +292,7 @@ export default function Notifications() {
   const showStop = alerted && (phase.kind === "done" || phase.kind === "stopped");
   const working = restore.kind === "working";
   const canContinue =
-    !!gate?.open && !alerted && phase.kind !== "applying" && phase.kind !== "loading" && phase.kind !== "lost" && !working;
+    !!gate?.open && !alerted && !(phase.kind === "done" && phase.rulesFailed) && phase.kind !== "applying" && phase.kind !== "loading" && phase.kind !== "lost" && !working;
 
   return (
     <div className="debloat notifications">
@@ -320,6 +358,15 @@ export default function Notifications() {
                       )}
                     </div>
                     {r.done && <span className="tag">{t("notif.already")}</span>}
+                    {extras.includes(r.pkg) && (
+                      <button
+                        type="button"
+                        aria-label={t("notif.remove_aria", { name: r.pkg })}
+                        onClick={() => removeExtra(r.pkg)}
+                      >
+                        ×
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -415,10 +462,18 @@ export default function Notifications() {
               ))}
             </ul>
           )}
-          {phase.rules.length > 0 && (
+          {(phase.rules.length > 0 || phase.rulesFailed) && (
             <section className="tier-card">
               <h3>{t("notif.manual_title")}</h3>
-              <p className="muted">{t("notif.manual_hint")}</p>
+              {phase.rulesFailed && (
+                <div role="alert" className="debloat-warn">
+                  <p>{t("notif.rules_failed")}</p>
+                  <button type="button" onClick={() => void retryRules()}>
+                    {t("notif.retry")}
+                  </button>
+                </div>
+              )}
+              <p className="muted">{t(phase.rulesFailed ? "notif.manual_partial" : "notif.manual_hint")}</p>
               <ul>
                 {phase.rules.map((r) => (
                   <li key={r.package}>{r.name ?? r.package}</li>

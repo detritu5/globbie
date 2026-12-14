@@ -382,5 +382,9 @@
   "history.tweak_status.pending": "Sin confirmar",
   "history.tweak_status.done": "Hecho",
   "history.tweak_status.failed": "No se pudo cambiar",
-  "history.uninstall_installed": "Desinstalar también las apps que instaló Globbie"
+  "history.uninstall_installed": "Desinstalar también las apps que instaló Globbie",
+  "notif.rules_failed": "No se ha podido cargar la lista completa de apps para las reglas manuales.",
+  "notif.manual_partial": "Esta es una lista parcial (solo las apps que ya estaban fuera del ahorro de batería). Reintenta para ver la lista completa antes de seguir.",
+  "notif.remove_aria": "Quitar {name}",
+  "notif.apply_failed_extra": "Puede que alguna app añadida no esté instalada o no sea una app de terceros."
 }
