@@ -34,6 +34,7 @@ use globbie_core::restore::{
     self, restorable, restorable_installs, restorable_tweaks, RestoreOutcome, RestoreTarget,
 };
 use globbie_core::safety::{PostCheck, WriteContext};
+use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
 use globbie_core::snapshot::{
@@ -43,7 +44,7 @@ use globbie_core::toolchain::{
     discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
     stop_foreign_servers, update_target, AdbCandidate, AdbSource, DiscoverEnv, ToolchainState,
 };
-use globbie_core::tweaks::{Tweak, TweakOutcome, TweakResult};
+use globbie_core::tweaks::TweakOutcome;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
@@ -929,15 +930,6 @@ pub fn check_keyboard(choices: &[KeyboardChoice], id: &str) -> Result<(), String
     }
 }
 
-/// ¿Quedó `id` como teclado predeterminado? Los resultados no vienen en el orden de la petición:
-/// se busca por ajuste, no por posición.
-pub fn keyboard_applied(outcome: &TweakOutcome, id: &str) -> bool {
-    outcome.results.iter().any(|(t, r)| {
-        matches!(t, Tweak::DefaultIme { id: i } if i == id)
-            && matches!(r, TweakResult::Applied | TweakResult::AlreadyDone)
-    })
-}
-
 /// Parada y comprobación del paso 5 que valen para el informe. Si se paró el congelado, la suya
 /// (la de los ajustes es anterior); si no, la de la última fase que escribió.
 pub fn bypass_check(out: &BypassOutcome) -> (Option<&StopReason>, Option<&PostCheck>) {
@@ -1103,18 +1095,42 @@ fn emit_tweak_progress(app: &AppHandle) -> impl FnMut(&Progress) + '_ {
 }
 
 /// Lee, cambia y guarda `progress.json` del móvil `serial`.
+fn update_progress_in(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    change: impl FnOnce(&mut DeviceProgress),
+) -> Result<DeviceProgress, String> {
+    let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+    let mut progress = load_progress(store, serial);
+    change(&mut progress);
+    progress.updated = String::new();
+    save_progress(store, serial, &progress)
+        .map_err(|e| format!("No se pudo guardar el progreso: {e}"))?;
+    Ok(load_progress(store, serial))
+}
+
 fn update_progress(
     st: &AppState,
     serial: &str,
     change: impl FnOnce(&mut DeviceProgress),
 ) -> Result<DeviceProgress, String> {
-    let _guard = st.progress_lock.lock().unwrap_or_else(|p| p.into_inner());
-    let mut progress = load_progress(&st.store, serial);
-    change(&mut progress);
-    progress.updated = String::new();
-    save_progress(&st.store, serial, &progress)
-        .map_err(|e| format!("No se pudo guardar el progreso: {e}"))?;
-    Ok(load_progress(&st.store, serial))
+    update_progress_in(&st.store, &st.progress_lock, serial, change)
+}
+
+/// Tras intentar poner el teclado: se anota que el usuario lo ELIGIÓ, salga como salga (la puerta
+/// del paso 4 exige entonces que sea el predeterminado). Si no se puede guardar el progreso, el
+/// resultado del móvil no se pierde: el error va a la consola.
+pub fn finish_set_keyboard(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    outcome: TweakOutcome,
+) -> TweakOutcome {
+    if let Err(e) = update_progress_in(store, lock, serial, |p| p.keyboard_chosen = true) {
+        eprintln!("{e}");
+    }
+    outcome
 }
 
 fn phone_serial(st: &AppState) -> Result<String, String> {
@@ -1289,10 +1305,12 @@ pub async fn set_keyboard(app: AppHandle, id: String) -> Result<TweakOutcome, St
             outcome.stopped.as_ref(),
             outcome.last_postcheck.as_ref(),
         );
-        if keyboard_applied(&outcome, &id) {
-            update_progress(&st, &w.current.serial, |p| p.keyboard_chosen = true)?;
-        }
-        Ok(outcome)
+        Ok(finish_set_keyboard(
+            &st.store,
+            &st.progress_lock,
+            &w.current.serial,
+            outcome,
+        ))
     })
     .await
 }
@@ -1314,7 +1332,7 @@ pub async fn bypass_plan(app: AppHandle) -> Result<BypassPlan, String> {
     .await
 }
 
-/// Hace el paso 5. Emite `tweak-progress` y `debloat-progress` (el congelado del filtro de Vivo
+/// Hace el paso 5. Emite `tweak-progress` (el congelado del filtro de Vivo
 /// es una limpieza de un solo paquete).
 #[tauri::command]
 pub async fn apply_bypass(app: AppHandle) -> Result<BypassOutcome, String> {
@@ -1860,12 +1878,20 @@ mod tests {
     const TIER1: &str = "android.autoinstalls.config.samsung";
     const TIER3: &str = "com.google.android.apps.maps";
 
-    fn samsung() -> Profile {
-        load_profiles(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles"))
+    /// Perfil empaquetado `id`; la ruta se arma tramo a tramo (también vale en Windows).
+    fn profile(id: &str) -> Profile {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("profiles");
+        load_profiles(&dir)
             .unwrap()
             .into_iter()
-            .find(|p| p.id == "samsung-oneui")
+            .find(|p| p.id == id)
             .unwrap()
+    }
+
+    fn samsung() -> Profile {
+        profile("samsung-oneui")
     }
 
     /// Copia mínima de un Samsung compatible con `installed` instalados.
@@ -2278,11 +2304,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     fn vivo() -> Profile {
-        load_profiles(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles"))
-            .unwrap()
-            .into_iter()
-            .find(|p| p.id == "vivo-originos7")
-            .unwrap()
+        profile("vivo-originos7")
     }
 
     fn ids(list: &[&str]) -> Vec<String> {
@@ -2659,28 +2681,6 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_applied_matches_by_tweak_not_by_position() {
-        let id = "a.b.c/.Ime";
-        let enable = Tweak::EnableIme { id: id.into() };
-        let set = Tweak::DefaultIme { id: id.into() };
-        // El orden de los resultados no es el de la petición: se busca por ajuste.
-        let ok = outcome_of(vec![
-            (set.clone(), TweakResult::Applied),
-            (enable.clone(), TweakResult::AlreadyDone),
-        ]);
-        assert!(keyboard_applied(&ok, id));
-        let already = outcome_of(vec![(set.clone(), TweakResult::AlreadyDone)]);
-        assert!(keyboard_applied(&already, id));
-        // Que se activara pero no se pusiera de predeterminado no cuenta.
-        let failed = outcome_of(vec![
-            (enable, TweakResult::Applied),
-            (set, TweakResult::Failed("no".into())),
-        ]);
-        assert!(!keyboard_applied(&failed, id));
-        assert!(!keyboard_applied(&ok, "otro/.Ime"));
-    }
-
-    #[test]
     fn the_bypass_postcheck_is_the_one_of_the_last_phase_that_ran() {
         let red = PostCheck {
             problems: vec![globbie_core::safety::Problem::SystemUiDown],
@@ -2784,6 +2784,28 @@ mod tests {
         }
     }
 
+    fn uninstall_call(pkg: &str) -> String {
+        format!("adb -s {SERIAL} shell pm uninstall --user 0 {pkg}")
+    }
+
+    /// Móvil que responde a lo que `restore` lee: el único conectado es `SERIAL` y `pkg` está
+    /// instalado hasta que se desinstala.
+    fn script_restore_phone(r: &globbie_core::runner::FakeRunner, pkg: &str) {
+        let key = |args: &str| format!("adb -s {SERIAL} shell {args}");
+        r.on_ok(
+            &format!("adb -s {SERIAL} devices -l"),
+            &format!("List of devices attached\n{SERIAL}            device usb:1-1 product:p model:M device:d transport_id:1\n"),
+        );
+        r.on_ok(&key("logcat -d -b crash"), "");
+        r.on_ok(
+            &key(&format!("pm list packages {pkg}")),
+            &format!("package:{pkg}\n"),
+        );
+        r.on_ok(&key(&format!("pm list packages {pkg}")), "");
+        r.on_ok(&key(&format!("pm list packages -d {pkg}")), "");
+        r.on_ok(&key(&format!("pm uninstall --user 0 {pkg}")), "Success\n");
+    }
+
     #[test]
     fn restore_passes_uninstall_installed_flag() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2810,7 +2832,8 @@ mod tests {
         assert_eq!(err, NOTHING_TO_RESTORE_ERROR);
         assert!(runner.calls().is_empty(), "{:?}", runner.calls());
 
-        // Con la casilla sí: llega hasta el móvil (aquí no responde, y se para sin escribir).
+        // Con la casilla sí: se desinstala la app instalada por Globbie.
+        script_restore_phone(&runner, "com.herrkaizer.solcube");
         let out = restore_with(
             &adb,
             &profile,
@@ -2820,12 +2843,14 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
-        assert!(!runner.calls().is_empty());
         assert!(
-            runner.calls().iter().all(|c| !c.contains("uninstall")),
-            "{:?}",
-            runner.calls()
+            runner
+                .calls()
+                .iter()
+                .any(|c| c == &uninstall_call("com.herrkaizer.solcube")),
+            "{:?} {:?}",
+            runner.calls(),
+            out
         );
 
         // La casilla solo vale para «Restaurar todo».
@@ -2889,5 +2914,70 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn a_rejected_keyboard_still_records_the_choice_and_keeps_step_4_closed() {
+        use globbie_core::safety::Rejection;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let id = "com.google.android.inputmethod.latin/.LatinIME";
+        let enable = Tweak::EnableIme { id: id.into() };
+        let set = Tweak::DefaultIme { id: id.into() };
+        for second in [
+            TweakResult::Rejected(Rejection::ReadOnlyDevice),
+            TweakResult::Failed("el móvil no lo aceptó".into()),
+        ] {
+            let outcome = outcome_of(vec![
+                (enable.clone(), TweakResult::Applied),
+                (set.clone(), second),
+            ]);
+            let back = finish_set_keyboard(&store, &lock, SERIAL, outcome.clone());
+            assert_eq!(back, outcome, "no se pierde el resultado");
+            let progress = load_progress(&store, SERIAL);
+            assert!(progress.keyboard_chosen);
+
+            // La puerta del paso 4 mira el teclado predeterminado y sigue cerrada.
+            let r = globbie_core::runner::FakeRunner::new();
+            let key = |a: &str| format!("adb -s {SERIAL} shell {a}");
+            for pkg in ["com.rosan.installer.x.revived", "com.hamondev.shevery"] {
+                r.on_ok(
+                    &key(&format!("pm list packages {pkg}")),
+                    &format!("package:{pkg}\n"),
+                );
+                r.on_ok(&key(&format!("pm list packages -d {pkg}")), "");
+            }
+            r.on_ok(
+                &key("settings get secure default_input_method"),
+                "com.otro.teclado/.Ime\n",
+            );
+            let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+            let gate =
+                globbie_core::install_apps::install_gate(&adb, progress.keyboard_chosen).unwrap();
+            assert!(!gate.open);
+            assert!(
+                gate.reasons.iter().any(|m| m.contains("Gboard")),
+                "{:?}",
+                gate.reasons
+            );
+        }
+    }
+
+    #[test]
+    fn a_progress_save_error_does_not_lose_the_keyboard_outcome() {
+        let tmp = tempfile::tempdir().unwrap();
+        // La «carpeta» del móvil es un archivo: guardar progress.json falla.
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        std::fs::write(tmp.path().join("sessions"), "no soy una carpeta").unwrap();
+        let lock = Mutex::new(());
+        let outcome = outcome_of(vec![(
+            Tweak::DefaultIme { id: "a/.b".into() },
+            TweakResult::Applied,
+        )]);
+        assert_eq!(
+            finish_set_keyboard(&store, &lock, SERIAL, outcome.clone()),
+            outcome
+        );
     }
 }
