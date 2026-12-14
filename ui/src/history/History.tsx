@@ -130,7 +130,7 @@ export default function History() {
       // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
       if (restoreClean(outcome)) st.setLastStop(null);
       else if (isAlertStop(outcome.stopped))
-        st.setLastStop({ stop: outcome.stopped, lastBatch: st.lastStop?.lastBatch ?? newestRestorableBatch(items) });
+        st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? newestRestorableBatch(items));
       const lost = lostMessage(outcome);
       if (lost) {
         setRestore({ kind: "idle" });

@@ -22,6 +22,8 @@ export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
 export type AlertStop = Extract<StopReason, { kind: "red_alert" | "journal_failed" }>;
 
 export interface LastStop {
+  /** Móvil en el que pasó: con otro móvil conectado la parada no es suya y se olvida. */
+  serial: string;
   stop: AlertStop;
   /** Lote para «Restaurar el último lote». */
   lastBatch?: number;
@@ -52,7 +54,8 @@ interface State {
   historyOpen: boolean;
   /**
    * Última alerta roja o fallo del historial. Sobrevive a cambiar de pantalla (y a volver a
-   * conectar el móvil); solo se borra tras una restauración limpia.
+   * conectar el mismo móvil); se borra tras una restauración limpia o al conectar (o copiar)
+   * otro móvil.
    */
   lastStop: LastStop | null;
   /** Hay una limpieza o una restauración en marcha. */
@@ -63,11 +66,14 @@ interface Actions {
   setLevel: (level: Level) => void;
   setStep: (step: StepId) => void;
   setStepStatus: (step: StepId, status: StepStatus) => void;
+  /** Móvil conectado o copiado. Si es otro que el de la parada guardada, la olvida. */
   setDevice: (device?: DeviceInfo) => void;
   pushConsole: (rec: CommandRecord) => void;
   setError: (error?: string) => void;
   setHistoryOpen: (open: boolean) => void;
   setLastStop: (lastStop: LastStop | null) => void;
+  /** Guarda una parada del móvil conectado (o del de la parada anterior). */
+  raiseStop: (stop: AlertStop, lastBatch?: number) => void;
   setWriting: (writing: boolean) => void;
   /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
   completePreparePc: () => void;
@@ -117,10 +123,18 @@ export const useStore = create<State & Actions>((set) => ({
   setStep: (step) => set({ step }),
   setStepStatus: (step, status) =>
     set((s) => ({ stepStatus: { ...s.stepStatus, [step]: status } })),
-  setDevice: (device) => set({ device }),
+  setDevice: (device) =>
+    set((s) => ({
+      device,
+      lastStop: device && s.lastStop && s.lastStop.serial !== device.serial ? null : s.lastStop,
+    })),
   setError: (error) => set({ error }),
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
   setLastStop: (lastStop) => set({ lastStop }),
+  raiseStop: (stop, lastBatch) =>
+    set((s) => ({
+      lastStop: { serial: s.device?.serial ?? s.lastStop?.serial ?? "", stop, lastBatch },
+    })),
   setWriting: (writing) => set({ writing }),
   completePreparePc: () =>
     set((s) => ({

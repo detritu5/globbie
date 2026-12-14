@@ -9,6 +9,7 @@ vi.mock("../api");
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 const summary: api.SnapshotSummary = {
+  serial: "10AD5Z2",
   model: "V2507A",
   market_name: "vivo X300",
   rom_version: "OriginOS 6",

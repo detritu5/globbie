@@ -107,6 +107,8 @@ pub struct Snapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SnapshotSummary {
+    /// Serial del móvil de la copia.
+    pub serial: String,
     pub model: String,
     pub market_name: Option<String>,
     pub rom_version: Option<String>,
@@ -213,6 +215,7 @@ impl Snapshot {
         SnapshotSummary {
             writes_allowed: supported && profile.is_some_and(Profile::allows_writes),
             installer_step: profile.is_some_and(|p| !p.settings.installer_bypass_flags.is_empty()),
+            serial: self.serial.clone(),
             model: self.device.model.clone(),
             market_name: self.device.market_name.clone(),
             rom_version: self.device.rom_version.clone(),
@@ -685,6 +688,8 @@ mod tests {
             "/system/app/VivoAppFilter/VivoAppFilter.apk"
         );
         let sum = s.summary(&profiles());
+        // La interfaz liga la alerta pendiente al móvil por su serial.
+        assert_eq!(sum.serial, s.serial);
         assert_eq!(sum.package_count, 12);
         assert_eq!(sum.disabled_count, 1);
         assert_eq!(sum.third_party_count, 2);

@@ -51,12 +51,14 @@ let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
 
 function setup(level: Level = "novato") {
   useStore.setState({ ...initialState(), level });
-  useStore.getState().continueAfterBackup({
-    model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
+  const summary: api.SnapshotSummary = {
+    serial: "R5CT123", model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
     soc: "media_tek", package_count: 400, disabled_count: 3, third_party_count: 20, untouchable_present: 44,
     profile_match: { kind: "supported", profile_id: "samsung-oneui", tested: false },
     writes_allowed: true, installer_step: false,
-  });
+  };
+  useStore.getState().setDevice(summary);
+  useStore.getState().continueAfterBackup(summary);
   render(<Debloat />);
 }
 
@@ -176,6 +178,8 @@ test("la alerta roja ofrece restaurar el lote y nunca reiniciar", async () => {
   expect(text).not.toMatch(/reinici/i);
   expect(screen.queryByRole("button", { name: /reinic/i })).not.toBeInTheDocument();
 
+  // La parada queda ligada a este móvil.
+  expect(useStore.getState().lastStop).toMatchObject({ serial: "R5CT123", lastBatch: 5 });
   expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 5 }));
@@ -294,6 +298,7 @@ test("con una alerta roja pendiente no prepara otro plan; restaurar bien la resu
   });
   useStore.setState({ ...initialState(), level: "novato" });
   useStore.getState().setLastStop({
+    serial: "R5CT123",
     stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
     lastBatch: 5,
   });
@@ -320,7 +325,7 @@ test("una restauración sin comprobación limpia deja la alerta pendiente", asyn
     stopped: null,
   });
   useStore.setState({ ...initialState(), level: "novato" });
-  const stop: LastStop = { stop: { kind: "journal_failed", detail: "disco lleno" }, lastBatch: 2 };
+  const stop: LastStop = { serial: "R5CT123", stop: { kind: "journal_failed", detail: "disco lleno" }, lastBatch: 2 };
   useStore.getState().setLastStop(stop);
   render(<Debloat />);
   expect(
@@ -342,6 +347,7 @@ test("una restauración con paquetes que no vuelven deja la alerta y no lleva al
   });
   useStore.setState({ ...initialState(), level: "novato" });
   const stop: LastStop = {
+    serial: "R5CT123",
     stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
     lastBatch: 5,
   };

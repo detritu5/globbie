@@ -319,7 +319,7 @@ export default function Debloat() {
       const lost = lostMessage(outcome.stopped);
       setRestore({ kind: "idle" });
       if (isAlertStop(outcome.stopped))
-        useStore.getState().setLastStop({ stop: outcome.stopped, lastBatch: outcome.batches.at(-1) });
+        useStore.getState().raiseStop(outcome.stopped, outcome.batches.at(-1));
       if (lost) setPhase({ kind: "lost", message: lost });
       else setPhase({ kind: "done", plan, outcome });
     } catch (e) {
@@ -346,7 +346,7 @@ export default function Debloat() {
       // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
       if (restoreClean(outcome)) st.setLastStop(null);
       else if (isAlertStop(outcome.stopped))
-        st.setLastStop({ stop: outcome.stopped, lastBatch: st.lastStop?.lastBatch });
+        st.raiseStop(outcome.stopped, st.lastStop?.lastBatch);
       const lost = lostMessage(outcome.stopped);
       if (lost) setPhase({ kind: "lost", message: lost });
       else setRestore({ kind: "done", outcome });

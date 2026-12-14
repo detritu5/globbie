@@ -208,7 +208,7 @@ test("muestra el panel rojo de una alerta pendiente del paso 6", async () => {
   useStore.setState({
     ...initialState(),
     historyOpen: true,
-    lastStop: { stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } }, lastBatch: 2 },
+    lastStop: { serial: "R5CT123", stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } }, lastBatch: 2 },
   });
   vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["x"]));
   render(<History />);
@@ -228,6 +228,7 @@ test("muestra el panel rojo de una alerta pendiente del paso 6", async () => {
 
 test("una restauración con paquetes que no vuelven no resuelve la alerta", async () => {
   const lastStop: LastStop = {
+    serial: "R5CT123",
     stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
     lastBatch: 2,
   };
@@ -249,6 +250,7 @@ test("una restauración con paquetes que no vuelven no resuelve la alerta", asyn
 
 test("perder el móvil al restaurar deja la alerta pendiente y bloquea el enlace mientras restaura", async () => {
   const lastStop: LastStop = {
+    serial: "R5CT123",
     stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
     lastBatch: 2,
   };

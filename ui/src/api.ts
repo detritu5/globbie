@@ -71,6 +71,8 @@ export type MatchResult =
   | { kind: "no_profile" };
 
 export interface SnapshotSummary {
+  /** Serial del móvil de la copia. */
+  serial: string;
   model: string;
   market_name: string | null;
   rom_version: string | null;
