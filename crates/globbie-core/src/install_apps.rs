@@ -7,15 +7,20 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::adb::{parse_package_list, Adb, AdbError};
+use crate::adb::{parse_package_list, Adb, AdbError, WriteCommand};
+use crate::bypass::{Gate, INSTALLERX};
 use crate::catalog::{AssetMode, Catalog};
+use crate::debloat::Progress;
 use crate::downloads::{fetch_app, safe_component, DownloadError};
 use crate::http::Http;
 use crate::journal::{InstallEntry, Journal};
+use crate::profiles::Namespace;
 use crate::runner::CommandOutput;
-use crate::session::now_rfc3339;
+use crate::safety::{WriteContext, GBOARD_SUFFIX};
+use crate::session::{now_rfc3339, StepId};
 use crate::settings::Level;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{SettingValue, Snapshot};
+use crate::tweaks::{apply_tweaks, read_setting, Tweak, TweakOutcome, TweakResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -97,6 +102,8 @@ const OPTIONAL_PRIORITY: u8 = u8::MAX;
 /// Hasta esta prioridad (incluida) se preseleccionan las apps que faltan.
 const PRESELECT_MAX_PRIORITY: u8 = 2;
 const GMS: &str = "com.google.android.gms";
+const PLAY_STORE: &str = "com.android.vending";
+const SHEVERY: &str = "com.hamondev.shevery";
 const LOST_ES: &str = "Se perdió la conexión con el móvil.";
 const UNREADABLE_ES: &str = "Este archivo no se puede abrir; descárgalo de nuevo";
 
@@ -123,7 +130,8 @@ fn status_of(current: &Snapshot, packages: &[String]) -> AppStatus {
 }
 
 /// Qué apps se pueden instalar, con su estado en el móvil y cuáles van marcadas de partida.
-/// Las de Google (`AppSource::Google`) las añade el paso de Google; aquí solo GitHub y opcionales.
+/// Las de Google se instalan desde Play Store o con un archivo del usuario, no se descargan.
+/// Los servicios de Google (`com.google.android.gms`) no son una fila: se activan en Ajustes.
 pub fn plan_install(catalog: &Catalog, current: &Snapshot, level: Level) -> InstallPlan {
     let locked = level == Level::Novato;
     let mut rows = Vec::new();
@@ -137,6 +145,21 @@ pub fn plan_install(catalog: &Catalog, current: &Snapshot, level: Level) -> Inst
             preselected: a.priority <= PRESELECT_MAX_PRIORITY && status == AppStatus::Missing,
             packages,
             source: AppSource::Github,
+            priority: a.priority,
+            status,
+            locked,
+            warning: None,
+        });
+    }
+    for a in catalog.google.iter().filter(|a| a.package != GMS) {
+        let packages = vec![a.package.clone()];
+        let status = status_of(current, &packages);
+        rows.push(AppRow {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            preselected: a.priority <= PRESELECT_MAX_PRIORITY && status == AppStatus::Missing,
+            packages,
+            source: AppSource::Google,
             priority: a.priority,
             status,
             locked,
@@ -562,16 +585,168 @@ pub fn install_dropped(
     Ok((package, result))
 }
 
+/// Abre la ficha de la app en Play Store del móvil (no cambia nada en él). Solo apps del
+/// catálogo (Google o recomendadas tras activar los servicios de Google).
+pub fn open_in_play_store(
+    adb: &Adb,
+    catalog: &Catalog,
+    current: &Snapshot,
+    package: &str,
+) -> Result<(), String> {
+    let known = catalog.google.iter().any(|a| a.package == package)
+        || catalog.play_after_gms.iter().any(|a| a.package == package);
+    if !known {
+        return Err(format!("{package} no está en el catálogo de apps."));
+    }
+    let usable =
+        |p: &str| current.packages.all.contains(p) && !current.packages.disabled.contains(p);
+    if !usable(GMS) {
+        return Err("Activa primero «Gestión de servicios básicos de Google»".into());
+    }
+    if !usable(PLAY_STORE) {
+        return Err("Falta Play Store: instálala desde la V-Appstore".into());
+    }
+    let cmd = WriteCommand::OpenMarket {
+        package: package.to_string(),
+    };
+    match adb.shell_write(&cmd) {
+        Ok(out) if out.exit_code == Some(0) => Ok(()),
+        Ok(out) => Err(format!(
+            "No se pudo abrir Play Store en el móvil: {}",
+            out.stderr.trim()
+        )),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// ¿Está el paquete instalado ahora mismo en el móvil? (para el sondeo tras abrir Play Store)
+pub fn installed_now(adb: &Adb, package: &str) -> Result<bool, AdbError> {
+    Ok(adb.package_state(package)?.installed)
+}
+
+/// Un Gboard que se puede poner como teclado predeterminado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyboardChoice {
+    pub id: String,
+    pub label: String,
+    pub official: bool,
+    pub is_default: bool,
+}
+
+/// Los Gboard que hay en el móvil (`ime list -a -s`): el oficial y los modificados cuyo paquete
+/// termina igual. Se ignoran los de un paquete desactivado, que no se podrían activar.
+pub fn keyboard_choices(adb: &Adb) -> Result<Vec<KeyboardChoice>, AdbError> {
+    let listed = adb.shell_read(&["ime", "list", "-a", "-s"])?;
+    let default = match read_setting(adb, Namespace::Secure, "default_input_method")? {
+        SettingValue::Value(v) => Some(v),
+        SettingValue::Absent => None,
+    };
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for id in listed.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some((pkg, _)) = id.split_once('/') else {
+            continue;
+        };
+        if !pkg.ends_with(GBOARD_SUFFIX) || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let st = adb.package_state(pkg)?;
+        if !st.installed || st.disabled {
+            continue;
+        }
+        let official = pkg == GBOARD_SUFFIX;
+        out.push(KeyboardChoice {
+            id: id.to_string(),
+            label: if official {
+                "Gboard (oficial de Google)".to_string()
+            } else {
+                format!("Gboard modificado ({pkg})")
+            },
+            official,
+            is_default: default.as_deref() == Some(id),
+        });
+    }
+    Ok(out)
+}
+
+/// Activa el teclado y lo pone como predeterminado (con historial y verificador). Después
+/// comprueba que el móvil lo usa; si no, el resultado del segundo ajuste es `Failed`.
+pub fn set_keyboard(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    session: &str,
+    id: &str,
+    progress: &mut dyn FnMut(&Progress),
+) -> io::Result<TweakOutcome> {
+    let enable = Tweak::EnableIme { id: id.to_string() };
+    let set = Tweak::DefaultIme { id: id.to_string() };
+    let mut outcome = apply_tweaks(
+        adb,
+        ctx,
+        journal,
+        session,
+        StepId::InstallApps,
+        &[enable, set.clone()],
+        progress,
+    )?;
+    if outcome.stopped.is_some() {
+        return Ok(outcome);
+    }
+    let Some(slot) = outcome.results.iter_mut().find(|(t, _)| *t == set) else {
+        return Ok(outcome);
+    };
+    if matches!(slot.1, TweakResult::Applied | TweakResult::AlreadyDone) {
+        let now = read_setting(adb, Namespace::Secure, "default_input_method");
+        if !matches!(&now, Ok(SettingValue::Value(v)) if v == id) {
+            slot.1 = TweakResult::Failed(
+                "El móvil no ha puesto ese teclado como predeterminado.".to_string(),
+            );
+        }
+    }
+    Ok(outcome)
+}
+
+/// ¿Se puede pasar al paso siguiente? InstallerX Revived y Shevery instalados y, si en este
+/// paso se eligió Gboard, que sea el teclado predeterminado.
+pub fn install_gate(
+    adb: &Adb,
+    _original: &Snapshot,
+    _journal: &Journal,
+    keyboard_chosen: bool,
+) -> Result<Gate, AdbError> {
+    let mut reasons = Vec::new();
+    for (pkg, name) in [(INSTALLERX, "InstallerX Revived"), (SHEVERY, "Shevery")] {
+        if !adb.package_state(pkg)?.installed {
+            reasons.push(format!("Falta {name}: instálala en este paso."));
+        }
+    }
+    if keyboard_chosen {
+        let default = read_setting(adb, Namespace::Secure, "default_input_method")?;
+        let is_gboard = matches!(&default, SettingValue::Value(v)
+            if v.split('/').next().is_some_and(|p| p.ends_with(GBOARD_SUFFIX)));
+        if !is_gboard {
+            reasons.push("Gboard no es todavía el teclado predeterminado.".to_string());
+        }
+    }
+    Ok(Gate {
+        open: reasons.is_empty(),
+        reasons,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adb::PackageState;
     use crate::catalog::parse_catalog;
     use crate::http::{FakeHttp, HttpError};
     use crate::runner::CommandOutput;
     use crate::session::SessionStore;
     use crate::test_support::{
-        devices_ready, fixture_runner, fx, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
+        devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
     };
+    use crate::tweaks::TweakState;
     use std::io::Write;
     use zip::unstable::write::FileOptionsExt;
 
@@ -616,6 +791,7 @@ mod tests {
                 &format!("adb -s {SERIAL} devices -l"),
                 &devices_ready(SERIAL),
             );
+            base.on_ok(&key("pidof com.android.systemui"), "1234\n");
             let snapshot = x500_snapshot();
             let catalog = parse_catalog(&vivo_profile().apps).unwrap();
             let sim = PhoneSim::new(base, SERIAL, &snapshot.packages);
@@ -1086,5 +1262,236 @@ mod tests {
             Err(ExtractError::TooBig)
         ));
         assert!(!dest.exists());
+    }
+
+    fn google_sim() -> (PhoneSim, Snapshot) {
+        let base = fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+        base.on_ok(
+            &format!("adb -s {SERIAL} devices -l"),
+            &devices_ready(SERIAL),
+        );
+        let snapshot = x500_snapshot();
+        (PhoneSim::new(base, SERIAL, &snapshot.packages), snapshot)
+    }
+
+    const MARKET_CHROME: &str =
+        "am start -a android.intent.action.VIEW -d market://details?id=com.android.chrome";
+
+    #[test]
+    fn gms_disabled_blocks_play_links() {
+        let (sim, mut snapshot) = google_sim();
+        let catalog = parse_catalog(&vivo_profile().apps).unwrap();
+        let adb = Adb::new(&sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        assert!(!plan_install(&catalog, &snapshot, Level::Novato).gms_enabled);
+        assert_eq!(
+            open_in_play_store(&adb, &catalog, &snapshot, "com.android.chrome"),
+            Err("Activa primero «Gestión de servicios básicos de Google»".to_string())
+        );
+        assert!(sim.writes().is_empty());
+        // El usuario activa los servicios de Google en Ajustes.
+        snapshot.packages.disabled.remove("com.google.android.gms");
+        assert!(plan_install(&catalog, &snapshot, Level::Novato).gms_enabled);
+        sim.swallow_write(MARKET_CHROME);
+        open_in_play_store(&adb, &catalog, &snapshot, "com.android.chrome").unwrap();
+        assert_eq!(sim.writes().last().map(String::as_str), Some(MARKET_CHROME));
+        // Sin Play Store tampoco se abre.
+        snapshot
+            .packages
+            .disabled
+            .insert("com.android.vending".into());
+        assert_eq!(
+            open_in_play_store(&adb, &catalog, &snapshot, "com.android.chrome"),
+            Err("Falta Play Store: instálala desde la V-Appstore".to_string())
+        );
+    }
+
+    #[test]
+    fn play_link_only_for_catalog_apps() {
+        let (sim, mut snapshot) = google_sim();
+        let catalog = parse_catalog(&vivo_profile().apps).unwrap();
+        let adb = Adb::new(&sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        snapshot.packages.disabled.remove("com.google.android.gms");
+        assert!(open_in_play_store(&adb, &catalog, &snapshot, "com.example.otra").is_err());
+        assert!(open_in_play_store(&adb, &catalog, &snapshot, "x;reboot").is_err());
+        assert!(sim.writes().is_empty());
+    }
+
+    #[test]
+    fn google_rows_are_planned() {
+        let env = Env::new();
+        let plan = plan_install(&env.catalog, &env.snapshot, Level::Novato);
+        let chrome = row(&plan, "chrome").unwrap();
+        assert_eq!(chrome.source, AppSource::Google);
+        assert_eq!(chrome.status, AppStatus::Missing);
+        assert!(chrome.preselected && chrome.locked);
+        assert!(!row(&plan, "google_news").unwrap().preselected);
+        assert!(row(&plan, "google_play_services_reference").is_none());
+    }
+
+    const OFFICIAL_IME: &str =
+        "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME";
+    const MODDED_IME: &str =
+        "dev.jason.com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME";
+    const VIVO_IME: &str = "com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService";
+
+    #[test]
+    fn keyboard_choices_lists_gboards() {
+        let (sim, _) = google_sim();
+        sim.base.on_ok(
+            &key("ime list -a -s"),
+            &format!("com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService\n{MODDED_IME}\n{OFFICIAL_IME}\n"),
+        );
+        sim.set_state(
+            "dev.jason.com.google.android.inputmethod.latin",
+            PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        sim.set_state(
+            "com.google.android.inputmethod.latin",
+            PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        let adb = Adb::new(&sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let c = keyboard_choices(&adb).unwrap();
+        assert_eq!(c.len(), 2);
+        let ids: Vec<_> = c.iter().map(|k| (k.id.as_str(), k.official)).collect();
+        assert!(ids.contains(&(OFFICIAL_IME, true)));
+        assert!(ids.contains(&(MODDED_IME, false)));
+        assert!(c.iter().all(|k| !k.is_default));
+        // Un Gboard cuyo paquete está desactivado no se ofrece.
+        sim.set_state(
+            "dev.jason.com.google.android.inputmethod.latin",
+            PackageState {
+                installed: true,
+                disabled: true,
+            },
+        );
+        let c = keyboard_choices(&adb).unwrap();
+        assert_eq!(c.len(), 1);
+        assert!(c[0].official);
+    }
+
+    #[test]
+    fn set_keyboard_enables_then_sets() {
+        let env = Env::new();
+        env.sim.set_state(
+            "com.google.android.inputmethod.latin",
+            PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        let profile = vivo_profile();
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &env.snapshot,
+            original: Some(&env.snapshot),
+        };
+        let mut journal = env.journal();
+        let out = set_keyboard(
+            &env.adb(),
+            &ctx,
+            &mut journal,
+            "20261214-170000",
+            OFFICIAL_IME,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(
+            out.stopped.is_none(),
+            "{:?} {:?}",
+            out.stopped,
+            out.last_postcheck
+        );
+        assert!(out
+            .results
+            .iter()
+            .all(|(_, r)| matches!(r, TweakResult::Applied)));
+        assert_eq!(
+            env.sim.writes(),
+            [
+                format!("ime enable '{OFFICIAL_IME}'"),
+                format!("ime set '{OFFICIAL_IME}'")
+            ]
+        );
+        let t = journal.tweaks();
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].original, TweakState::Ime { enabled: false });
+        assert_eq!(
+            t[1].original,
+            TweakState::DefaultIme {
+                id: Some(VIVO_IME.to_string())
+            }
+        );
+        assert!(t.iter().all(|e| e.step == StepId::InstallApps));
+    }
+
+    #[test]
+    fn set_keyboard_reports_failure_if_phone_ignores_it() {
+        let env = Env::new();
+        env.sim.set_state(
+            "com.google.android.inputmethod.latin",
+            PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        env.sim.swallow_write(&format!("ime set '{OFFICIAL_IME}'"));
+        let profile = vivo_profile();
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &env.snapshot,
+            original: Some(&env.snapshot),
+        };
+        let mut journal = env.journal();
+        let out = set_keyboard(
+            &env.adb(),
+            &ctx,
+            &mut journal,
+            "s",
+            OFFICIAL_IME,
+            &mut |_| {},
+        )
+        .unwrap();
+        let set = out
+            .results
+            .iter()
+            .find(|(t, _)| matches!(t, Tweak::DefaultIme { .. }))
+            .unwrap();
+        assert!(matches!(set.1, TweakResult::Failed(_)));
+    }
+
+    #[test]
+    fn gate_open_on_real_vivo() {
+        let env = Env::new();
+        let journal = env.journal();
+        let g = install_gate(&env.adb(), &env.snapshot, &journal, false).unwrap();
+        assert!(g.open, "{:?}", g.reasons);
+        // Eligió Gboard pero el teclado de siempre sigue siendo el predeterminado.
+        let g = install_gate(&env.adb(), &env.snapshot, &journal, true).unwrap();
+        assert!(!g.open);
+        assert_eq!(g.reasons.len(), 1);
+        env.sim
+            .set_setting("secure", "default_input_method", Some(OFFICIAL_IME));
+        assert!(
+            install_gate(&env.adb(), &env.snapshot, &journal, true)
+                .unwrap()
+                .open
+        );
+        // Si falta InstallerX o Shevery, se dice cuál.
+        env.sim.set_state(
+            INSTALLERX,
+            PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        let g = install_gate(&env.adb(), &env.snapshot, &journal, false).unwrap();
+        assert!(!g.open);
+        assert!(g.reasons[0].contains("InstallerX"));
     }
 }
