@@ -236,7 +236,10 @@ pub(crate) fn attempt(adb: &Adb, cmd: &WriteCommand, outputs: &mut Vec<String>) 
         // Sin respuesta clara (tiempo agotado…): decide el estado que se lee ahora.
         Err(e) => outputs.push(e.to_string()),
     }
-    match adb.package_state(cmd.package()) {
+    let Some(pkg) = cmd.package() else {
+        return Attempt::Unreadable("la orden no afecta a un paquete".into());
+    };
+    match adb.package_state(pkg) {
         Ok(st) => Attempt::State(st),
         Err(AdbError::DeviceLost(_)) => Attempt::Lost,
         Err(e) => Attempt::Unreadable(e.to_string()),

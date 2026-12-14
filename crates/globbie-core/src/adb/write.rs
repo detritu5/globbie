@@ -1,38 +1,303 @@
-//! Vía de escritura de `adb shell`: solo cuatro órdenes tipadas, siempre sobre `user 0`.
+//! Vía de escritura de `adb shell`: órdenes cerradas y tipadas, siempre sobre `user 0`.
 //! Solo la alcanzan los módulos del núcleo que pasan por el verificador de seguridad.
 
 use serde::{Deserialize, Serialize};
 
-/// Una de las cuatro únicas escrituras permitidas en el móvil.
+use super::guard::is_package;
+use crate::profiles::Namespace;
+
+/// Operación de AppOps que Globbie puede cambiar o leer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AppOp {
+    RunInBackground,
+    RunAnyInBackground,
+    WakeLock,
+}
+
+impl AppOp {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::RunInBackground => "RUN_IN_BACKGROUND",
+            Self::RunAnyInBackground => "RUN_ANY_IN_BACKGROUND",
+            Self::WakeLock => "WAKE_LOCK",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AppOp> {
+        [
+            Self::RunInBackground,
+            Self::RunAnyInBackground,
+            Self::WakeLock,
+        ]
+        .into_iter()
+        .find(|o| o.as_str() == s)
+    }
+}
+
+/// Modo de una operación de AppOps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppOpMode {
+    Allow,
+    Ignore,
+    Deny,
+    Default,
+}
+
+impl AppOpMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Ignore => "ignore",
+            Self::Deny => "deny",
+            Self::Default => "default",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AppOpMode> {
+        [Self::Allow, Self::Ignore, Self::Deny, Self::Default]
+            .into_iter()
+            .find(|m| m.as_str() == s)
+    }
+}
+
+/// Las únicas escrituras permitidas en el móvil.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WriteCommand {
-    Uninstall { package: String },
-    Disable { package: String },
-    Enable { package: String },
-    InstallExisting { package: String },
+    Uninstall {
+        package: String,
+    },
+    Disable {
+        package: String,
+    },
+    Enable {
+        package: String,
+    },
+    InstallExisting {
+        package: String,
+    },
+    /// `pm uninstall --user 0` (sin `-k`): la usan las apps de `/data/preload`.
+    UninstallApp {
+        package: String,
+    },
+    SettingsPut {
+        namespace: Namespace,
+        key: String,
+        value: String,
+    },
+    SettingsDelete {
+        namespace: Namespace,
+        key: String,
+    },
+    DozeWhitelistAdd {
+        package: String,
+    },
+    DozeWhitelistRemove {
+        package: String,
+    },
+    AppOpsSet {
+        package: String,
+        op: AppOp,
+        mode: AppOpMode,
+    },
+    ImeEnable {
+        id: String,
+    },
+    ImeDisable {
+        id: String,
+    },
+    ImeSet {
+        id: String,
+    },
+    ForceStop {
+        package: String,
+    },
+    /// Abre la ficha de Play Store; no cambia nada en el móvil.
+    OpenMarket {
+        package: String,
+    },
+    /// Abre una pantalla de Ajustes; no cambia nada en el móvil.
+    OpenSettings {
+        action: String,
+        package: Option<String>,
+    },
+}
+
+fn ns_str(ns: &Namespace) -> &'static str {
+    match ns {
+        Namespace::Global => "global",
+        Namespace::Secure => "secure",
+        Namespace::System => "system",
+    }
+}
+
+/// `^[A-Za-z0-9_.-]+$`
+fn is_setting_key(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// `^[A-Za-z0-9_.:/+-]{0,200}$`
+fn is_setting_value(s: &str) -> bool {
+    s.chars().count() <= 200
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '/' | '+' | '-'))
+}
+
+/// `paquete/clase`, con clase `^\.?[A-Za-z0-9_.$]+$`.
+fn is_ime_id(s: &str) -> bool {
+    let Some((pkg, class)) = s.split_once('/') else {
+        return false;
+    };
+    let body = class.strip_prefix('.').unwrap_or(class);
+    is_package(pkg)
+        && !body.is_empty()
+        && body
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'))
+}
+
+/// `^(android\.settings|com\.android\.settings)\.[A-Z0-9_]+$`
+fn is_settings_action(s: &str) -> bool {
+    ["android.settings.", "com.android.settings."]
+        .iter()
+        .filter_map(|p| s.strip_prefix(p))
+        .any(|rest| {
+            !rest.is_empty()
+                && rest
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        })
 }
 
 impl WriteCommand {
-    pub fn package(&self) -> &str {
+    /// Paquete afectado; en las órdenes de teclado, el de antes de `/`.
+    pub fn package(&self) -> Option<&str> {
         match self {
             Self::Uninstall { package }
             | Self::Disable { package }
             | Self::Enable { package }
-            | Self::InstallExisting { package } => package,
+            | Self::InstallExisting { package }
+            | Self::UninstallApp { package }
+            | Self::DozeWhitelistAdd { package }
+            | Self::DozeWhitelistRemove { package }
+            | Self::AppOpsSet { package, .. }
+            | Self::ForceStop { package }
+            | Self::OpenMarket { package } => Some(package),
+            Self::ImeEnable { id } | Self::ImeDisable { id } | Self::ImeSet { id } => {
+                Some(id.split_once('/').map_or(id.as_str(), |(p, _)| p))
+            }
+            Self::OpenSettings { package, .. } => package.as_deref(),
+            Self::SettingsPut { .. } | Self::SettingsDelete { .. } => None,
         }
+    }
+
+    /// Comprueba cada campo contra su forma cerrada antes de que nada llegue a `adb`.
+    pub fn validate(&self) -> Result<(), String> {
+        let bad = |what: &str| Err(format!("{what} no válido en `{}`", self.display()));
+        match self {
+            Self::SettingsPut { key, value, .. } => {
+                if !is_setting_key(key) {
+                    return bad("clave");
+                }
+                if !is_setting_value(value) {
+                    return bad("valor");
+                }
+            }
+            Self::SettingsDelete { key, .. } => {
+                if !is_setting_key(key) {
+                    return bad("clave");
+                }
+            }
+            Self::ImeEnable { id } | Self::ImeDisable { id } | Self::ImeSet { id } => {
+                if !is_ime_id(id) {
+                    return bad("teclado");
+                }
+            }
+            Self::OpenSettings { action, package } => {
+                if !is_settings_action(action) {
+                    return bad("acción");
+                }
+                if package.as_deref().is_some_and(|p| !is_package(p)) {
+                    return bad("paquete");
+                }
+            }
+            _ => {
+                if !self.package().is_some_and(is_package) {
+                    return bad("paquete");
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Argumentos exactos que van tras `adb shell`.
     pub fn argv(&self) -> Vec<String> {
-        let p = self.package().to_string();
-        let head: &[&str] = match self {
-            Self::Uninstall { .. } => &["pm", "uninstall", "-k", "--user", "0"],
-            Self::Disable { .. } => &["pm", "disable-user", "--user", "0"],
-            Self::Enable { .. } => &["pm", "enable", "--user", "0"],
-            Self::InstallExisting { .. } => &["cmd", "package", "install-existing", "--user", "0"],
+        let words = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let with = |a: &[&str], tail: String| {
+            let mut v = words(a);
+            v.push(tail);
+            v
         };
-        head.iter().map(|s| s.to_string()).chain([p]).collect()
+        match self {
+            Self::Uninstall { package } => {
+                with(&["pm", "uninstall", "-k", "--user", "0"], package.clone())
+            }
+            Self::Disable { package } => {
+                with(&["pm", "disable-user", "--user", "0"], package.clone())
+            }
+            Self::Enable { package } => with(&["pm", "enable", "--user", "0"], package.clone()),
+            Self::InstallExisting { package } => with(
+                &["cmd", "package", "install-existing", "--user", "0"],
+                package.clone(),
+            ),
+            Self::UninstallApp { package } => {
+                with(&["pm", "uninstall", "--user", "0"], package.clone())
+            }
+            Self::SettingsPut {
+                namespace,
+                key,
+                value,
+            } => {
+                let mut v = words(&["settings", "put", ns_str(namespace)]);
+                v.extend([key.clone(), value.clone()]);
+                v
+            }
+            Self::SettingsDelete { namespace, key } => {
+                with(&["settings", "delete", ns_str(namespace)], key.clone())
+            }
+            Self::DozeWhitelistAdd { package } => with(
+                &["dumpsys", "deviceidle", "whitelist"],
+                format!("+{package}"),
+            ),
+            Self::DozeWhitelistRemove { package } => with(
+                &["dumpsys", "deviceidle", "whitelist"],
+                format!("-{package}"),
+            ),
+            Self::AppOpsSet { package, op, mode } => {
+                let mut v = words(&["cmd", "appops", "set", package]);
+                v.extend([op.as_str().to_string(), mode.as_str().to_string()]);
+                v
+            }
+            Self::ImeEnable { id } => with(&["ime", "enable"], id.clone()),
+            Self::ImeDisable { id } => with(&["ime", "disable"], id.clone()),
+            Self::ImeSet { id } => with(&["ime", "set"], id.clone()),
+            Self::ForceStop { package } => with(&["am", "force-stop"], package.clone()),
+            Self::OpenMarket { package } => with(
+                &["am", "start", "-a", "android.intent.action.VIEW", "-d"],
+                format!("market://details?id={package}"),
+            ),
+            Self::OpenSettings { action, package } => {
+                let mut v = words(&["am", "start", "-a", action]);
+                if let Some(p) = package {
+                    v.extend(["-d".to_string(), format!("package:{p}")]);
+                }
+                v
+            }
+        }
     }
 
     /// Texto que ven los niveles Intermedio y Avanzado.
@@ -82,9 +347,191 @@ mod tests {
                 "com.a.b"
             ])
         );
+        use WriteCommand::*;
+        assert_eq!(
+            SettingsPut {
+                namespace: Namespace::Secure,
+                key: "package_verifier_user_consent".into(),
+                value: "-1".into()
+            }
+            .argv(),
+            v(&[
+                "settings",
+                "put",
+                "secure",
+                "package_verifier_user_consent",
+                "-1"
+            ])
+        );
+        assert_eq!(
+            SettingsDelete {
+                namespace: Namespace::Global,
+                key: "k_1".into()
+            }
+            .argv(),
+            v(&["settings", "delete", "global", "k_1"])
+        );
+        assert_eq!(
+            DozeWhitelistAdd { package: p() }.argv(),
+            v(&["dumpsys", "deviceidle", "whitelist", "+com.a.b"])
+        );
+        assert_eq!(
+            DozeWhitelistRemove { package: p() }.argv(),
+            v(&["dumpsys", "deviceidle", "whitelist", "-com.a.b"])
+        );
+        assert_eq!(
+            AppOpsSet {
+                package: p(),
+                op: AppOp::WakeLock,
+                mode: AppOpMode::Allow
+            }
+            .argv(),
+            v(&["cmd", "appops", "set", "com.a.b", "WAKE_LOCK", "allow"])
+        );
+        assert_eq!(
+            ImeSet {
+                id: "com.a.b/.Ime".into()
+            }
+            .argv(),
+            v(&["ime", "set", "com.a.b/.Ime"])
+        );
+        assert_eq!(
+            ImeEnable {
+                id: "com.a.b/com.a.b.LatinIME".into()
+            }
+            .argv(),
+            v(&["ime", "enable", "com.a.b/com.a.b.LatinIME"])
+        );
+        assert_eq!(
+            ImeDisable {
+                id: "com.a.b/.Ime".into()
+            }
+            .argv(),
+            v(&["ime", "disable", "com.a.b/.Ime"])
+        );
+        assert_eq!(
+            ForceStop { package: p() }.argv(),
+            v(&["am", "force-stop", "com.a.b"])
+        );
+        assert_eq!(
+            OpenMarket { package: p() }.argv(),
+            v(&[
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.VIEW",
+                "-d",
+                "market://details?id=com.a.b"
+            ])
+        );
+        assert_eq!(
+            OpenSettings {
+                action: "android.settings.APPLICATION_DETAILS_SETTINGS".into(),
+                package: Some(p())
+            }
+            .argv(),
+            v(&[
+                "am",
+                "start",
+                "-a",
+                "android.settings.APPLICATION_DETAILS_SETTINGS",
+                "-d",
+                "package:com.a.b"
+            ])
+        );
+        assert_eq!(
+            UninstallApp { package: p() }.argv(),
+            v(&["pm", "uninstall", "--user", "0", "com.a.b"])
+        );
         let c = WriteCommand::Disable { package: p() };
-        assert_eq!(c.package(), "com.a.b");
+        assert_eq!(c.package(), Some("com.a.b"));
         assert_eq!(c.display(), "adb shell pm disable-user --user 0 com.a.b");
+    }
+
+    #[test]
+    fn write_command_validate_rejects_bad_fields() {
+        use WriteCommand::*;
+        let put = |k: &str, val: &str| SettingsPut {
+            namespace: Namespace::Global,
+            key: k.into(),
+            value: val.into(),
+        };
+        let bad = [
+            Uninstall {
+                package: "x;reboot".into(),
+            },
+            put("a b", "1"),
+            put("k", "a;b"),
+            put("k", "a$b"),
+            put("k", "a b"),
+            put("k", &"a".repeat(201)),
+            ImeSet {
+                id: "com.a.b".into(),
+            },
+            ImeSet {
+                id: "com.a.b/.I me".into(),
+            },
+            OpenSettings {
+                action: "android.settings.X;reboot".into(),
+                package: None,
+            },
+            OpenSettings {
+                action: "android.intent.action.X".into(),
+                package: None,
+            },
+        ];
+        for c in bad {
+            assert!(c.validate().is_err(), "{c:?}");
+        }
+        let good = [
+            put("k", "-1"),
+            put("k", "0"),
+            put("k", &"a".repeat(200)),
+            ImeSet {
+                id: "com.a.b/.Ime".into(),
+            },
+            OpenSettings {
+                action: "com.android.settings.TTS_SETTINGS".into(),
+                package: None,
+            },
+            Disable {
+                package: "com.a.b".into(),
+            },
+        ];
+        for c in good {
+            assert_eq!(c.validate(), Ok(()), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn app_op_and_mode_round_trip() {
+        for o in [
+            AppOp::RunInBackground,
+            AppOp::RunAnyInBackground,
+            AppOp::WakeLock,
+        ] {
+            assert_eq!(AppOp::parse(o.as_str()), Some(o));
+        }
+        for m in [
+            AppOpMode::Allow,
+            AppOpMode::Ignore,
+            AppOpMode::Deny,
+            AppOpMode::Default,
+        ] {
+            assert_eq!(AppOpMode::parse(m.as_str()), Some(m));
+        }
+        assert_eq!(AppOp::parse("CAMERA"), None);
+        let c = WriteCommand::AppOpsSet {
+            package: "com.a.b".into(),
+            op: AppOp::WakeLock,
+            mode: AppOpMode::Allow,
+        };
+        let j = serde_json::to_string(&c).unwrap();
+        assert_eq!(
+            j,
+            r#"{"kind":"app_ops_set","package":"com.a.b","op":"WAKE_LOCK","mode":"allow"}"#
+        );
+        assert_eq!(serde_json::from_str::<WriteCommand>(&j).unwrap(), c);
     }
 
     #[test]

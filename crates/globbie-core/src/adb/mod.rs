@@ -14,7 +14,7 @@ pub use parse::{
     parse_adb_version, parse_devices, parse_getprop, parse_package_list, parse_package_paths,
     parse_settings_list, AdbVersion, DeviceEntry, DeviceState, Transport,
 };
-pub use write::{PackageState, WriteCommand};
+pub use write::{AppOp, AppOpMode, PackageState, WriteCommand};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdbError {
@@ -35,6 +35,9 @@ pub enum AdbError {
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const LONG_TIMEOUT: Duration = Duration::from_secs(120);
+// Los usa `install`, que consumen los módulos de pasos que llegan después.
+#[allow(dead_code)]
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
 const DEVICE_LOST_PATTERNS: &[&str] = &[
     "device offline",
     "device unauthorized",
@@ -151,16 +154,56 @@ impl<'a> Adb<'a> {
         })
     }
 
-    /// Única vía de escritura: una de las cuatro órdenes tipadas de `WriteCommand`.
+    /// Única vía de escritura a `adb shell`: una orden tipada de `WriteCommand`, ya validada.
     /// Devuelve la salida aunque el código no sea 0: quien llama decide leyendo el estado real.
     pub(crate) fn shell_write(&self, cmd: &WriteCommand) -> Result<CommandOutput, AdbError> {
-        if !guard::is_package(cmd.package()) {
+        if cmd.validate().is_err() {
             return Err(AdbError::WriteBlocked(cmd.display()));
         }
         let argv = cmd.argv();
         let mut full = vec!["shell"];
         full.extend(argv.iter().map(String::as_str));
         let out = self.run(&full, DEFAULT_TIMEOUT)?;
+        if out.exit_code != Some(0) && is_device_lost(&out.stderr) {
+            return Err(AdbError::DeviceLost(out.stderr.trim().to_string()));
+        }
+        Ok(out)
+    }
+
+    /// `adb install -r` (o `install-multiple -r` si son varios archivos) desde el PC.
+    /// Solo acepta archivos `.apk` que existan; `allow_test` añade `-t`.
+    /// Devuelve la salida aunque el código no sea 0: quien llama la interpreta.
+    #[allow(dead_code)] // Aún sin llamadores: los pasos nuevos la usarán.
+    pub(crate) fn install(
+        &self,
+        files: &[PathBuf],
+        allow_test: bool,
+    ) -> Result<CommandOutput, AdbError> {
+        let is_apk = |f: &PathBuf| {
+            f.extension().is_some_and(|e| e.eq_ignore_ascii_case("apk")) && f.is_file()
+        };
+        if files.is_empty() || !files.iter().all(is_apk) {
+            let list: Vec<_> = files.iter().map(|f| f.display().to_string()).collect();
+            return Err(AdbError::WriteBlocked(format!(
+                "adb install {}",
+                list.join(" ")
+            )));
+        }
+        let paths: Vec<String> = files
+            .iter()
+            .map(|f| f.to_string_lossy().into_owned())
+            .collect();
+        let mut cmd = vec![if files.len() > 1 {
+            "install-multiple"
+        } else {
+            "install"
+        }];
+        cmd.push("-r");
+        if allow_test {
+            cmd.push("-t");
+        }
+        cmd.extend(paths.iter().map(String::as_str));
+        let out = self.run(&cmd, INSTALL_TIMEOUT)?;
         if out.exit_code != Some(0) && is_device_lost(&out.stderr) {
             return Err(AdbError::DeviceLost(out.stderr.trim().to_string()));
         }
@@ -292,6 +335,77 @@ mod tests {
     }
 
     const EXE: &str = "adb";
+
+    /// Ejecutor que guarda el tiempo límite recibido.
+    struct TimeoutRecorder(std::sync::Mutex<Vec<(Vec<String>, Duration)>>);
+
+    impl CommandRunner for TimeoutRecorder {
+        fn run(
+            &self,
+            _program: &std::path::Path,
+            args: &[String],
+            timeout: Duration,
+        ) -> std::io::Result<CommandOutput> {
+            self.0.lock().unwrap().push((args.to_vec(), timeout));
+            Ok(CommandOutput::ok("Success\n"))
+        }
+    }
+
+    #[test]
+    fn install_builds_argv() {
+        let dir = std::env::temp_dir().join(format!("globbie-install-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.apk"), dir.join("b.apk"));
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        let txt = dir.join("c.txt");
+        std::fs::write(&txt, b"x").unwrap();
+        let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+
+        let rec = TimeoutRecorder(Default::default());
+        let adb = Adb::new(&rec, PathBuf::from(EXE)).with_serial("S".into());
+        adb.install(std::slice::from_ref(&a), false).unwrap();
+        adb.install(&[a.clone(), b.clone()], true).unwrap();
+        let calls = rec.0.lock().unwrap().clone();
+        assert_eq!(
+            calls[0].0,
+            vec![
+                "-s".to_string(),
+                "S".into(),
+                "install".into(),
+                "-r".into(),
+                s(&a)
+            ]
+        );
+        assert_eq!(
+            calls[1].0,
+            vec![
+                "-s".to_string(),
+                "S".into(),
+                "install-multiple".into(),
+                "-r".into(),
+                "-t".into(),
+                s(&a),
+                s(&b)
+            ]
+        );
+        assert!(calls.iter().all(|c| c.1 == Duration::from_secs(300)));
+
+        let r = FakeRunner::new();
+        for files in [
+            vec![txt],
+            vec![dir.join("missing.apk")],
+            vec![a.clone(), dir.join("missing.apk")],
+            vec![],
+        ] {
+            assert!(matches!(
+                super::Adb::new(&r, PathBuf::from(EXE)).install(&files, false),
+                Err(AdbError::WriteBlocked(_))
+            ));
+        }
+        assert!(r.calls().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn adb(r: &FakeRunner) -> Adb<'_> {
         Adb::new(r, PathBuf::from(EXE))
