@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::adb::PackageState;
 use crate::safety::Action;
-use crate::session::SessionStore;
+use crate::session::{SessionStore, StepId};
+use crate::tweaks::{Tweak, TweakState};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
@@ -51,11 +52,45 @@ pub struct AlertEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum TweakStatus {
+    Pending,
+    Done,
+    Failed { detail: String },
+}
+
+/// Un ajuste (no de paquetes): anotado antes de hacerlo, con el valor original al que volver.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TweakEntry {
+    pub id: u64,
+    pub batch: u64,
+    pub ts: String,
+    pub session: String,
+    pub step: StepId,
+    pub tweak: Tweak,
+    pub original: TweakState,
+    pub status: TweakStatus,
+}
+
+/// Una app que instaló Globbie (para «Restaurar todo» con la opción de desinstalarlas).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstallEntry {
+    pub id: u64,
+    pub ts: String,
+    pub session: String,
+    pub package: String,
+    pub source: String,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Line {
     Change(ChangeEntry),
     Restore(RestoreEntry),
     Alert(AlertEntry),
+    Tweak(TweakEntry),
+    Install(InstallEntry),
 }
 
 pub struct Journal {
@@ -140,9 +175,24 @@ impl Journal {
         self.alerts().iter().map(|a| a.batch).max()
     }
 
+    fn tweak_entries(&self) -> impl Iterator<Item = &TweakEntry> {
+        self.lines.iter().filter_map(|l| match l {
+            Line::Tweak(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    fn install_entries(&self) -> impl Iterator<Item = &InstallEntry> {
+        self.lines.iter().filter_map(|l| match l {
+            Line::Install(i) => Some(i),
+            _ => None,
+        })
+    }
+
     pub fn next_batch(&self) -> u64 {
         self.change_entries()
             .map(|c| c.batch)
+            .chain(self.tweak_entries().map(|t| t.batch))
             .chain(self.alerts().iter().map(|a| a.batch))
             .max()
             .unwrap_or(0)
@@ -153,6 +203,8 @@ impl Journal {
     pub fn next_id(&self) -> u64 {
         self.change_entries()
             .map(|c| c.id)
+            .chain(self.tweak_entries().map(|t| t.id))
+            .chain(self.install_entries().map(|i| i.id))
             .max()
             .unwrap_or(0)
             .max(self.floor_id)
@@ -197,6 +249,32 @@ impl Journal {
 
     pub fn record_alert(&mut self, e: &AlertEntry) -> io::Result<()> {
         self.append(Line::Alert(e.clone()))
+    }
+
+    pub fn record_tweak(&mut self, e: &TweakEntry) -> io::Result<()> {
+        self.append(Line::Tweak(e.clone()))
+    }
+
+    pub fn record_install(&mut self, e: &InstallEntry) -> io::Result<()> {
+        self.append(Line::Install(e.clone()))
+    }
+
+    /// La última línea de cada `id` gana; ordenados por `id`.
+    pub fn tweaks(&self) -> Vec<TweakEntry> {
+        let mut by_id: BTreeMap<u64, TweakEntry> = BTreeMap::new();
+        for t in self.tweak_entries() {
+            by_id.insert(t.id, t.clone());
+        }
+        by_id.into_values().collect()
+    }
+
+    /// Apps instaladas por Globbie, ordenadas por `id`.
+    pub fn installs(&self) -> Vec<InstallEntry> {
+        let mut by_id: BTreeMap<u64, InstallEntry> = BTreeMap::new();
+        for i in self.install_entries() {
+            by_id.insert(i.id, i.clone());
+        }
+        by_id.into_values().collect()
     }
 
     /// La última línea de cada `id` gana; ordenados por `id`.
@@ -515,5 +593,80 @@ mod tests {
         let j = Journal::open(&s, "SER1").unwrap();
         assert_eq!(j.skipped_lines(), 1);
         assert_eq!((j.next_id(), j.next_batch()), (2, 2));
+    }
+
+    fn tweak_entry(id: u64, batch: u64, status: TweakStatus) -> TweakEntry {
+        use crate::profiles::Namespace;
+        use crate::snapshot::SettingValue;
+        TweakEntry {
+            id,
+            batch,
+            ts: "2026-12-14T10:00:00Z".into(),
+            session: "20261214-100000".into(),
+            step: StepId::InstallerBypass,
+            tweak: Tweak::Setting {
+                namespace: Namespace::Global,
+                key: "package_verifier_enable".into(),
+                value: "0".into(),
+            },
+            original: TweakState::Setting(SettingValue::Absent),
+            status,
+        }
+    }
+
+    fn install_entry(id: u64) -> InstallEntry {
+        InstallEntry {
+            id,
+            ts: "2026-12-14T10:05:00Z".into(),
+            session: "20261214-100000".into(),
+            package: "com.rosan.installer.x.revived".into(),
+            source: "github:wxxsfxyzm/InstallerX-Revived".into(),
+            version: Some("v2.0.1".into()),
+        }
+    }
+
+    #[test]
+    fn tweak_and_install_lines_roundtrip() {
+        let (_t, s) = store();
+        {
+            let mut j = Journal::open(&s, "SER1").unwrap();
+            // Los ids y los lotes se comparten con los cambios de paquetes.
+            j.record_change(&entry(1, 1, done())).unwrap();
+            assert_eq!((j.next_id(), j.next_batch()), (2, 2));
+            j.record_tweak(&tweak_entry(2, 2, TweakStatus::Pending))
+                .unwrap();
+            j.record_tweak(&tweak_entry(2, 2, TweakStatus::Done))
+                .unwrap();
+            j.record_install(&install_entry(3)).unwrap();
+            assert_eq!(j.tweaks().len(), 1);
+            assert_eq!(j.tweaks()[0].status, TweakStatus::Done);
+            assert_eq!(j.installs(), vec![install_entry(3)]);
+            assert_eq!((j.next_id(), j.next_batch()), (4, 3));
+        }
+        let j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.skipped_lines(), 0);
+        assert_eq!(j.tweaks(), vec![tweak_entry(2, 2, TweakStatus::Done)]);
+        assert_eq!(j.installs(), vec![install_entry(3)]);
+        assert_eq!((j.next_id(), j.next_batch()), (4, 3));
+    }
+
+    #[test]
+    fn hito2_journal_still_reads() {
+        let (_t, s) = store();
+        let path = s.journal_path("SER1");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let change = serde_json::to_string(&Line::Change(entry(1, 1, done()))).unwrap();
+        let restore_line = serde_json::to_string(&Line::Restore(restore(1, true))).unwrap();
+        let alert = serde_json::to_string(&Line::Alert(AlertEntry {
+            batch: 1,
+            ts: "2026-12-13T10:30:00Z".into(),
+        }))
+        .unwrap();
+        fs::write(&path, format!("{change}\n{restore_line}\n{alert}\n")).unwrap();
+        let j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.skipped_lines(), 0);
+        assert_eq!(j.changes().len(), 1);
+        assert!(j.restored(1));
+        assert!(j.tweaks().is_empty() && j.installs().is_empty());
     }
 }

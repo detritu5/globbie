@@ -1,0 +1,816 @@
+//! Ajustes restaurables (no son paquetes): ajustes del sistema, Doze, AppOps y teclado.
+//! Cada ajuste se anota en el historial antes de hacerlo, pasa por el verificador, se comprueba
+//! leyendo el estado real del móvil y guarda el valor original al que volver.
+
+use std::io;
+
+use serde::{Deserialize, Serialize};
+
+use crate::adb::{Adb, AdbError, AppOp, AppOpMode, WriteCommand};
+use crate::debloat::{check_batch, check_device, Progress, StopReason, BATCH_SIZE};
+use crate::journal::{Journal, TweakEntry, TweakStatus};
+use crate::profiles::Namespace;
+use crate::safety::{precheck_tweak, PostCheck, Rejection, WriteContext};
+use crate::session::{now_rfc3339, StepId};
+use crate::snapshot::{SettingValue, Snapshot};
+
+/// Un cambio que no es de paquetes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum Tweak {
+    Setting {
+        namespace: Namespace,
+        key: String,
+        value: String,
+    },
+    DozeAllow {
+        package: String,
+    },
+    AppOp {
+        package: String,
+        op: AppOp,
+        mode: AppOpMode,
+    },
+    EnableIme {
+        id: String,
+    },
+    DefaultIme {
+        id: String,
+    },
+}
+
+/// Valor real leído del móvil, o el original guardado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum TweakState {
+    Setting(SettingValue),
+    Doze { whitelisted: bool },
+    AppOp { mode: String },
+    Ime { enabled: bool },
+    DefaultIme { id: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum TweakResult {
+    Applied,
+    AlreadyDone,
+    Rejected(Rejection),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TweakOutcome {
+    pub results: Vec<(Tweak, TweakResult)>,
+    pub batches: Vec<u64>,
+    pub stopped: Option<StopReason>,
+    pub last_postcheck: Option<PostCheck>,
+}
+
+fn ns_str(ns: Namespace) -> &'static str {
+    match ns {
+        Namespace::Global => "global",
+        Namespace::Secure => "secure",
+        Namespace::System => "system",
+    }
+}
+
+impl Tweak {
+    /// Frase corta para el historial y la lista de cambios.
+    pub fn label_es(&self) -> String {
+        match self {
+            Tweak::Setting {
+                namespace,
+                key,
+                value,
+            } => format!("Ajuste {}/{key} = {value}", ns_str(*namespace)),
+            Tweak::DozeAllow { package } => {
+                format!("{package}: fuera del ahorro de batería (Doze)")
+            }
+            Tweak::AppOp { package, op, mode } => {
+                format!("{package}: permiso {} en «{}»", op.as_str(), mode.as_str())
+            }
+            Tweak::EnableIme { id } => format!("Activar el teclado {id}"),
+            Tweak::DefaultIme { id } => format!("Poner {id} como teclado predeterminado"),
+        }
+    }
+
+    /// La orden de escritura que lo hace.
+    pub fn command(&self) -> WriteCommand {
+        match self {
+            Tweak::Setting {
+                namespace,
+                key,
+                value,
+            } => WriteCommand::SettingsPut {
+                namespace: *namespace,
+                key: key.clone(),
+                value: value.clone(),
+            },
+            Tweak::DozeAllow { package } => WriteCommand::DozeWhitelistAdd {
+                package: package.clone(),
+            },
+            Tweak::AppOp { package, op, mode } => WriteCommand::AppOpsSet {
+                package: package.clone(),
+                op: *op,
+                mode: *mode,
+            },
+            Tweak::EnableIme { id } => WriteCommand::ImeEnable { id: id.clone() },
+            Tweak::DefaultIme { id } => WriteCommand::ImeSet { id: id.clone() },
+        }
+    }
+
+    /// El estado en el que el móvil queda si el ajuste está hecho.
+    pub fn target(&self) -> TweakState {
+        match self {
+            Tweak::Setting { value, .. } => TweakState::Setting(SettingValue::Value(value.clone())),
+            Tweak::DozeAllow { .. } => TweakState::Doze { whitelisted: true },
+            Tweak::AppOp { mode, .. } => TweakState::AppOp {
+                mode: mode.as_str().to_string(),
+            },
+            Tweak::EnableIme { .. } => TweakState::Ime { enabled: true },
+            Tweak::DefaultIme { id } => TweakState::DefaultIme {
+                id: Some(id.clone()),
+            },
+        }
+    }
+}
+
+/// `true` si alguna línea `user,<pkg>,…` o `system,<pkg>,…` nombra el paquete.
+fn whitelisted(out: &str, pkg: &str) -> bool {
+    out.lines().any(|l| {
+        let mut it = l.trim().split(',');
+        matches!((it.next(), it.next()), (Some("user" | "system"), Some(p)) if p == pkg)
+    })
+}
+
+fn read_setting(adb: &Adb, ns: Namespace, key: &str) -> Result<SettingValue, AdbError> {
+    let out = adb.shell_read(&["settings", "get", ns_str(ns), key])?;
+    let v = out.trim();
+    Ok(if v == "null" {
+        SettingValue::Absent
+    } else {
+        SettingValue::Value(v.to_string())
+    })
+}
+
+/// Modo de `cmd appops get`: `RUN_IN_BACKGROUND: allow; time=…` → `allow`;
+/// `No operations.` → `default`.
+fn parse_appop(out: &str, op: AppOp) -> Option<String> {
+    let text = out.trim();
+    if text.starts_with("No operations") {
+        return Some("default".to_string());
+    }
+    let rest = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(op.as_str())?.strip_prefix(':'))?;
+    let mode = rest.split(';').next()?.trim();
+    (!mode.is_empty()).then(|| mode.to_string())
+}
+
+/// Lee del móvil el estado real que corresponde al ajuste.
+pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
+    match t {
+        Tweak::Setting { namespace, key, .. } => {
+            Ok(TweakState::Setting(read_setting(adb, *namespace, key)?))
+        }
+        Tweak::DozeAllow { package } => Ok(TweakState::Doze {
+            whitelisted: whitelisted(
+                &adb.shell_read(&["dumpsys", "deviceidle", "whitelist"])?,
+                package,
+            ),
+        }),
+        Tweak::AppOp { package, op, .. } => {
+            let out = adb.shell_read(&["cmd", "appops", "get", package, op.as_str()])?;
+            match parse_appop(&out, *op) {
+                Some(mode) => Ok(TweakState::AppOp { mode }),
+                None => Err(AdbError::Failed {
+                    exit_code: None,
+                    stderr: format!("respuesta de appops no reconocida: {}", out.trim()),
+                }),
+            }
+        }
+        Tweak::EnableIme { id } => Ok(TweakState::Ime {
+            enabled: adb
+                .shell_read(&["ime", "list", "-s"])?
+                .lines()
+                .any(|l| l.trim() == id),
+        }),
+        Tweak::DefaultIme { .. } => Ok(TweakState::DefaultIme {
+            id: match read_setting(adb, Namespace::Secure, "default_input_method")? {
+                SettingValue::Value(v) => Some(v),
+                SettingValue::Absent => None,
+            },
+        }),
+    }
+}
+
+/// El valor al que hay que volver: el de la copia inicial o, para AppOps (que la copia no
+/// guarda), el de la primera vez que Globbie lo cambió. `None` si todavía no se anotó.
+pub fn original_state(t: &Tweak, original: &Snapshot, journal: &Journal) -> Option<TweakState> {
+    match t {
+        Tweak::Setting { namespace, key, .. } => Some(TweakState::Setting(
+            original
+                .settings
+                .iter()
+                .find(|s| s.namespace == *namespace && s.key == *key)
+                .map_or(SettingValue::Absent, |s| s.value.clone()),
+        )),
+        Tweak::DozeAllow { package } => Some(TweakState::Doze {
+            whitelisted: original.deviceidle_whitelist.contains(package),
+        }),
+        Tweak::EnableIme { id } => Some(TweakState::Ime {
+            enabled: original.ime_enabled.contains(id),
+        }),
+        Tweak::DefaultIme { .. } => Some(TweakState::DefaultIme {
+            id: original
+                .settings
+                .iter()
+                .find(|s| s.namespace == Namespace::Secure && s.key == "default_input_method")
+                .and_then(|s| match &s.value {
+                    SettingValue::Value(v) => Some(v.clone()),
+                    SettingValue::Absent => None,
+                }),
+        }),
+        Tweak::AppOp { package, op, .. } => {
+            journal.tweaks().into_iter().find_map(|e| match e.tweak {
+                Tweak::AppOp {
+                    package: p, op: o, ..
+                } if p == *package && o == *op => Some(e.original),
+                _ => None,
+            })
+        }
+    }
+}
+
+fn stopped(reason: StopReason) -> TweakOutcome {
+    TweakOutcome {
+        results: Vec::new(),
+        batches: Vec::new(),
+        stopped: Some(reason),
+        last_postcheck: None,
+    }
+}
+
+/// Qué pasó con un ajuste que había que hacer.
+enum Step {
+    Result(TweakResult),
+    /// Se perdió el móvil: el ajuste se queda en `Pending`.
+    Lost,
+    /// No se pudo escribir el historial. `wrote`: ya se había mandado la orden.
+    JournalFailed {
+        error: io::Error,
+        wrote: bool,
+    },
+}
+
+fn detail_of(out: &str, err: &str) -> String {
+    format!("{}\n{}", out.trim(), err.trim())
+        .trim()
+        .chars()
+        .take(300)
+        .collect()
+}
+
+/// Anota `Pending`, manda la orden y decide el resultado leyendo el estado real.
+fn apply_one(adb: &Adb, journal: &mut Journal, entry: &mut TweakEntry) -> Step {
+    if let Err(error) = journal.record_tweak(entry) {
+        return Step::JournalFailed {
+            error,
+            wrote: false,
+        };
+    }
+    let t = entry.tweak.clone();
+    let output = match adb.shell_write(&t.command()) {
+        Ok(out) => detail_of(&out.stdout, &out.stderr),
+        Err(AdbError::DeviceLost(_)) => return Step::Lost,
+        // Sin respuesta clara (tiempo agotado…): decide el estado que se lee ahora.
+        Err(e) => e.to_string(),
+    };
+    let (status, result) = match read_state(adb, &t) {
+        Err(AdbError::DeviceLost(_)) => return Step::Lost,
+        Ok(now) if now == t.target() => (TweakStatus::Done, TweakResult::Applied),
+        Ok(_) => {
+            let detail = if output.is_empty() {
+                "el móvil no ha cambiado el valor".to_string()
+            } else {
+                output
+            };
+            (
+                TweakStatus::Failed {
+                    detail: detail.clone(),
+                },
+                TweakResult::Failed(detail),
+            )
+        }
+        Err(e) => {
+            let detail = e.to_string();
+            (
+                TweakStatus::Failed {
+                    detail: detail.clone(),
+                },
+                TweakResult::Failed(detail),
+            )
+        }
+    };
+    entry.status = status;
+    match journal.record_tweak(entry) {
+        Ok(()) => Step::Result(result),
+        Err(error) => Step::JournalFailed { error, wrote: true },
+    }
+}
+
+/// Aplica los ajustes en lotes de `BATCH_SIZE`, con el mismo esqueleto que la limpieza:
+/// móvil correcto, base de crashes, verificador, historial antes de cada orden, lectura del
+/// estado real después y post-check tras cada lote.
+pub fn apply_tweaks(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    session: &str,
+    step: StepId,
+    tweaks: &[Tweak],
+    progress: &mut dyn FnMut(&Progress),
+) -> io::Result<TweakOutcome> {
+    let serial = ctx.current.serial.as_str();
+    if let Some(reason) = check_device(adb, serial) {
+        return Ok(stopped(reason));
+    }
+    if ctx.original.is_some_and(|o| o.serial != serial) {
+        return Ok(stopped(StopReason::WrongDevice));
+    }
+    let Ok(baseline) = adb.shell_read(&["logcat", "-d", "-b", "crash"]) else {
+        return Ok(stopped(StopReason::DeviceLost));
+    };
+    // El verificador mira el estado real del móvil, no la copia `current`.
+    let Ok(fresh) = ctx.current.refreshed(adb) else {
+        return Ok(stopped(StopReason::DeviceLost));
+    };
+    let ctx = &WriteContext {
+        profile: ctx.profile,
+        current: &fresh,
+        original: ctx.original,
+    };
+
+    let mut results = Vec::new();
+    let mut accepted: Vec<&Tweak> = Vec::new();
+    for t in tweaks {
+        match precheck_tweak(ctx, t, step) {
+            Ok(()) => accepted.push(t),
+            Err(r) => results.push((t.clone(), TweakResult::Rejected(r))),
+        }
+    }
+    let mut outcome = TweakOutcome {
+        results,
+        batches: Vec::new(),
+        stopped: None,
+        last_postcheck: None,
+    };
+    // Sin copia original no hay nada aceptado (el verificador lo impide).
+    let Some(original) = ctx.original else {
+        return Ok(outcome);
+    };
+
+    let total = accepted.len();
+    let n_batches = total.div_ceil(BATCH_SIZE);
+    let first_batch = journal.next_batch();
+    for (b, chunk) in accepted.chunks(BATCH_SIZE).enumerate() {
+        let batch = first_batch + b as u64;
+        // `recorded`: hay líneas de este lote en el historial; `wrote`: se mandó alguna orden.
+        let (mut recorded, mut wrote) = (false, false);
+        for (i, t) in chunk.iter().enumerate() {
+            progress(&Progress {
+                batch: b + 1,
+                batches: n_batches,
+                done: b * BATCH_SIZE + i,
+                total,
+                package: t.label_es(),
+            });
+            let now = match read_state(adb, t) {
+                Ok(s) => s,
+                Err(AdbError::DeviceLost(_)) => {
+                    if recorded {
+                        outcome.batches.push(batch);
+                    }
+                    outcome.stopped = Some(StopReason::DeviceLost);
+                    return Ok(outcome);
+                }
+                Err(e) => {
+                    outcome
+                        .results
+                        .push(((*t).clone(), TweakResult::Failed(e.to_string())));
+                    continue;
+                }
+            };
+            if now == t.target() {
+                outcome
+                    .results
+                    .push(((*t).clone(), TweakResult::AlreadyDone));
+                continue;
+            }
+            // Un AppOp sin anotación previa: el valor de ahora es el original.
+            let orig = original_state(t, original, journal).unwrap_or(now);
+            let mut entry = TweakEntry {
+                id: journal.next_id(),
+                batch,
+                ts: now_rfc3339(),
+                session: session.to_string(),
+                step,
+                tweak: (*t).clone(),
+                original: orig,
+                status: TweakStatus::Pending,
+            };
+            match apply_one(adb, journal, &mut entry) {
+                Step::Result(r) => {
+                    recorded = true;
+                    wrote = true;
+                    outcome.results.push(((*t).clone(), r));
+                }
+                Step::Lost => {
+                    outcome.batches.push(batch);
+                    outcome.stopped = Some(StopReason::DeviceLost);
+                    return Ok(outcome);
+                }
+                Step::JournalFailed { error, wrote: w } => {
+                    if recorded || w {
+                        outcome.batches.push(batch);
+                    }
+                    // Lo ya mandado en este lote se comprueba antes de parar.
+                    if wrote || w {
+                        let (pc, stop) =
+                            check_batch(adb, ctx.profile, original, &baseline, journal, batch);
+                        outcome.last_postcheck = Some(pc);
+                        if stop.is_some() {
+                            outcome.stopped = stop;
+                            return Ok(outcome);
+                        }
+                    }
+                    outcome.stopped = Some(StopReason::JournalFailed(error.to_string()));
+                    return Ok(outcome);
+                }
+            }
+        }
+        if recorded {
+            outcome.batches.push(batch);
+        }
+        let (pc, stop) = check_batch(adb, ctx.profile, original, &baseline, journal, batch);
+        outcome.last_postcheck = Some(pc);
+        if stop.is_some() {
+            outcome.stopped = stop;
+            return Ok(outcome);
+        }
+    }
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::FakeRunner;
+    use crate::session::SessionStore;
+    use crate::test_support::{
+        devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
+    };
+    use std::path::PathBuf;
+
+    struct Env {
+        profile: crate::profiles::Profile,
+        snap: Snapshot,
+        sim: PhoneSim,
+        store: SessionStore,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Env {
+        fn x500() -> Env {
+            let base: FakeRunner =
+                fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+            base.on_ok(&key("pidof com.android.systemui"), "1234\n");
+            base.on_ok(
+                &format!("adb -s {SERIAL} devices -l"),
+                &devices_ready(SERIAL),
+            );
+            let snap = x500_snapshot();
+            let sim = PhoneSim::new(base, SERIAL, &snap.packages);
+            let dir = tempfile::tempdir().unwrap();
+            Env {
+                profile: vivo_profile(),
+                snap,
+                sim,
+                store: SessionStore::new(dir.path().to_path_buf()),
+                _dir: dir,
+            }
+        }
+
+        fn journal(&self) -> Journal {
+            Journal::open(&self.store, SERIAL).unwrap()
+        }
+
+        fn apply(&self, step: StepId, tweaks: &[Tweak]) -> TweakOutcome {
+            let adb = Adb::new(&self.sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+            let ctx = WriteContext {
+                profile: &self.profile,
+                current: &self.snap,
+                original: Some(&self.snap),
+            };
+            let mut journal = self.journal();
+            apply_tweaks(
+                &adb,
+                &ctx,
+                &mut journal,
+                "20261214-160000",
+                step,
+                tweaks,
+                &mut |_| {},
+            )
+            .unwrap()
+        }
+
+        /// Comprobaciones hechas: cada una lee `logcat`, y la primera lectura es la base.
+        fn postchecks(&self) -> usize {
+            let n = self
+                .sim
+                .calls()
+                .iter()
+                .filter(|c| c.ends_with("shell logcat -d -b crash"))
+                .count();
+            n.saturating_sub(1)
+        }
+    }
+
+    fn flags(env: &Env) -> Vec<Tweak> {
+        env.profile
+            .settings
+            .installer_bypass_flags
+            .iter()
+            .map(|f| Tweak::Setting {
+                namespace: f.namespace,
+                key: f.key.clone(),
+                value: f.target_value.clone(),
+            })
+            .collect()
+    }
+
+    fn appop(pkg: &str, mode: AppOpMode) -> Tweak {
+        Tweak::AppOp {
+            package: pkg.into(),
+            op: AppOp::RunInBackground,
+            mode,
+        }
+    }
+
+    #[test]
+    fn applies_setting_and_journals_original() {
+        let env = Env::x500();
+        let tweaks = flags(&env);
+        assert_eq!(tweaks.len(), 3);
+        let out = env.apply(StepId::InstallerBypass, &tweaks);
+        assert_eq!(out.stopped, None);
+        assert!(out.results.iter().all(|(_, r)| *r == TweakResult::Applied));
+        assert_eq!(out.results.len(), 3);
+        assert_eq!(
+            env.sim.writes(),
+            vec![
+                "settings put global package_verifier_enable 0",
+                "settings put global verifier_verify_adb_installs 0",
+                "settings put secure package_verifier_user_consent -1",
+            ]
+        );
+        let entries = env.journal().tweaks();
+        assert_eq!(entries.len(), 3);
+        for (e, t) in entries.iter().zip(&tweaks) {
+            // La copia real dice `null` para los tres.
+            assert_eq!(e.original, TweakState::Setting(SettingValue::Absent));
+            assert_eq!(&e.tweak, t);
+            assert_eq!(e.status, TweakStatus::Done);
+            assert_eq!(e.step, StepId::InstallerBypass);
+        }
+        assert_eq!(out.batches, vec![entries[0].batch]);
+        assert_eq!(env.postchecks(), 1);
+        assert!(out.last_postcheck.is_some_and(|p| p.ok()));
+    }
+
+    #[test]
+    fn already_done_writes_nothing() {
+        let env = Env::x500();
+        env.sim
+            .set_setting("global", "package_verifier_enable", Some("0"));
+        let t = Tweak::Setting {
+            namespace: Namespace::Global,
+            key: "package_verifier_enable".into(),
+            value: "0".into(),
+        };
+        let out = env.apply(StepId::InstallerBypass, std::slice::from_ref(&t));
+        assert_eq!(out.results, vec![(t, TweakResult::AlreadyDone)]);
+        assert!(env.sim.writes().is_empty());
+        assert!(env.journal().tweaks().is_empty());
+    }
+
+    #[test]
+    fn rejected_tweak_is_never_written() {
+        let env = Env::x500();
+        let bad = Tweak::Setting {
+            namespace: Namespace::Global,
+            key: "package_verifier_enable".into(),
+            value: "2".into(),
+        };
+        let out = env.apply(StepId::InstallerBypass, std::slice::from_ref(&bad));
+        assert_eq!(
+            out.results,
+            vec![(bad, TweakResult::Rejected(Rejection::SettingNotInProfile))]
+        );
+        assert!(env.sim.writes().is_empty());
+        assert!(env.journal().tweaks().is_empty());
+    }
+
+    #[test]
+    fn appop_original_is_read_once() {
+        let env = Env::x500();
+        let t = appop("com.vivo.epm", AppOpMode::Ignore);
+        let out = env.apply(StepId::Debloat, std::slice::from_ref(&t));
+        assert_eq!(out.results[0].1, TweakResult::Applied);
+        let first = env.journal().tweaks();
+        assert_eq!(
+            first[0].original,
+            TweakState::AppOp {
+                mode: "default".into()
+            }
+        );
+        // Se cambia a mano en el móvil y se repite el paso.
+        env.sim
+            .set_appop("com.vivo.epm", "RUN_IN_BACKGROUND", "allow");
+        let out = env.apply(StepId::Debloat, std::slice::from_ref(&t));
+        assert_eq!(out.results[0].1, TweakResult::Applied);
+        let all = env.journal().tweaks();
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            all[1].original,
+            TweakState::AppOp {
+                mode: "default".into()
+            }
+        );
+    }
+
+    #[test]
+    fn appop_original_without_history_is_the_live_value() {
+        let env = Env::x500();
+        env.sim
+            .set_appop("com.vivo.epm", "RUN_IN_BACKGROUND", "allow");
+        let t = appop("com.vivo.epm", AppOpMode::Ignore);
+        env.apply(StepId::Debloat, std::slice::from_ref(&t));
+        assert_eq!(
+            env.journal().tweaks()[0].original,
+            TweakState::AppOp {
+                mode: "allow".into()
+            }
+        );
+    }
+
+    #[test]
+    fn lost_mid_batch_leaves_pending() {
+        let env = Env::x500();
+        // La segunda orden llega, pero la lectura de después ya no.
+        env.sim.lose_after_writes(2);
+        let out = env.apply(StepId::InstallerBypass, &flags(&env));
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        let entries = env.journal().tweaks();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].status, TweakStatus::Done);
+        assert_eq!(entries[1].status, TweakStatus::Pending);
+        assert_eq!(out.batches, vec![entries[1].batch]);
+        // El tercero ni se intenta.
+        assert_eq!(env.sim.writes().len(), 2);
+    }
+
+    #[test]
+    fn lost_right_after_the_first_write_leaves_it_pending() {
+        let env = Env::x500();
+        env.sim.lose_after_writes(1);
+        let out = env.apply(StepId::InstallerBypass, &flags(&env));
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        let entries = env.journal().tweaks();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].status, TweakStatus::Pending);
+        assert!(out.results.is_empty());
+    }
+
+    #[test]
+    fn unverified_change_is_failed() {
+        let env = Env::x500();
+        env.sim
+            .swallow_write("settings put global package_verifier_enable 0");
+        let t = flags(&env).remove(0);
+        let out = env.apply(StepId::InstallerBypass, std::slice::from_ref(&t));
+        assert!(matches!(out.results[0].1, TweakResult::Failed(_)));
+        assert!(matches!(
+            env.journal().tweaks()[0].status,
+            TweakStatus::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn doze_and_ime_are_applied_and_restorable() {
+        let env = Env::x500();
+        // Doze: el original sale de la copia (la lista de Doze del Vivo no trae el paquete).
+        let doze = Tweak::DozeAllow {
+            package: "com.rosan.installer.x.revived".into(),
+        };
+        let out = env.apply(StepId::Notifications, std::slice::from_ref(&doze));
+        assert_eq!(out.results[0].1, TweakResult::Applied);
+        assert_eq!(
+            env.sim.writes(),
+            vec!["dumpsys deviceidle whitelist +com.rosan.installer.x.revived"]
+        );
+        assert_eq!(
+            env.journal().tweaks()[0].original,
+            TweakState::Doze { whitelisted: false }
+        );
+    }
+
+    #[test]
+    fn gboard_is_enabled_then_set_as_default() {
+        let mut env = Env::x500();
+        // Gboard ya instalado (en el paso 4 se acaba de instalar).
+        let pkg = "com.google.android.inputmethod.latin";
+        env.snap.packages.all.insert(pkg.into());
+        env.sim.set_state(
+            pkg,
+            crate::adb::PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        let id = format!("{pkg}/com.android.inputmethod.latin.LatinIME");
+        let tweaks = [
+            Tweak::EnableIme { id: id.clone() },
+            Tweak::DefaultIme { id: id.clone() },
+        ];
+        let out = env.apply(StepId::InstallApps, &tweaks);
+        assert_eq!(out.stopped, None);
+        assert!(out.results.iter().all(|(_, r)| *r == TweakResult::Applied));
+        assert_eq!(
+            env.sim.writes(),
+            vec![format!("ime enable '{id}'"), format!("ime set '{id}'")]
+        );
+        let entries = env.journal().tweaks();
+        assert_eq!(entries[0].original, TweakState::Ime { enabled: false });
+        assert_eq!(
+            entries[1].original,
+            TweakState::DefaultIme {
+                id: Some("com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService".into())
+            }
+        );
+    }
+
+    #[test]
+    fn original_state_from_snapshot() {
+        let env = Env::x500();
+        let j = env.journal();
+        let ime = "com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService";
+        assert_eq!(
+            original_state(&Tweak::EnableIme { id: ime.into() }, &env.snap, &j),
+            Some(TweakState::Ime { enabled: true })
+        );
+        assert_eq!(
+            original_state(
+                &Tweak::DefaultIme {
+                    id: "x.y/.Z".into()
+                },
+                &env.snap,
+                &j
+            ),
+            Some(TweakState::DefaultIme {
+                id: Some(ime.into())
+            })
+        );
+        assert_eq!(
+            original_state(
+                &Tweak::DozeAllow {
+                    package: "com.google.android.gms".into()
+                },
+                &env.snap,
+                &j
+            ),
+            Some(TweakState::Doze { whitelisted: true })
+        );
+        assert_eq!(
+            original_state(&appop("com.vivo.epm", AppOpMode::Ignore), &env.snap, &j),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_appops_output() {
+        let op = AppOp::RunInBackground;
+        assert_eq!(
+            parse_appop("RUN_IN_BACKGROUND: allow; time=+3d1h ago\n", op),
+            Some("allow".into())
+        );
+        assert_eq!(
+            parse_appop("RUN_IN_BACKGROUND: ignore; rejectTime=+1m\n", op),
+            Some("ignore".into())
+        );
+        assert_eq!(parse_appop("No operations.\n", op), Some("default".into()));
+        assert_eq!(parse_appop("Error: unknown\n", op), None);
+    }
+}

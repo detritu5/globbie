@@ -126,12 +126,20 @@ pub struct SettingFlag {
     pub purpose: String,
 }
 
+/// Paquete que el paso 5 congela con `pm disable-user` (el filtro de instalación de Vivo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreezeSpec {
+    pub package: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFlags {
     #[serde(default)]
     pub installer_bypass_flags: Vec<SettingFlag>,
     #[serde(default)]
     pub default_pem_whitelist_candidates: Vec<String>,
+    #[serde(default)]
+    pub vivo_appfilter_freeze: Option<FreezeSpec>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -929,6 +937,19 @@ mod tests {
         let listed = p.listed_packages();
         assert!(!listed.iter().any(|pkg| pkg.starts_with("com.vivo.")));
         assert!(p.settings.installer_bypass_flags.is_empty());
+    }
+
+    #[test]
+    fn appfilter_freeze_is_only_in_vivo() {
+        let vivo = bundled("vivo-originos7");
+        assert_eq!(
+            vivo.settings.vivo_appfilter_freeze.map(|f| f.package),
+            Some("com.vivo.appfilter".to_string())
+        );
+        assert_eq!(
+            bundled("samsung-oneui").settings.vivo_appfilter_freeze,
+            None
+        );
     }
 
     #[test]

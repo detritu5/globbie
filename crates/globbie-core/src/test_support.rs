@@ -188,6 +188,17 @@ pub(crate) struct PhoneSim {
     writes_done: Mutex<usize>,
     hooks: Mutex<Vec<WriteHook>>,
     calls: Mutex<Vec<String>>,
+    /// Ajustes cambiados: (espacio, clave) → valor (`None` = borrado).
+    settings: Mutex<BTreeMap<(String, String), Option<String>>>,
+    /// Paquetes añadidos y quitados de la lista de Doze respecto a la de partida.
+    idle_added: Mutex<BTreeSet<String>>,
+    idle_removed: Mutex<BTreeSet<String>>,
+    /// (paquete, operación) → modo. Sin entrada, `No operations.`
+    appops: Mutex<BTreeMap<(String, String), String>>,
+    /// Teclados activados; se carga de `ime list -s` la primera vez que hace falta.
+    ime: Mutex<Option<Vec<String>>>,
+    /// Escrituras que el móvil acepta (salida vacía, código 0) sin cambiar nada.
+    swallow: Mutex<BTreeSet<String>>,
 }
 
 pub(crate) const VERB_UNINSTALL: &str = "uninstall";
@@ -227,7 +238,70 @@ impl PhoneSim {
             writes_done: Mutex::new(0),
             hooks: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
+            settings: Mutex::new(BTreeMap::new()),
+            idle_added: Mutex::new(BTreeSet::new()),
+            idle_removed: Mutex::new(BTreeSet::new()),
+            appops: Mutex::new(BTreeMap::new()),
+            ime: Mutex::new(None),
+            swallow: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// La orden de escritura `shell_args` sale bien pero no cambia nada.
+    pub(crate) fn swallow_write(&self, shell_args: &str) {
+        self.swallow.lock().unwrap().insert(shell_args.to_string());
+    }
+
+    /// Pone a mano el valor de un ajuste (`None` = sin valor).
+    pub(crate) fn set_setting(&self, ns: &str, key: &str, value: Option<&str>) {
+        self.settings
+            .lock()
+            .unwrap()
+            .insert((ns.to_string(), key.to_string()), value.map(str::to_string));
+    }
+
+    /// Pone a mano el modo de una operación de AppOps (`default` la deja sin entrada).
+    pub(crate) fn set_appop(&self, pkg: &str, op: &str, mode: &str) {
+        let k = (pkg.to_string(), op.to_string());
+        if mode == "default" {
+            self.appops.lock().unwrap().remove(&k);
+        } else {
+            self.appops.lock().unwrap().insert(k, mode.to_string());
+        }
+    }
+
+    /// Salida de una lectura delegada en `base` con otras palabras de shell.
+    fn base_read(
+        &self,
+        program: &Path,
+        args: &[String],
+        shell: &[&str],
+        timeout: Duration,
+    ) -> io::Result<CommandOutput> {
+        let mut a: Vec<String> = args[..3].to_vec();
+        a.extend(shell.iter().map(|s| s.to_string()));
+        self.base.run(program, &a, timeout)
+    }
+
+    fn ime_enabled(
+        &self,
+        program: &Path,
+        args: &[String],
+        timeout: Duration,
+    ) -> io::Result<Vec<String>> {
+        let mut ime = self.ime.lock().unwrap();
+        if ime.is_none() {
+            let out = self.base_read(program, args, &["ime", "list", "-s"], timeout)?;
+            *ime = Some(
+                out.stdout
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            );
+        }
+        Ok(ime.clone().unwrap_or_default())
     }
 
     /// El móvil contesta `out` a `verb` sobre `pkg` y no cambia nada (One UI se niega).
@@ -354,7 +428,101 @@ impl CommandRunner for PhoneSim {
         if is_write {
             *self.writes_done.lock().unwrap() += 1;
         }
+        if is_write && self.swallow.lock().unwrap().contains(shell) {
+            return Ok(CommandOutput::ok(""));
+        }
         let out = match argv.as_slice() {
+            ["settings", "get", ns, key]
+                if self
+                    .settings
+                    .lock()
+                    .unwrap()
+                    .contains_key(&(ns.to_string(), key.to_string())) =>
+            {
+                let v = self.settings.lock().unwrap()[&(ns.to_string(), key.to_string())].clone();
+                CommandOutput::ok(&format!("{}\n", v.as_deref().unwrap_or("null")))
+            }
+            ["settings", "put", ns, key, value] => {
+                self.set_setting(ns, key, Some(value));
+                CommandOutput::ok("")
+            }
+            ["settings", "delete", ns, key] => {
+                self.set_setting(ns, key, None);
+                CommandOutput::ok("Deleted 1 rows\n")
+            }
+            ["dumpsys", "deviceidle", "whitelist"] => {
+                let base = self.base.run(program, args, timeout)?;
+                let removed = self.idle_removed.lock().unwrap().clone();
+                let mut text: String = base
+                    .stdout
+                    .lines()
+                    .filter(|l| {
+                        let mut it = l.trim().split(',');
+                        !matches!((it.next(), it.next()),
+                            (Some("system" | "user"), Some(p)) if removed.contains(p))
+                    })
+                    .map(|l| format!("{l}\n"))
+                    .collect();
+                for p in self.idle_added.lock().unwrap().iter() {
+                    text.push_str(&format!("user,{p},10999\n"));
+                }
+                CommandOutput::ok(&text)
+            }
+            ["dumpsys", "deviceidle", "whitelist", arg] => {
+                if let Some(p) = arg.strip_prefix('+') {
+                    self.idle_removed.lock().unwrap().remove(p);
+                    self.idle_added.lock().unwrap().insert(p.to_string());
+                    CommandOutput::ok(&format!("Added: {p}\n"))
+                } else if let Some(p) = arg.strip_prefix('-') {
+                    self.idle_added.lock().unwrap().remove(p);
+                    self.idle_removed.lock().unwrap().insert(p.to_string());
+                    CommandOutput::ok(&format!("Removed: {p}\n"))
+                } else {
+                    CommandOutput::fail(1, "Error: bad argument\n")
+                }
+            }
+            ["cmd", "appops", "get", pkg, op] => {
+                let mode = self
+                    .appops
+                    .lock()
+                    .unwrap()
+                    .get(&(pkg.to_string(), op.to_string()))
+                    .cloned();
+                CommandOutput::ok(&match mode {
+                    Some(m) => format!("{op}: {m}; time=+1d2h ago\n"),
+                    None => "No operations.\n".to_string(),
+                })
+            }
+            ["cmd", "appops", "set", pkg, op, mode] => {
+                self.set_appop(pkg, op, mode);
+                CommandOutput::ok("")
+            }
+            ["ime", "list", "-s"] => {
+                let list = self.ime_enabled(program, args, timeout)?;
+                CommandOutput::ok(&list.iter().map(|i| format!("{i}\n")).collect::<String>())
+            }
+            ["ime", verb @ ("enable" | "disable" | "set"), id] => {
+                let id = id.trim_matches('\'').to_string();
+                let mut list = self.ime_enabled(program, args, timeout)?;
+                let out = match *verb {
+                    "enable" => {
+                        if !list.contains(&id) {
+                            list.push(id.clone());
+                        }
+                        format!("Input method {id}: enabled now\n")
+                    }
+                    "disable" => {
+                        list.retain(|i| *i != id);
+                        format!("Input method {id}: disabled now\n")
+                    }
+                    _ => {
+                        self.set_setting("secure", "default_input_method", Some(&id));
+                        format!("Input method {id} selected\n")
+                    }
+                };
+                *self.ime.lock().unwrap() = Some(list);
+                CommandOutput::ok(&out)
+            }
             ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
             ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
             // Con `-u` salen también los quitados solo para el usuario 0.

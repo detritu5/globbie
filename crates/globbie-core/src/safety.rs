@@ -6,9 +6,11 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::adb::{parse_package_list, Adb, AdbError, PackageState};
+use crate::adb::{parse_package_list, Adb, AdbError, AppOp, AppOpMode, PackageState};
 use crate::profiles::{MatchResult, Profile};
+use crate::session::StepId;
 use crate::snapshot::{SettingValue, Snapshot, Soc};
+use crate::tweaks::Tweak;
 
 /// Lo que se hace con un paquete: quitarlo para el usuario 0 o desactivarlo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +47,9 @@ pub enum Rejection {
     NoOtherBrowser,
     NoOtherKeyboard,
     QualcommOnMediaTek,
+    SettingNotInProfile,
+    NotInstalled,
+    NotAllowedHere,
 }
 
 impl Rejection {
@@ -73,6 +78,11 @@ impl Rejection {
             Rejection::QualcommOnMediaTek => {
                 "Es una pieza para móviles Qualcomm y este móvil lleva MediaTek."
             }
+            Rejection::SettingNotInProfile => {
+                "Este ajuste no está en la lista de ajustes que Globbie sabe cambiar."
+            }
+            Rejection::NotInstalled => "Esta app no está instalada (o está desactivada).",
+            Rejection::NotAllowedHere => "Este cambio no se puede hacer en este paso.",
         }
     }
 }
@@ -172,6 +182,22 @@ pub fn precheck(
     if ctx.profile.all_untouchable().contains(pkg) {
         return Err(Rejection::Untouchable);
     }
+    // El filtro de instalación de Vivo se congela aunque no esté en ningún Tier.
+    if ctx
+        .profile
+        .settings
+        .vivo_appfilter_freeze
+        .as_ref()
+        .is_some_and(|f| f.package == pkg)
+    {
+        if req.action == Action::Uninstall {
+            return Err(Rejection::AppfilterOnlyDisable);
+        }
+        if PackageState::from_lists(&original.packages, pkg).is_none() {
+            return Err(Rejection::NotInOriginal);
+        }
+        return Ok(());
+    }
     if in_tier4(ctx.profile, pkg) {
         return Err(Rejection::KeepTier);
     }
@@ -221,6 +247,82 @@ pub fn precheck(
     }
     Ok(())
 }
+
+/// Revisa un ajuste antes de hacerlo. Las reglas no dependen del nivel. Los cambios que solo
+/// usa la restauración (`Deny`, `Default`) no pasan por aquí.
+pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(), Rejection> {
+    ctx.original.ok_or(Rejection::NoOriginalSnapshot)?;
+    let supported_here = matches!(
+        &ctx.current.profile_match,
+        MatchResult::Supported { profile_id, .. } if *profile_id == ctx.profile.id
+    );
+    if !supported_here || !ctx.profile.allows_writes() {
+        return Err(Rejection::ReadOnlyDevice);
+    }
+    match t {
+        Tweak::Setting {
+            namespace,
+            key,
+            value,
+        } => {
+            let listed =
+                ctx.profile.settings.installer_bypass_flags.iter().any(|f| {
+                    f.namespace == *namespace && f.key == *key && f.target_value == *value
+                });
+            if listed && step == StepId::InstallerBypass {
+                Ok(())
+            } else {
+                Err(Rejection::SettingNotInProfile)
+            }
+        }
+        Tweak::DozeAllow { package }
+        | Tweak::AppOp {
+            package,
+            mode: AppOpMode::Allow,
+            ..
+        } => {
+            if !usable_now(ctx.current, package) {
+                return Err(Rejection::NotInstalled);
+            }
+            if matches!(step, StepId::InstallerBypass | StepId::Notifications) {
+                Ok(())
+            } else {
+                Err(Rejection::NotAllowedHere)
+            }
+        }
+        Tweak::AppOp {
+            package,
+            op,
+            mode: AppOpMode::Ignore,
+        } => {
+            if step != StepId::Debloat || *op == AppOp::WakeLock {
+                return Err(Rejection::NotAllowedHere);
+            }
+            if ctx.profile.all_untouchable().contains(package.as_str()) {
+                return Err(Rejection::Untouchable);
+            }
+            match policy_action(ctx.profile, package) {
+                Some(_) => Ok(()),
+                None => Err(Rejection::NotInProfile),
+            }
+        }
+        Tweak::AppOp { .. } => Err(Rejection::NotAllowedHere),
+        Tweak::EnableIme { id } | Tweak::DefaultIme { id } => {
+            let pkg = id.split('/').next().unwrap_or_default();
+            if step != StepId::InstallApps || !pkg.ends_with(GBOARD_SUFFIX) {
+                return Err(Rejection::NotAllowedHere);
+            }
+            if ctx.current.packages.all.contains(pkg) {
+                Ok(())
+            } else {
+                Err(Rejection::NotInstalled)
+            }
+        }
+    }
+}
+
+/// Gboard oficial o el modificado: cualquier paquete que termine así.
+pub const GBOARD_SUFFIX: &str = "com.google.android.inputmethod.latin";
 
 /// Procesos cuya caída después de los cambios se toma como alerta roja. Más estricto que
 /// «crashes repetidos»: una alerta de más solo cuesta restaurar un lote.
@@ -682,6 +784,228 @@ mod tests {
             .disabled
             .insert("com.android.chrome".into());
         assert_eq!(f.check(&r, &[]), Err(Rejection::NoOtherBrowser));
+    }
+
+    fn setting(key: &str, value: &str) -> Tweak {
+        Tweak::Setting {
+            namespace: crate::profiles::Namespace::Global,
+            key: key.into(),
+            value: value.into(),
+        }
+    }
+
+    fn appop(package: &str, op: AppOp, mode: AppOpMode) -> Tweak {
+        Tweak::AppOp {
+            package: package.into(),
+            op,
+            mode,
+        }
+    }
+
+    #[test]
+    fn tweak_setting_only_profile_flags() {
+        let f = Fixture::x500();
+        let ok = setting("package_verifier_enable", "0");
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &ok, StepId::InstallerBypass),
+            Ok(())
+        );
+        let wrong_value = setting("package_verifier_enable", "2");
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &wrong_value, StepId::InstallerBypass),
+            Err(Rejection::SettingNotInProfile)
+        );
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &ok, StepId::Notifications),
+            Err(Rejection::SettingNotInProfile)
+        );
+    }
+
+    #[test]
+    fn tweak_common_rules() {
+        let mut f = Fixture::x500();
+        let t = setting("package_verifier_enable", "0");
+        f.original = None;
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &t, StepId::InstallerBypass),
+            Err(Rejection::NoOriginalSnapshot)
+        );
+        let mut f = Fixture::x500();
+        f.profile.match_rules.models.clear();
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &t, StepId::InstallerBypass),
+            Err(Rejection::ReadOnlyDevice)
+        );
+    }
+
+    #[test]
+    fn tweak_doze_needs_installed_app() {
+        let f = Fixture::x500();
+        let doze = |p: &str| Tweak::DozeAllow { package: p.into() };
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &doze("com.rosan.installer.x.revived"),
+                StepId::Notifications
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &doze("com.whatsapp"), StepId::Notifications),
+            Err(Rejection::NotInstalled)
+        );
+        // Solo en los pasos 5 y 7.
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &doze("com.rosan.installer.x.revived"),
+                StepId::Debloat
+            ),
+            Err(Rejection::NotAllowedHere)
+        );
+        // Desactivada = como no instalada.
+        let mut f = Fixture::x500();
+        f.current
+            .packages
+            .disabled
+            .insert("com.rosan.installer.x.revived".into());
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &doze("com.rosan.installer.x.revived"),
+                StepId::Notifications
+            ),
+            Err(Rejection::NotInstalled)
+        );
+        // AppOps `allow` sigue la misma regla.
+        let f = Fixture::x500();
+        let allow = appop(
+            "com.rosan.installer.x.revived",
+            AppOp::WakeLock,
+            AppOpMode::Allow,
+        );
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &allow, StepId::Notifications),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn tweak_ignore_only_listed_in_debloat() {
+        let f = Fixture::x500();
+        let ignore = |p: &str, op| appop(p, op, AppOpMode::Ignore);
+        let epm = ignore("com.vivo.epm", AppOp::RunInBackground);
+        assert_eq!(precheck_tweak(&f.ctx(), &epm, StepId::Debloat), Ok(()));
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &ignore("com.vivo.epm", AppOp::RunAnyInBackground),
+                StepId::Debloat
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &ignore("com.vivo.abe", AppOp::RunInBackground),
+                StepId::Debloat
+            ),
+            Err(Rejection::Untouchable)
+        );
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &ignore("com.example.nada", AppOp::RunInBackground),
+                StepId::Debloat
+            ),
+            Err(Rejection::NotInProfile)
+        );
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &epm, StepId::Notifications),
+            Err(Rejection::NotAllowedHere)
+        );
+        assert_eq!(
+            precheck_tweak(
+                &f.ctx(),
+                &ignore("com.vivo.epm", AppOp::WakeLock),
+                StepId::Debloat
+            ),
+            Err(Rejection::NotAllowedHere)
+        );
+        // `deny` y `default` solo los usa la restauración.
+        for mode in [AppOpMode::Deny, AppOpMode::Default] {
+            assert_eq!(
+                precheck_tweak(
+                    &f.ctx(),
+                    &appop("com.vivo.epm", AppOp::RunInBackground, mode),
+                    StepId::Debloat
+                ),
+                Err(Rejection::NotAllowedHere)
+            );
+        }
+    }
+
+    #[test]
+    fn tweak_ime_only_gboard() {
+        let mut f = Fixture::x500();
+        let vivo_ime = "com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService";
+        for t in [
+            Tweak::DefaultIme {
+                id: vivo_ime.into(),
+            },
+            Tweak::EnableIme {
+                id: vivo_ime.into(),
+            },
+        ] {
+            assert_eq!(
+                precheck_tweak(&f.ctx(), &t, StepId::InstallApps),
+                Err(Rejection::NotAllowedHere)
+            );
+        }
+        let gboard = "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME";
+        let t = Tweak::DefaultIme { id: gboard.into() };
+        // Gboard todavía no está en el móvil.
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &t, StepId::InstallApps),
+            Err(Rejection::NotInstalled)
+        );
+        f.current
+            .packages
+            .all
+            .insert("com.google.android.inputmethod.latin".into());
+        assert_eq!(precheck_tweak(&f.ctx(), &t, StepId::InstallApps), Ok(()));
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &t, StepId::Notifications),
+            Err(Rejection::NotAllowedHere)
+        );
+        // El Gboard modificado termina igual.
+        f.current
+            .packages
+            .all
+            .insert("mod.gboard.com.google.android.inputmethod.latin".into());
+        let modded = Tweak::EnableIme {
+            id: "mod.gboard.com.google.android.inputmethod.latin/.LatinIME".into(),
+        };
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &modded, StepId::InstallApps),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn appfilter_freeze_is_allowed_only_as_disable() {
+        let f = Fixture::x500();
+        assert_eq!(f.check(&req(APPFILTER, Disable), &[]), Ok(()));
+        assert_eq!(
+            f.check(&req(APPFILTER, Uninstall), &[]),
+            Err(Rejection::AppfilterOnlyDisable)
+        );
+        // Sin la regla del perfil (Samsung), no está en ningún Tier: no se toca.
+        let a = Fixture::a57();
+        assert_eq!(
+            a.check(&req(APPFILTER, Disable), &[]),
+            Err(Rejection::NotInProfile)
+        );
     }
 
     #[test]

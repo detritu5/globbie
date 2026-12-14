@@ -14,6 +14,7 @@ pub mod session;
 pub mod settings;
 pub mod snapshot;
 pub mod toolchain;
+pub mod tweaks;
 
 #[cfg(test)]
 mod test_support;
