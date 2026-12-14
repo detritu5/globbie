@@ -1,0 +1,493 @@
+//! Paso 7: notificaciones. Saca de Doze y da permisos de segundo plano a las apps que tienen
+//! que avisar aunque el móvil esté parado, y deja la lista de las «4 reglas manuales» del paso 8.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+
+use serde::Serialize;
+
+use crate::adb::{Adb, AdbError, AppOp, AppOpMode};
+use crate::bypass::Gate;
+use crate::catalog::Catalog;
+use crate::debloat::Progress;
+use crate::journal::{Journal, TweakStatus};
+use crate::profiles::Profile;
+use crate::safety::WriteContext;
+use crate::session::StepId;
+use crate::settings::Level;
+use crate::snapshot::Snapshot;
+use crate::tweaks::{apply_tweaks, read_state, Tweak, TweakOutcome};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NotifRow {
+    pub package: String,
+    pub name: Option<String>,
+    pub preselected: bool,
+    /// Ya está sacada de Doze (lo único que se puede ver sin preguntar al móvil).
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NotifPlan {
+    pub rows: Vec<NotifRow>,
+    /// Intermedio y Avanzado pueden añadir cualquier app de terceros instalada.
+    pub extra_allowed: bool,
+}
+
+/// Los cuatro ajustes de una app, en el orden de `plan.md`.
+pub fn notif_tweaks(package: &str) -> [Tweak; 4] {
+    let op = |op| Tweak::AppOp {
+        package: package.to_string(),
+        op,
+        mode: AppOpMode::Allow,
+    };
+    [
+        Tweak::DozeAllow {
+            package: package.to_string(),
+        },
+        op(AppOp::RunInBackground),
+        op(AppOp::RunAnyInBackground),
+        op(AppOp::WakeLock),
+    ]
+}
+
+/// Candidatos del perfil y apps del catálogo con `whitelist_pem`, solo los que están instalados
+/// y activos ahora (el verificador rechazaría el resto). No toca el móvil.
+pub fn plan_notifications(
+    profile: &Profile,
+    catalog: &Catalog,
+    current: &Snapshot,
+    level: Level,
+) -> NotifPlan {
+    let names: BTreeMap<&str, &str> = catalog
+        .github
+        .iter()
+        .map(|a| (a.package.as_str(), a.name.as_str()))
+        .chain(
+            catalog
+                .google
+                .iter()
+                .map(|a| (a.package.as_str(), a.name.as_str())),
+        )
+        .collect();
+    let from_catalog = catalog
+        .github
+        .iter()
+        .filter(|a| a.whitelist_pem)
+        .map(|a| a.package.as_str())
+        .chain(
+            catalog
+                .google
+                .iter()
+                .filter(|a| a.whitelist_pem)
+                .map(|a| a.package.as_str()),
+        );
+    let candidates = profile
+        .settings
+        .default_pem_whitelist_candidates
+        .iter()
+        .map(String::as_str)
+        .chain(from_catalog);
+
+    let p = &current.packages;
+    let mut seen = BTreeSet::new();
+    let rows = candidates
+        .filter(|pkg| p.all.contains(*pkg) && !p.disabled.contains(*pkg) && seen.insert(*pkg))
+        .map(|pkg| NotifRow {
+            package: pkg.to_string(),
+            name: names.get(pkg).map(|n| n.to_string()),
+            preselected: true,
+            done: current.deviceidle_whitelist.iter().any(|w| w == pkg),
+        })
+        .collect();
+    NotifPlan {
+        rows,
+        extra_allowed: level != Level::Novato,
+    }
+}
+
+/// Aplica los cuatro ajustes de cada app en el paso 7.
+pub fn apply_notifications(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    session: &str,
+    packages: &[String],
+    progress: &mut dyn FnMut(&Progress),
+) -> io::Result<TweakOutcome> {
+    let tweaks: Vec<Tweak> = packages.iter().flat_map(|p| notif_tweaks(p)).collect();
+    apply_tweaks(
+        adb,
+        ctx,
+        journal,
+        session,
+        StepId::Notifications,
+        &tweaks,
+        progress,
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ManualRules {
+    pub package: String,
+    pub name: Option<String>,
+}
+
+/// Paquetes tocados en el paso 7 cuyos ajustes anotados acabaron todos en `Done`.
+fn notif_packages(journal: &Journal, only_done: bool) -> Vec<String> {
+    let mut by_pkg: BTreeMap<String, bool> = BTreeMap::new();
+    for e in journal.tweaks() {
+        if e.step != StepId::Notifications {
+            continue;
+        }
+        let package = match e.tweak {
+            Tweak::DozeAllow { package } | Tweak::AppOp { package, .. } => package,
+            _ => continue,
+        };
+        let ok = by_pkg.entry(package).or_insert(true);
+        *ok &= e.status == TweakStatus::Done;
+    }
+    by_pkg
+        .into_iter()
+        .filter(|(_, ok)| *ok || !only_done)
+        .map(|(p, _)| p)
+        .collect()
+}
+
+/// Apps ya blindadas en el paso 7, para la lista de reglas manuales del paso 8. El historial solo
+/// guarda lo que se cambió; lo que ya estaba hecho (`AlreadyDone`) no deja línea.
+pub fn manual_rules(journal: &Journal) -> Vec<ManualRules> {
+    notif_packages(journal, true)
+        .into_iter()
+        .map(|package| ManualRules {
+            package,
+            name: None,
+        })
+        .collect()
+}
+
+/// Abierta si cada app tocada en el paso tiene sus 4 ajustes en el valor objetivo, leído de nuevo.
+pub fn notifications_gate(adb: &Adb, journal: &Journal) -> Result<Gate, AdbError> {
+    let mut reasons = Vec::new();
+    for package in notif_packages(journal, false) {
+        for t in notif_tweaks(&package) {
+            if read_state(adb, &t)? != t.target() {
+                reasons.push(format!("Falta por aplicar: {}.", t.label_es()));
+            }
+        }
+    }
+    Ok(Gate {
+        open: reasons.is_empty(),
+        reasons,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::parse_catalog;
+    use crate::debloat::{apply_debloat, ItemResult};
+    use crate::runner::FakeRunner;
+    use crate::session::SessionStore;
+    use crate::test_support::{
+        devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
+        VERB_DISABLE, VERB_UNINSTALL,
+    };
+    use crate::tweaks::TweakResult;
+    use std::path::PathBuf;
+
+    struct Env {
+        profile: Profile,
+        catalog: Catalog,
+        snap: Snapshot,
+        sim: PhoneSim,
+        store: SessionStore,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Env {
+        fn x500() -> Env {
+            let base: FakeRunner =
+                fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+            base.on_ok(&key("pidof com.android.systemui"), "1234\n");
+            base.on_ok(
+                &format!("adb -s {SERIAL} devices -l"),
+                &devices_ready(SERIAL),
+            );
+            let snap = x500_snapshot();
+            let sim = PhoneSim::new(base, SERIAL, &snap.packages);
+            let dir = tempfile::tempdir().unwrap();
+            let profile = vivo_profile();
+            Env {
+                catalog: parse_catalog(&profile.apps).unwrap(),
+                profile,
+                snap,
+                sim,
+                store: SessionStore::new(dir.path().to_path_buf()),
+                _dir: dir,
+            }
+        }
+
+        fn adb(&self) -> Adb<'_> {
+            Adb::new(&self.sim, PathBuf::from("adb")).with_serial(SERIAL.to_string())
+        }
+
+        fn ctx(&self) -> WriteContext<'_> {
+            WriteContext {
+                profile: &self.profile,
+                current: &self.snap,
+                original: Some(&self.snap),
+            }
+        }
+
+        fn journal(&self) -> Journal {
+            Journal::open(&self.store, SERIAL).unwrap()
+        }
+
+        fn plan(&self, level: Level) -> NotifPlan {
+            plan_notifications(&self.profile, &self.catalog, &self.snap, level)
+        }
+    }
+
+    fn packages(plan: &NotifPlan) -> Vec<&str> {
+        plan.rows.iter().map(|r| r.package.as_str()).collect()
+    }
+
+    #[test]
+    fn vivo_candidates_installed_only() {
+        let mut env = Env::x500();
+        let plan = env.plan(Level::Novato);
+        let pkgs = packages(&plan);
+        for p in [
+            "com.android.vending",
+            "com.hamondev.shevery",
+            "com.rosan.installer.x.revived",
+        ] {
+            assert!(pkgs.contains(&p), "falta {p}: {pkgs:?}");
+        }
+        // GMS viene desactivado de fábrica; WhatsApp está redactado en la copia.
+        assert!(!pkgs.contains(&"com.google.android.gms"));
+        assert!(!pkgs.contains(&"com.whatsapp"));
+        assert!(plan.rows.iter().all(|r| r.preselected));
+        // Sin repetidos (GMS está en el perfil y en el catálogo).
+        let unique: BTreeSet<_> = pkgs.iter().collect();
+        assert_eq!(unique.len(), pkgs.len());
+        let shevery = plan
+            .rows
+            .iter()
+            .find(|r| r.package == "com.hamondev.shevery")
+            .unwrap();
+        assert!(shevery
+            .name
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Shevery")));
+
+        // Con GMS habilitado, aparece.
+        env.snap.packages.disabled.remove("com.google.android.gms");
+        assert!(packages(&env.plan(Level::Novato)).contains(&"com.google.android.gms"));
+    }
+
+    #[test]
+    fn extra_apps_allowed_from_intermedio() {
+        let env = Env::x500();
+        assert!(!env.plan(Level::Novato).extra_allowed);
+        assert!(env.plan(Level::Intermedio).extra_allowed);
+        assert!(env.plan(Level::Avanzado).extra_allowed);
+    }
+
+    #[test]
+    fn notif_tweaks_order() {
+        let t = notif_tweaks("a.b");
+        let op = |op| Tweak::AppOp {
+            package: "a.b".into(),
+            op,
+            mode: AppOpMode::Allow,
+        };
+        assert_eq!(
+            t,
+            [
+                Tweak::DozeAllow {
+                    package: "a.b".into()
+                },
+                op(AppOp::RunInBackground),
+                op(AppOp::RunAnyInBackground),
+                op(AppOp::WakeLock),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_and_gate() {
+        let env = Env::x500();
+        let shevery = "com.hamondev.shevery".to_string();
+        let mut journal = env.journal();
+        // Sin nada anotado no hay nada que comprobar.
+        assert!(notifications_gate(&env.adb(), &journal).unwrap().open);
+
+        let out = apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            std::slice::from_ref(&shevery),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(out.stopped, None);
+        assert_eq!(out.results.len(), 4);
+        for t in notif_tweaks(&shevery) {
+            let r = out.results.iter().find(|(x, _)| *x == t).unwrap();
+            assert_eq!(r.1, TweakResult::Applied, "{t:?}");
+        }
+        let gate = notifications_gate(&env.adb(), &journal).unwrap();
+        assert_eq!(gate.reasons, Vec::<String>::new());
+        assert!(gate.open);
+        assert_eq!(
+            manual_rules(&journal),
+            vec![ManualRules {
+                package: shevery.clone(),
+                name: None
+            }]
+        );
+
+        // Si el móvil pierde un permiso, la puerta se cierra.
+        env.sim.set_appop(&shevery, "WAKE_LOCK", "default");
+        let gate = notifications_gate(&env.adb(), &journal).unwrap();
+        assert!(!gate.open);
+        assert_eq!(gate.reasons.len(), 1);
+    }
+
+    #[test]
+    fn failed_tweak_is_not_a_manual_rule() {
+        let env = Env::x500();
+        let shevery = "com.hamondev.shevery".to_string();
+        env.sim
+            .swallow_write(&format!("cmd appops set {shevery} WAKE_LOCK allow"));
+        let mut journal = env.journal();
+        apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            std::slice::from_ref(&shevery),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(manual_rules(&journal).is_empty());
+        assert!(!notifications_gate(&env.adb(), &journal).unwrap().open);
+    }
+
+    fn protected_env() -> Env {
+        let env = Env::x500();
+        for p in ["com.vivo.globalsearch", "com.vivo.magazine"] {
+            env.sim.refuse(
+                p,
+                VERB_UNINSTALL,
+                "Failure [DELETE_FAILED_INTERNAL_ERROR]\n",
+            );
+            env.sim
+                .refuse(p, VERB_DISABLE, "Exception: no root permission\n");
+        }
+        env
+    }
+
+    fn debloat(env: &Env, selection: &[&str]) -> crate::debloat::ApplyOutcome {
+        let sel: Vec<String> = selection.iter().map(|s| s.to_string()).collect();
+        let mut journal = env.journal();
+        apply_debloat(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            &sel,
+            &mut |_| {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn layer3_on_protected() {
+        let env = protected_env();
+        let out = debloat(&env, &["com.vivo.globalsearch"]);
+        assert!(
+            matches!(out.results[0].1, ItemResult::Protected(_)),
+            "{:?}",
+            out.results
+        );
+        let l3 = out.layer3.expect("capa 3");
+        assert_eq!(l3.stopped, None);
+        assert_eq!(l3.results.len(), 2);
+        assert!(l3.results.iter().all(|(_, r)| *r == TweakResult::Applied));
+        let entries = env.journal().tweaks();
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(|e| e.step == StepId::Debloat
+            && matches!(
+                &e.tweak,
+                Tweak::AppOp { package, mode: AppOpMode::Ignore, .. }
+                    if package == "com.vivo.globalsearch"
+            )));
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| e.original.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                crate::tweaks::TweakState::AppOp {
+                    mode: "default".into()
+                };
+                2
+            ]
+        );
+    }
+
+    #[test]
+    fn no_layer3_without_protected() {
+        let env = Env::x500();
+        let out = debloat(&env, &["com.vivo.magazine"]);
+        assert!(matches!(out.results[0].1, ItemResult::Uninstalled));
+        assert!(out.layer3.is_none());
+    }
+
+    #[test]
+    fn untouchable_never_reaches_layer3() {
+        let env = protected_env();
+        let untouchable = env
+            .profile
+            .all_untouchable()
+            .into_iter()
+            .find(|p| env.snap.packages.all.contains(p))
+            .unwrap()
+            .to_string();
+        env.sim.refuse(&untouchable, VERB_UNINSTALL, "Failure\n");
+        env.sim.refuse(&untouchable, VERB_DISABLE, "Failure\n");
+        let out = debloat(&env, &[&untouchable, "com.vivo.globalsearch"]);
+        assert!(matches!(
+            out.results
+                .iter()
+                .find(|(p, _)| *p == untouchable)
+                .unwrap()
+                .1,
+            ItemResult::Rejected(_)
+        ));
+        let l3 = out.layer3.expect("capa 3 de globalsearch");
+        assert!(l3.results.iter().all(|(t, _)| matches!(
+            t,
+            Tweak::AppOp { package, .. } if package == "com.vivo.globalsearch"
+        )));
+        assert!(env
+            .sim
+            .writes()
+            .iter()
+            .all(|w| !(w.contains("appops") && w.contains(&untouchable))));
+    }
+
+    #[test]
+    fn no_layer3_when_cleanup_stopped() {
+        let env = protected_env();
+        // La limpieza se para al perder el móvil tras la primera orden.
+        env.sim.lose_after_writes(1);
+        let out = debloat(&env, &["com.vivo.globalsearch", "com.vivo.magazine"]);
+        assert!(out.stopped.is_some());
+        assert!(out.layer3.is_none());
+    }
+}

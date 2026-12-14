@@ -1122,6 +1122,7 @@ mod tests {
             batches: vec![1],
             stopped,
             last_postcheck: pc,
+            layer3: None,
         }
     }
 

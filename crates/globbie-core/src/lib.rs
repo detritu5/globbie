@@ -9,6 +9,7 @@ pub mod downloads;
 pub mod http;
 pub mod install_apps;
 pub mod journal;
+pub mod notifications;
 pub mod profiles;
 pub mod report;
 pub mod restore;

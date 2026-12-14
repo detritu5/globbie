@@ -7,7 +7,7 @@ use std::io;
 
 use serde::Serialize;
 
-use crate::adb::{Adb, AdbError, PackageState, WriteCommand};
+use crate::adb::{Adb, AdbError, AppOp, AppOpMode, PackageState, WriteCommand};
 use crate::device::{connection_state, ConnectionState};
 use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal};
 use crate::profiles::{DebloatPackage, Profile};
@@ -15,9 +15,10 @@ use crate::safety::{
     policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
     WriteContext,
 };
-use crate::session::now_rfc3339;
+use crate::session::{now_rfc3339, StepId};
 use crate::settings::Level;
 use crate::snapshot::Snapshot;
+use crate::tweaks::{apply_tweaks, Tweak, TweakOutcome};
 
 /// Cambios como máximo entre dos post-checks.
 pub const BATCH_SIZE: usize = 8;
@@ -197,6 +198,9 @@ pub struct ApplyOutcome {
     pub batches: Vec<u64>,
     pub stopped: Option<StopReason>,
     pub last_postcheck: Option<PostCheck>,
+    /// Capa 3: segundo plano restringido a los «Protegidos por el sistema» de los Tier 1 a 3.
+    /// `None` si no hubo ninguno o si la limpieza se paró.
+    pub layer3: Option<TweakOutcome>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -420,6 +424,7 @@ fn stopped(reason: StopReason) -> ApplyOutcome {
         batches: Vec::new(),
         stopped: Some(reason),
         last_postcheck: None,
+        layer3: None,
     }
 }
 
@@ -515,6 +520,7 @@ pub fn apply_debloat(
                 batches: Vec::new(),
                 stopped: None,
                 last_postcheck: None,
+                layer3: None,
             });
         }
     };
@@ -536,6 +542,7 @@ pub fn apply_debloat(
         batches: Vec::new(),
         stopped: None,
         last_postcheck: None,
+        layer3: None,
     };
     for (b, chunk) in accepted.chunks(BATCH_SIZE).enumerate() {
         let batch = first_batch + b as u64;
@@ -637,6 +644,37 @@ pub fn apply_debloat(
             outcome.stopped = stop;
             return Ok(outcome);
         }
+    }
+
+    // Capa 3: lo que el sistema no deja quitar ni desactivar, al menos sin segundo plano.
+    // Nunca un intocable, y solo paquetes con acción en los Tier 1 a 3.
+    let untouchable = ctx.profile.all_untouchable();
+    let layer3: Vec<Tweak> = outcome
+        .results
+        .iter()
+        .filter(|(p, r)| {
+            matches!(r, ItemResult::Protected(_))
+                && !untouchable.contains(p.as_str())
+                && policy_action(ctx.profile, p).is_some()
+        })
+        .flat_map(|(p, _)| {
+            [AppOp::RunInBackground, AppOp::RunAnyInBackground].map(|op| Tweak::AppOp {
+                package: p.clone(),
+                op,
+                mode: AppOpMode::Ignore,
+            })
+        })
+        .collect();
+    if !layer3.is_empty() {
+        outcome.layer3 = Some(apply_tweaks(
+            adb,
+            ctx,
+            journal,
+            session,
+            StepId::Debloat,
+            &layer3,
+            progress,
+        )?);
     }
     Ok(outcome)
 }
@@ -1408,6 +1446,7 @@ pub(crate) mod tests {
                 problems: vec![Problem::SystemUiDown],
             })),
             last_postcheck: None,
+            layer3: None,
         };
         let v = serde_json::to_value(&out).unwrap();
         assert_eq!(
