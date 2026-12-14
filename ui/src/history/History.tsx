@@ -299,14 +299,13 @@ function RestoreResult({ restore, alerted }: { restore: Restore; alerted: boolea
   if (restore.kind === "error") return <p role="alert" className="debloat-warn">{restore.message}</p>;
   if (restore.kind !== "done") return null;
   const o = restore.outcome;
-  const ok = o.stopped === null && o.failed.length === 0 && o.postcheck !== null && o.postcheck.problems.length === 0;
   return (
     <div role="status" className="restore-result">
       <p>{plural("debloat.restored", o.restored.length)}</p>
       {o.failed.length > 0 && (
         <p>{t("debloat.restore_failed_items", { packages: o.failed.map(([p]) => p).join(", ") })}</p>
       )}
-      {ok && <p>{t("debloat.restore_ok")}</p>}
+      {restoreClean(o) && <p>{t("debloat.restore_ok")}</p>}
     </div>
   );
 }

@@ -15,6 +15,7 @@ const base: api.FinalReport = {
   protected: ["com.samsung.android.app.tips", "com.samsung.android.app.spage"],
   failed: [],
   pending: [],
+  restore_failed: [],
   restored: 2,
   postcheck: { problems: [] },
 };

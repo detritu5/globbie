@@ -31,9 +31,14 @@ export function isAlertStop(stop: StopReason | null): stop is AlertStop {
   return stop?.kind === "red_alert" || stop?.kind === "journal_failed";
 }
 
-/** La restauración terminó sin pararse y la comprobación posterior salió limpia. */
+/**
+ * La restauración dejó el móvil como estaba: terminó sin pararse, todo volvió (`failed`
+ * vacío) y la comprobación posterior salió limpia. Es lo único que resuelve una parada.
+ */
 export function restoreClean(o: RestoreOutcome): boolean {
-  return o.stopped === null && o.postcheck !== null && o.postcheck.problems.length === 0;
+  return (
+    o.stopped === null && o.failed.length === 0 && o.postcheck !== null && o.postcheck.problems.length === 0
+  );
 }
 
 interface State {

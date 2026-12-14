@@ -333,6 +333,29 @@ test("una restauración sin comprobación limpia deja la alerta pendiente", asyn
   expect(screen.queryByRole("button", { name: /^Aplicar/ })).not.toBeInTheDocument();
 });
 
+test("una restauración con paquetes que no vuelven deja la alerta y no lleva al informe", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: ["com.facebook.appmanager"],
+    failed: [["com.samsung.android.ardrawing", "El móvil no ha vuelto al estado de la copia original."]],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  useStore.setState({ ...initialState(), level: "novato" });
+  const stop: LastStop = {
+    stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    lastBatch: 5,
+  };
+  useStore.getState().setLastStop(stop);
+  render(<Debloat />);
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
+  expect(await screen.findByText("No se pudieron restaurar: com.samsung.android.ardrawing")).toBeInTheDocument();
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+  expect(useStore.getState().lastStop).toEqual(stop);
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.queryByText("El móvil ha pasado la comprobación después de restaurar.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ver el informe final" })).not.toBeInTheDocument();
+});
+
 test("mientras se aplica, el historial no se puede abrir (writing)", async () => {
   let finish!: (o: api.ApplyOutcome) => void;
   vi.mocked(api.applyDebloat).mockReturnValue(new Promise((r) => (finish = r)));

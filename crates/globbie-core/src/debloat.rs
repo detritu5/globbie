@@ -9,14 +9,15 @@ use serde::Serialize;
 
 use crate::adb::{Adb, AdbError, PackageState, WriteCommand};
 use crate::device::{connection_state, ConnectionState};
-use crate::journal::{ChangeEntry, ChangeStatus, Journal};
-use crate::profiles::DebloatPackage;
+use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal};
+use crate::profiles::{DebloatPackage, Profile};
 use crate::safety::{
     policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
     WriteContext,
 };
 use crate::session::now_rfc3339;
 use crate::settings::Level;
+use crate::snapshot::Snapshot;
 
 /// Cambios como máximo entre dos post-checks.
 pub const BATCH_SIZE: usize = 8;
@@ -352,12 +353,40 @@ fn finish(journal: &mut Journal, entry: &mut ChangeEntry, layers: Layers) -> Ste
 }
 
 /// Alerta roja, o móvil perdido si el post-check no pudo hablar con él.
-pub(crate) fn red_or_lost(pc: PostCheck) -> StopReason {
+fn red_or_lost(pc: PostCheck) -> StopReason {
     if pc.problems.contains(&Problem::DeviceLost) {
         StopReason::DeviceLost
     } else {
         StopReason::RedAlert(pc)
     }
+}
+
+/// Post-check tras un lote (o tras lo ya mandado antes de parar). Si sale con problemas,
+/// también la parada: móvil perdido, o alerta roja anotada en el historial como del lote
+/// `alert_batch`, para que el informe no la olvide aunque una restauración posterior salga
+/// limpia (sus crashes ya están en la base de la siguiente pasada).
+pub(crate) fn check_batch(
+    adb: &Adb,
+    profile: &Profile,
+    original: &Snapshot,
+    baseline: &str,
+    journal: &mut Journal,
+    alert_batch: u64,
+) -> (PostCheck, Option<StopReason>) {
+    let pc = postcheck(adb, profile, original, baseline);
+    if pc.ok() {
+        return (pc, None);
+    }
+    let stop = red_or_lost(pc.clone());
+    if matches!(stop, StopReason::RedAlert(_)) {
+        // Si el historial tampoco se puede escribir, la alerta sigue en pantalla y en la
+        // comprobación guardada: se para igual.
+        let _ = journal.record_alert(&AlertEntry {
+            batch: alert_batch,
+            ts: now_rfc3339(),
+        });
+    }
+    (pc, Some(stop))
 }
 
 /// El único móvil conectado es `serial` y `adb` apunta a él. Si no, por qué hay que parar:
@@ -570,10 +599,11 @@ pub fn apply_debloat(
                     }
                     // Lo ya mandado en este lote se comprueba antes de parar.
                     if wrote || w {
-                        let pc = postcheck(adb, ctx.profile, original, &baseline);
-                        outcome.last_postcheck = Some(pc.clone());
-                        if !pc.ok() {
-                            outcome.stopped = Some(red_or_lost(pc));
+                        let (pc, stop) =
+                            check_batch(adb, ctx.profile, original, &baseline, journal, batch);
+                        outcome.last_postcheck = Some(pc);
+                        if stop.is_some() {
+                            outcome.stopped = stop;
                             return Ok(outcome);
                         }
                     }
@@ -585,10 +615,10 @@ pub fn apply_debloat(
         if recorded {
             outcome.batches.push(batch);
         }
-        let pc = postcheck(adb, ctx.profile, original, &baseline);
-        outcome.last_postcheck = Some(pc.clone());
-        if !pc.ok() {
-            outcome.stopped = Some(red_or_lost(pc));
+        let (pc, stop) = check_batch(adb, ctx.profile, original, &baseline, journal, batch);
+        outcome.last_postcheck = Some(pc);
+        if stop.is_some() {
+            outcome.stopped = stop;
             return Ok(outcome);
         }
     }
@@ -1057,6 +1087,17 @@ pub(crate) mod tests {
         for pkg in &TEN[8..] {
             assert!(env.writes_with(pkg).is_empty(), "{pkg}");
         }
+        // La alerta queda en el historial: el informe no la olvida aunque luego se
+        // restaure algo y esa comprobación salga limpia.
+        assert_eq!(env.journal().alert_batch(), Some(out.batches[0]));
+    }
+
+    #[test]
+    fn clean_run_writes_no_alert() {
+        let env = Env::a57();
+        let out = env.apply(&TEN);
+        assert_eq!(out.stopped, None);
+        assert!(env.journal().alerts().is_empty());
     }
 
     #[test]

@@ -474,13 +474,7 @@ export default function Debloat() {
 
 /** Tras restaurar, el móvil pasó la comprobación: se puede ir al informe (que decide). */
 function restoreLeftPhoneOk(r: Restore): boolean {
-  return (
-    r.kind === "done" &&
-    r.outcome.stopped === null &&
-    r.outcome.failed.length === 0 &&
-    r.outcome.postcheck !== null &&
-    r.outcome.postcheck.problems.length === 0
-  );
+  return r.kind === "done" && restoreClean(r.outcome);
 }
 
 function ApplyingView({ plan, progress }: { plan: DebloatPlan; progress?: DebloatProgress }) {

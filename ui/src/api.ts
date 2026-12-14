@@ -232,6 +232,8 @@ export interface FinalReport {
   protected: string[];
   failed: string[];
   pending: string[];
+  /** Cambios cuya última restauración no salió. */
+  restore_failed: string[];
   restored: number;
   postcheck: PostCheck | null;
 }

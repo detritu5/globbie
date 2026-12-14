@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::journal::{ChangeStatus, Journal};
+use crate::restore::{restorable, RestoreTarget};
 use crate::safety::PostCheck;
 use crate::snapshot::Snapshot;
 
@@ -25,6 +26,8 @@ pub struct FinalReport {
     pub protected: Vec<String>,
     pub failed: Vec<String>,
     pub pending: Vec<String>,
+    /// Cambios cuya última restauración no salió: no cuentan como quitados ni desactivados.
+    pub restore_failed: Vec<String>,
     pub restored: usize,
     pub postcheck: Option<PostCheck>,
 }
@@ -37,9 +40,11 @@ fn push_unique(list: &mut Vec<String>, pkg: &str) {
 }
 
 /// Informe final. Solo da `PassReadyToReboot` si hay cambios en el historial, la última
-/// comprobación existe y salió limpia, y no queda ningún cambio `Pending` ni `Failed` sin
-/// restaurar (los dos se pueden quitar de en medio restaurándolos). Los protegidos por el
-/// sistema se listan, pero no impiden el `PASS`.
+/// comprobación existe y salió limpia, no queda ningún cambio `Pending` ni `Failed` sin
+/// restaurar (los dos se pueden quitar de en medio restaurándolos), ninguna restauración
+/// fallida, y si hubo una alerta roja, todo lo de los lotes hasta el suyo está restaurado
+/// (la alerta se queda en el historial: la comprobación de una restauración posterior no ve
+/// los crashes de antes). Los protegidos por el sistema se listan, pero no impiden el `PASS`.
 pub fn final_report(
     current: &Snapshot,
     journal: &Journal,
@@ -48,9 +53,14 @@ pub fn final_report(
     let changes = journal.changes();
     let (mut uninstalled, mut disabled, mut restored) = (0, 0, 0);
     let (mut protected, mut failed, mut pending) = (Vec::new(), Vec::new(), Vec::new());
+    let mut restore_failed = Vec::new();
     for c in &changes {
         if journal.restored(c.id) {
             restored += 1;
+            continue;
+        }
+        if journal.restore_failed(c.id) {
+            push_unique(&mut restore_failed, &c.package);
             continue;
         }
         match &c.status {
@@ -80,6 +90,16 @@ pub fn final_report(
             Some(_) => {}
         }
     }
+    if let Some(batch) = journal.alert_batch() {
+        let unresolved = restorable(journal, RestoreTarget::All)
+            .iter()
+            .any(|c| c.batch <= batch);
+        if unresolved {
+            reasons.push(format!(
+                "Hubo una alerta roja: restaura todos los cambios hasta el lote {batch} antes de reiniciar."
+            ));
+        }
+    }
     if !pending.is_empty() {
         reasons.push(format!(
             "Hay cambios sin confirmar: {}.",
@@ -88,6 +108,12 @@ pub fn final_report(
     }
     if !failed.is_empty() {
         reasons.push(format!("Hay cambios que fallaron: {}.", failed.join(", ")));
+    }
+    if !restore_failed.is_empty() {
+        reasons.push(format!(
+            "Hay cambios que no se pudieron restaurar: {}.",
+            restore_failed.join(", ")
+        ));
     }
     let verdict = if reasons.is_empty() {
         Verdict::PassReadyToReboot
@@ -103,6 +129,7 @@ pub fn final_report(
         protected,
         failed,
         pending,
+        restore_failed,
         restored,
         postcheck: last_postcheck.cloned(),
     }
@@ -113,7 +140,7 @@ mod tests {
     use super::*;
 
     use crate::adb::PackageState;
-    use crate::journal::{ChangeEntry, RestoreEntry};
+    use crate::journal::{AlertEntry, ChangeEntry, RestoreEntry};
     use crate::safety::{Action, Problem};
     use crate::session::SessionStore;
     use crate::test_support::{a57_snapshot, SERIAL};
@@ -146,10 +173,14 @@ mod tests {
         }
 
         fn change(&self, id: u64, pkg: &str, status: ChangeStatus) {
+            self.change_in(1, id, pkg, status);
+        }
+
+        fn change_in(&self, batch: u64, id: u64, pkg: &str, status: ChangeStatus) {
             self.journal()
                 .record_change(&ChangeEntry {
                     id,
-                    batch: 1,
+                    batch,
                     ts: "2026-12-13T12:00:00Z".into(),
                     session: "20261213-120000".into(),
                     package: pkg.into(),
@@ -291,6 +322,93 @@ mod tests {
         assert_eq!(r.protected, ["b.protegido"]);
         assert!(r.failed.is_empty());
         assert_eq!(r.uninstalled, 1);
+    }
+
+    #[test]
+    fn red_alert_blocks_pass_until_everything_up_to_its_batch_is_restored() {
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change_in(1, 1, "a.lote1", done(GONE, false));
+        h.change_in(
+            1,
+            2,
+            "b.protegido",
+            ChangeStatus::Protected {
+                detail: "Failure [-1000]".into(),
+            },
+        );
+        h.change_in(2, 3, "c.lote2", done(OFF, false));
+        h.journal()
+            .record_alert(&AlertEntry {
+                batch: 2,
+                ts: "2026-12-13T12:30:00Z".into(),
+            })
+            .unwrap();
+        let alert =
+            "Hubo una alerta roja: restaura todos los cambios hasta el lote 2 antes de reiniciar.";
+
+        // Se restauró el último lote y esa comprobación salió limpia: no basta, el crash
+        // pudo venir del lote 1.
+        h.restore(3, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(reasons(&r), [alert]);
+
+        // Con todo restaurado (el protegido nunca cambió nada) ya se puede.
+        h.restore(1, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+
+        // Un lote posterior a la alerta no la reabre.
+        h.change_in(3, 4, "d.lote3", done(GONE, false));
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn red_alert_with_a_failed_restore_is_not_ready() {
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change_in(1, 1, "a.quitado", done(GONE, false));
+        h.journal()
+            .record_alert(&AlertEntry {
+                batch: 1,
+                ts: "2026-12-13T12:30:00Z".into(),
+            })
+            .unwrap();
+        h.restore(1, false);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert!(
+            reasons(&r).contains(
+                &"Hubo una alerta roja: restaura todos los cambios hasta el lote 1 antes de reiniciar."
+                    .to_string()
+            ),
+            "{:?}",
+            reasons(&r)
+        );
+    }
+
+    #[test]
+    fn a_failed_restore_is_not_ready_and_not_counted_as_done() {
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change(1, "a.quitado", done(GONE, false));
+        h.change(2, "b.sin_volver", done(GONE, false));
+        h.change(3, "c.desactivado", done(OFF, false));
+        h.restore(2, false);
+        h.restore(3, false);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 0, 0));
+        assert_eq!(r.restore_failed, ["b.sin_volver", "c.desactivado"]);
+        assert_eq!(
+            reasons(&r),
+            ["Hay cambios que no se pudieron restaurar: b.sin_volver, c.desactivado."]
+        );
+        // Un segundo intento que sale bien lo arregla.
+        h.restore(2, true);
+        h.restore(3, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert!(r.restore_failed.is_empty());
     }
 
     #[test]

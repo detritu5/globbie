@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::adb::{Adb, AdbError, PackageState, WriteCommand};
 use crate::debloat::{
-    attempt, check_device, detail_of, red_or_lost, Attempt, StopReason, BATCH_SIZE,
+    attempt, check_batch, check_device, detail_of, Attempt, StopReason, BATCH_SIZE,
 };
 use crate::journal::{ChangeEntry, ChangeStatus, Journal, RestoreEntry};
 use crate::profiles::Profile;
-use crate::safety::{postcheck, PostCheck};
+use crate::safety::PostCheck;
 use crate::session::now_rfc3339;
 use crate::snapshot::Snapshot;
 
@@ -200,6 +200,8 @@ pub fn restore(
 
     let mut todo = restorable(journal, target);
     todo.reverse();
+    // Una alerta roja al restaurar cubre todo el historial: hay que restaurarlo entero.
+    let alert_batch = journal.changes().iter().map(|c| c.batch).max().unwrap_or(0);
 
     for chunk in todo.chunks(BATCH_SIZE) {
         let mut wrote = false;
@@ -227,10 +229,11 @@ pub fn restore(
             if let Err(error) = journal.record_restore(&entry) {
                 // Lo ya mandado en este lote se comprueba antes de parar.
                 if wrote {
-                    let pc = postcheck(adb, profile, original, &baseline);
-                    outcome.postcheck = Some(pc.clone());
-                    if !pc.ok() {
-                        outcome.stopped = Some(red_or_lost(pc));
+                    let (pc, stop) =
+                        check_batch(adb, profile, original, &baseline, journal, alert_batch);
+                    outcome.postcheck = Some(pc);
+                    if stop.is_some() {
+                        outcome.stopped = stop;
                         return Ok(outcome);
                     }
                 }
@@ -238,10 +241,10 @@ pub fn restore(
                 return Ok(outcome);
             }
         }
-        let pc = postcheck(adb, profile, original, &baseline);
-        outcome.postcheck = Some(pc.clone());
-        if !pc.ok() {
-            outcome.stopped = Some(red_or_lost(pc));
+        let (pc, stop) = check_batch(adb, profile, original, &baseline, journal, alert_batch);
+        outcome.postcheck = Some(pc);
+        if stop.is_some() {
+            outcome.stopped = stop;
             return Ok(outcome);
         }
     }
@@ -614,6 +617,10 @@ mod tests {
         for pkg in &TEN[..2] {
             assert_ne!(env.sim.state_of(pkg), Some(ON), "{pkg}");
         }
+        // La alerta cubre todos los lotes del historial: hay que restaurarlo todo.
+        let journal = env.journal();
+        let newest = journal.changes().iter().map(|c| c.batch).max();
+        assert_eq!(journal.alert_batch(), newest);
     }
 
     #[test]

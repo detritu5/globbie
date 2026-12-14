@@ -226,6 +226,27 @@ test("muestra el panel rojo de una alerta pendiente del paso 6", async () => {
   ).toBeInTheDocument();
 });
 
+test("una restauración con paquetes que no vuelven no resuelve la alerta", async () => {
+  const lastStop: LastStop = {
+    stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    lastBatch: 2,
+  };
+  useStore.setState({ ...initialState(), historyOpen: true, lastStop });
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: [],
+    failed: [["com.samsung.android.bixby.agent", "no volvió"]],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  render(<History />);
+  fireEvent.click(await screen.findByRole("button", { name: "Deshacer Bixby" }));
+  expect(await screen.findByText("No se pudieron restaurar: com.samsung.android.bixby.agent")).toBeInTheDocument();
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+  expect(useStore.getState().lastStop).toEqual(lastStop);
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.queryByText("El móvil ha pasado la comprobación después de restaurar.")).not.toBeInTheDocument();
+});
+
 test("perder el móvil al restaurar deja la alerta pendiente y bloquea el enlace mientras restaura", async () => {
   const lastStop: LastStop = {
     stop: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },

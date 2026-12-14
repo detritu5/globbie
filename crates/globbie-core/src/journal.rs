@@ -42,11 +42,20 @@ pub struct RestoreEntry {
     pub detail: String,
 }
 
+/// Alerta roja sin resolver: la limpieza o la restauración se paró con el post-check en rojo.
+/// Hasta que todo lo de los lotes `<= batch` esté restaurado, el informe no da el `PASS`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlertEntry {
+    pub batch: u64,
+    pub ts: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Line {
     Change(ChangeEntry),
     Restore(RestoreEntry),
+    Alert(AlertEntry),
 }
 
 pub struct Journal {
@@ -111,13 +120,30 @@ impl Journal {
     fn change_entries(&self) -> impl Iterator<Item = &ChangeEntry> {
         self.lines.iter().filter_map(|l| match l {
             Line::Change(c) => Some(c),
-            Line::Restore(_) => None,
+            _ => None,
         })
+    }
+
+    /// Alertas rojas anotadas, en orden de archivo.
+    pub fn alerts(&self) -> Vec<AlertEntry> {
+        self.lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Alert(a) => Some(a.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// El lote más alto con alerta roja, si hubo alguna.
+    pub fn alert_batch(&self) -> Option<u64> {
+        self.alerts().iter().map(|a| a.batch).max()
     }
 
     pub fn next_batch(&self) -> u64 {
         self.change_entries()
             .map(|c| c.batch)
+            .chain(self.alerts().iter().map(|a| a.batch))
             .max()
             .unwrap_or(0)
             .max(self.floor_batch)
@@ -169,6 +195,10 @@ impl Journal {
         self.append(Line::Restore(e.clone()))
     }
 
+    pub fn record_alert(&mut self, e: &AlertEntry) -> io::Result<()> {
+        self.append(Line::Alert(e.clone()))
+    }
+
     /// La última línea de cada `id` gana; ordenados por `id`.
     pub fn changes(&self) -> Vec<ChangeEntry> {
         let mut by_id: BTreeMap<u64, ChangeEntry> = BTreeMap::new();
@@ -178,18 +208,28 @@ impl Journal {
         by_id.into_values().collect()
     }
 
-    /// Hay un `RestoreEntry { ok: true }` escrito después del último cambio de ese `id`.
-    pub fn restored(&self, id: u64) -> bool {
+    /// Restauraciones de `id` escritas después de su último cambio.
+    fn restores_of(&self, id: u64) -> impl Iterator<Item = &RestoreEntry> {
         let last_change = self
             .lines
             .iter()
             .rposition(|l| matches!(l, Line::Change(c) if c.id == id));
-        let Some(pos) = last_change else {
-            return false;
-        };
-        self.lines[pos + 1..]
-            .iter()
-            .any(|l| matches!(l, Line::Restore(r) if r.of == id && r.ok))
+        let after = last_change.map_or(&[][..], |pos| &self.lines[pos + 1..]);
+        after.iter().filter_map(move |l| match l {
+            Line::Restore(r) if r.of == id => Some(r),
+            _ => None,
+        })
+    }
+
+    /// Hay un `RestoreEntry { ok: true }` escrito después del último cambio de ese `id`.
+    pub fn restored(&self, id: u64) -> bool {
+        self.restores_of(id).any(|r| r.ok)
+    }
+
+    /// Se intentó restaurar `id` y no salió: sigue sin restaurar y su último intento es
+    /// `ok: false`.
+    pub fn restore_failed(&self, id: u64) -> bool {
+        !self.restored(id) && self.restores_of(id).last().is_some_and(|r| !r.ok)
     }
 }
 
@@ -383,6 +423,80 @@ mod tests {
         assert_eq!((j.next_id(), j.next_batch()), (8, 5));
         j.record_change(&entry(8, 5, done())).unwrap();
         assert_eq!(Journal::open(&s, "SER1").unwrap().skipped_lines(), 1);
+    }
+
+    #[test]
+    fn alerts_are_kept_and_survive_reopen() {
+        let (_t, s) = store();
+        {
+            let mut j = Journal::open(&s, "SER1").unwrap();
+            j.record_change(&entry(1, 1, done())).unwrap();
+            assert!(j.alerts().is_empty());
+            assert_eq!(j.alert_batch(), None);
+            j.record_alert(&AlertEntry {
+                batch: 1,
+                ts: "2026-12-13T10:05:00Z".into(),
+            })
+            .unwrap();
+            // Una alerta de un lote sin cambios anotados también cuenta para numerar.
+            j.record_alert(&AlertEntry {
+                batch: 3,
+                ts: "2026-12-13T10:06:00Z".into(),
+            })
+            .unwrap();
+        }
+        let j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.alerts().len(), 2);
+        assert_eq!(j.alert_batch(), Some(3));
+        assert_eq!(j.next_batch(), 4);
+        assert_eq!(j.changes().len(), 1);
+        assert_eq!(j.skipped_lines(), 0);
+        let text = fs::read_to_string(s.journal_path("SER1")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(v["type"], "alert");
+        assert_eq!(v["batch"], 1);
+    }
+
+    #[test]
+    fn journal_written_before_alerts_still_reads() {
+        let (_t, s) = store();
+        let path = s.journal_path("SER1");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            concat!(
+                r#"{"type":"change","id":1,"batch":1,"ts":"2026-12-13T10:00:00Z","session":"s","package":"a.b","name":null,"action":"uninstall","original":{"installed":true,"disabled":false},"status":{"kind":"pending"}}"#,
+                "\n",
+                r#"{"type":"change","id":1,"batch":1,"ts":"2026-12-13T10:00:00Z","session":"s","package":"a.b","name":null,"action":"uninstall","original":{"installed":true,"disabled":false},"status":{"kind":"done","detail":{"after":{"installed":false,"disabled":false},"fallback":false}}}"#,
+                "\n",
+                r#"{"type":"restore","of":1,"ts":"2026-12-13T11:00:00Z","ok":false,"detail":"x"}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+        let j = Journal::open(&s, "SER1").unwrap();
+        assert_eq!(j.skipped_lines(), 0);
+        assert_eq!(j.changes().len(), 1);
+        assert!(j.alerts().is_empty());
+        assert!(!j.restored(1));
+        assert!(j.restore_failed(1));
+    }
+
+    #[test]
+    fn restore_failed_only_while_not_restored() {
+        let (_t, s) = store();
+        let mut j = Journal::open(&s, "SER1").unwrap();
+        j.record_change(&entry(1, 1, done())).unwrap();
+        assert!(!j.restore_failed(1));
+        j.record_restore(&restore(1, false)).unwrap();
+        assert!(j.restore_failed(1));
+        j.record_restore(&restore(1, true)).unwrap();
+        assert!(!j.restore_failed(1));
+        // Un cambio posterior del mismo id deja atrás los intentos anteriores.
+        j.record_change(&entry(2, 1, done())).unwrap();
+        j.record_restore(&restore(2, false)).unwrap();
+        j.record_change(&entry(2, 2, done())).unwrap();
+        assert!(!j.restore_failed(2));
     }
 
     #[test]
