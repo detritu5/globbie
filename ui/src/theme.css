@@ -54,6 +54,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 
 .console { border-top: 1px solid var(--border); background: var(--surface); max-height: 40%; display: flex; flex-direction: column; }
 .console header { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; }
+.console header .actions { display: flex; gap: 8px; }
 .console header button { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; }
 .console ul { list-style: none; margin: 0; padding: 0 16px 12px; overflow: auto; font-family: var(--font-mono); font-size: 12px; }
 .console li { display: flex; gap: 12px; padding: 2px 0; }

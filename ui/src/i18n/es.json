@@ -32,6 +32,8 @@
   "console.empty": "Todavía no hay registros.",
   "console.timed_out": "tiempo agotado",
   "console.export": "Exportar registros",
+  "console.order_newest": "Más recientes arriba",
+  "console.order_oldest": "Más antiguos arriba",
   "console.export_default_name": "globbie-registros.zip",
   "error.export": "No se pudieron exportar los registros: {detail}",
   "error.level": "No se pudo guardar el nivel: {detail}",

@@ -28,6 +28,7 @@ const local = (ts: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   useStore.setState(initialState());
 });
 
@@ -91,4 +92,21 @@ test("si exportar falla se guarda un error visible", async () => {
   vi.mocked(save).mockRejectedValueOnce(new Error("sin diálogo"));
   fireEvent.click(screen.getByRole("button", { name: "Exportar registros" }));
   await waitFor(() => expect(useStore.getState().error).toContain("sin diálogo"));
+});
+
+test("los registros más nuevos salen arriba y el botón invierte el orden, que se recuerda", () => {
+  const commands = () => screen.getAllByText(/adb devices/).map((el) => el.textContent);
+  const { unmount } = render(<Console level="avanzado" lines={three} />);
+  expect(commands()).toEqual(["adb devices -l3", "adb devices -l2", "adb devices -l1"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Más recientes arriba" }));
+  expect(commands()).toEqual(["adb devices -l1", "adb devices -l2", "adb devices -l3"]);
+  expect(screen.getByRole("button", { name: "Más antiguos arriba" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+
+  unmount();
+  render(<Console level="avanzado" lines={three} />);
+  expect(commands()).toEqual(["adb devices -l1", "adb devices -l2", "adb devices -l3"]);
 });
