@@ -690,12 +690,9 @@ mod tests {
         assert_eq!(f.check(&req("com.vivo.epm", Uninstall), &[]), Ok(()));
         // Iceraven cuenta como otro navegador.
         assert_eq!(f.check(&req("com.vivo.browser", Uninstall), &[]), Ok(()));
-        // Las apps chinas preinstaladas solo se desactivan.
-        assert_eq!(
-            f.check(&req("com.taobao.taobao", Uninstall), &[]),
-            Err(Rejection::WrongAction)
-        );
-        assert_eq!(f.check(&req("com.taobao.taobao", Disable), &[]), Ok(()));
+        // Las apps chinas preinstaladas (/data/preload) se desinstalan.
+        assert_eq!(f.check(&req("com.taobao.taobao", Uninstall), &[]), Ok(()));
+        assert_eq!(f.check(&req("com.vivo.vhome", Uninstall), &[]), Ok(()));
         // Teclado predeterminado de Vivo y paquetes sin clasificar: nunca.
         assert_eq!(
             f.check(&req("com.vivo.ai.ime.nex", Disable), &[]),

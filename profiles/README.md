@@ -10,7 +10,7 @@ Perfiles actuales:
 - `vivo-originos7`: Vivo con OriginOS 7 y Android 17 (ROM china). Modelo confirmado:
   X500 Pro Max (V2602A). Listas revisadas con la copia real del X500 Pro Max del 14 de
   diciembre y cruzadas con UAD-ng; las 44 apps chinas preinstaladas (`/data/preload/`)
-  van al Tier 2 con `DISABLE`. Teóricas hasta probarlas en el móvil.
+  van al Tier 2 y se desinstalan, porque no vienen en las versiones globales. Teóricas hasta probarlas en el móvil.
 - `samsung-oneui`: Samsung con One UI 9 y Android 17 (móvil global). Modelo confirmado:
   Galaxy A57 (SM-A576B). Listas escritas con la copia real del A57 y cruzadas con
   UAD-ng; teóricas hasta probarlas en el móvil.
@@ -22,9 +22,12 @@ de la ROM de la marca).
 Acción de cada paquete de limpieza (`policy`):
 
 - Sin `policy`: `pm uninstall -k --user 0` (se deshace con `cmd package install-existing`).
-- `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`). Se usa para las apps
-  preinstaladas de fábrica que no son del sistema: quitarlas podría borrar su APK y no
-  habría forma de recuperarlas sin tienda.
+- `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`). Para apps que
+  conviene dejar instaladas pero apagadas.
+
+Las apps preinstaladas de fábrica que no son del sistema (en Vivo, las de `/data/preload/`)
+se desinstalan como las demás, pero al restaurarlas puede que Android ya no tenga su APK:
+entonces hay que volver a instalarlas desde una tienda.
 - `KEEP` / `KEEP_AND_RESTRICT`: no se quita (como mucho se limita en segundo plano).
 
 Si One UI 9 rechaza una desinstalación ("only root can delete system app"), la app
