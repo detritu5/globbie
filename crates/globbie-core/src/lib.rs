@@ -2,8 +2,10 @@
 
 pub mod adb;
 pub mod bypass;
+pub mod catalog;
 pub mod debloat;
 pub mod device;
+pub mod downloads;
 pub mod http;
 pub mod journal;
 pub mod profiles;
