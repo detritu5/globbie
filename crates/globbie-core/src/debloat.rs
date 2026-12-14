@@ -475,8 +475,19 @@ pub fn apply_debloat(
         .filter(|p| unique.insert(p.as_str()))
         .map(|p| ChangeRequest {
             package: p.clone(),
-            // Sin acción en el perfil, el verificador lo rechaza por sí mismo.
-            action: policy_action(ctx.profile, p).map_or(Action::Uninstall, |(_, a)| a),
+            // Sin acción en el perfil, el verificador lo rechaza por sí mismo. El filtro de
+            // instalación de Vivo (paso 5) no está en ningún nivel y solo se congela.
+            action: policy_action(ctx.profile, p).map_or_else(
+                || {
+                    let freeze = ctx.profile.settings.vivo_appfilter_freeze.as_ref();
+                    if freeze.is_some_and(|f| f.package == *p) {
+                        Action::Disable
+                    } else {
+                        Action::Uninstall
+                    }
+                },
+                |(_, a)| a,
+            ),
         })
         .collect();
     let checks: Vec<(&ChangeRequest, Result<(), Rejection>)> = requests

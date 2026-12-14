@@ -523,6 +523,7 @@ impl CommandRunner for PhoneSim {
                 *self.ime.lock().unwrap() = Some(list);
                 CommandOutput::ok(&out)
             }
+            ["am", "force-stop", _] => CommandOutput::ok(""),
             ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
             ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
             // Con `-u` salen también los quitados solo para el usuario 0.
