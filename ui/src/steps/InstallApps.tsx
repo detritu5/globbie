@@ -51,7 +51,7 @@ function progressText(p: AppInstallProgress): string {
     return total ? t("install.phase.download", { pct: Math.round((got / total) * 100) }) : t("install.phase.download_wait");
   }
   if (p.phase === "install") return t("install.phase.install");
-  return t("install.phase.other", { phase: p.phase });
+  return t("install.phase.generic");
 }
 
 function rowStatus(r: AppRow): string | null {
@@ -67,6 +67,9 @@ function GoogleRow({ row, onInstalled }: { row: AppRow; onInstalled: () => void 
   const [state, setState] = useState<PlayState>(row.status === "installed" ? "installed" : "idle");
   const [error, setError] = useState<string>();
   const pkg = row.packages[0];
+  // El padre pasa una función nueva en cada pintado: se guarda aparte para no reiniciar la cuenta.
+  const installedRef = useRef(onInstalled);
+  installedRef.current = onInstalled;
 
   useEffect(() => {
     if (state !== "polling") return;
@@ -81,20 +84,24 @@ function GoogleRow({ row, onInstalled }: { row: AppRow; onInstalled: () => void 
             alive = false;
             clearInterval(timer);
             setState("installed");
-            onInstalled();
+            installedRef.current();
           } else if (last) {
             setState("timeout");
           }
         })
-        .catch(() => {
-          if (alive && last) setState("timeout");
+        .catch((e) => {
+          if (!alive) return;
+          alive = false;
+          clearInterval(timer);
+          setError(t("install.play_error", { detail: detail(e) }));
+          setState("idle");
         });
     }, POLL_MS);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [state, pkg, onInstalled]);
+  }, [state, pkg]);
 
   const open = async () => {
     setError(undefined);
@@ -134,6 +141,10 @@ export default function InstallApps() {
   const device = useStore((s) => s.device);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [gate, setGate] = useState<Gate>();
+  const [gateError, setGateError] = useState(false);
+  const [guideError, setGuideError] = useState(false);
+  const [keyboardBusy, setKeyboardBusy] = useState(false);
+  const seeded = useRef(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [recorder, setRecorder] = useState<string>("");
   const [ack, setAck] = useState(false);
@@ -151,9 +162,15 @@ export default function InstallApps() {
   const refreshGate = useCallback(async () => {
     try {
       const g = await stepGate("install_apps");
-      if (mounted.current) setGate(g);
+      if (mounted.current) {
+        setGate(g);
+        setGateError(false);
+      }
     } catch {
-      /* sin puerta no se puede continuar */
+      if (mounted.current) {
+        setGate(undefined);
+        setGateError(true);
+      }
     }
   }, []);
 
@@ -171,9 +188,14 @@ export default function InstallApps() {
       const plan = await installPlan();
       if (!mounted.current) return;
       setPhase({ kind: "ready", plan });
-      setChecked(
-        (prev) => new Set([...prev, ...plan.rows.filter((r) => r.source === "github" && r.preselected).map((r) => r.id)]),
-      );
+      // Solo la primera lectura marca las apps de partida: después se respeta lo que el usuario quitó.
+      const installed = new Set(plan.rows.filter((r) => r.status === "installed").map((r) => r.id));
+      if (!seeded.current) {
+        seeded.current = true;
+        setChecked(new Set(plan.rows.filter((r) => r.source === "github" && r.preselected).map((r) => r.id)));
+      } else {
+        setChecked((prev) => new Set([...prev].filter((id) => !installed.has(id))));
+      }
     } catch (e) {
       if (!mounted.current) return;
       const msg = detail(e);
@@ -220,9 +242,14 @@ export default function InstallApps() {
     let cancelled = false;
     getGuide(profileId, GOOGLE_GUIDE)
       .then((g) => {
-        if (!cancelled) setGuide(g);
+        if (!cancelled) {
+          setGuide(g);
+          setGuideError(false);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setGuideError(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -237,6 +264,7 @@ export default function InstallApps() {
       if (dropping.current) return;
       dropping.current = true;
       setDropError(undefined);
+      useStore.getState().setWriting(true);
       try {
         for (const path of paths) {
           const [pkg, result] = await installDropped(path);
@@ -251,6 +279,7 @@ export default function InstallApps() {
         if (mounted.current) setDropError(detail(e));
       } finally {
         dropping.current = false;
+        useStore.getState().setWriting(false);
       }
     })
       .then((un) => {
@@ -296,7 +325,7 @@ export default function InstallApps() {
     ...otherOptional.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
     ...(chosenRecorder && chosenRecorder.status !== "installed" ? [chosenRecorder.id] : []),
   ];
-  const canInstall = !busy && ids.length > 0 && (!isCallVault || ack);
+  const canInstall = !busy && !keyboardBusy && ids.length > 0 && (!isCallVault || ack);
 
   const toggle = (id: string) =>
     setChecked((prev) => {
@@ -327,15 +356,20 @@ export default function InstallApps() {
 
   const chooseKeyboard = async (id: string) => {
     setKeyboardMsg(undefined);
+    setKeyboardBusy(true);
+    useStore.getState().setWriting(true);
     try {
       const out = await setKeyboard(id);
       const failed = out.stopped !== null || out.results.some(([, r]) => r.kind !== "applied" && r.kind !== "already_done");
       if (mounted.current) setKeyboardMsg(failed ? t("install.keyboard_failed") : t("install.keyboard_done"));
     } catch (e) {
       if (mounted.current) setKeyboardMsg(`${t("install.keyboard_failed")} ${detail(e)}`);
+    } finally {
+      useStore.getState().setWriting(false);
     }
     await refreshKeyboards();
     await refreshGate();
+    if (mounted.current) setKeyboardBusy(false);
   };
 
   const proceed = async () => {
@@ -382,11 +416,9 @@ export default function InstallApps() {
           })}
         </ul>
         <p className="muted">{t("install.notice")}</p>
-        {(novato || optional.length === 0) && (
-          <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
-            {busy ? t("install.installing") : t("install.button")}
-          </button>
-        )}
+        <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
+          {busy ? t("install.installing") : t("install.button")}
+        </button>
         {installError && <p role="alert" className="blocked-msg">{installError}</p>}
       </section>
 
@@ -457,9 +489,6 @@ export default function InstallApps() {
               {chosenRecorder && results[chosenRecorder.id] && <p className="muted">{results[chosenRecorder.id].message}</p>}
             </fieldset>
           )}
-          <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
-            {busy ? t("install.installing") : t("install.button")}
-          </button>
         </section>
       )}
 
@@ -469,6 +498,7 @@ export default function InstallApps() {
           <>
             <p className="muted">{t("install.google_off")}</p>
             {guide && <SlideViewer guide={guide} level={level} onFinish={() => {}} />}
+            {guideError && !guide && <p role="alert" className="blocked-msg">{t("install.guide_failed")}</p>}
             <button type="button" className="primary" onClick={() => void load()}>
               {t("install.google_activated")}
             </button>
@@ -514,7 +544,7 @@ export default function InstallApps() {
                 {k.is_default ? (
                   <span className="tag">{t("install.keyboard_default")}</span>
                 ) : (
-                  <button type="button" onClick={() => void chooseKeyboard(k.id)}>
+                  <button type="button" disabled={busy || keyboardBusy} onClick={() => void chooseKeyboard(k.id)}>
                     {novato && k.official ? t("install.keyboard_set") : t("install.keyboard_use")}
                   </button>
                 )}
@@ -526,6 +556,14 @@ export default function InstallApps() {
       )}
 
       <div className="debloat-actions">
+        {gateError && (
+          <p role="alert" className="blocked-msg">
+            {t("install.gate_failed")}{" "}
+            <button type="button" onClick={() => void refreshGate()}>
+              {t("install.retry")}
+            </button>
+          </p>
+        )}
         {gate && !gate.open && (
           <div className="muted">
             <p>{t("install.gate_closed")}</p>

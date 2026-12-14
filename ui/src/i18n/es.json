@@ -268,7 +268,6 @@
   "install.phase.download": "Descargando: {pct} %",
   "install.phase.download_wait": "Descargando…",
   "install.phase.install": "Instalando…",
-  "install.phase.other": "{phase}",
   "install.optional": "Apps opcionales",
   "install.optional_intro": "Solo se instalan si las marcas.",
   "install.recorder": "Grabación de llamadas",
@@ -296,5 +295,8 @@
   "install.keyboard_done": "Teclado cambiado.",
   "install.continue": "Continuar",
   "install.gate_closed": "Todavía no se puede continuar:",
-  "install.lost": "Se perdió la conexión con el móvil."
+  "install.phase.generic": "Trabajando en ello…",
+  "install.gate_failed": "No se ha podido comprobar si puedes continuar. Pulsa «Reintentar» o vuelve a abrir el paso.",
+  "install.guide_failed": "No se ha podido abrir la guía. Activa los servicios de Google desde Ajustes del móvil y pulsa «Ya lo he activado».",
+  "install.play_error": "No se ha podido comprobar la instalación: {detail}"
 }

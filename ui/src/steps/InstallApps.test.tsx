@@ -230,3 +230,121 @@ test("un archivo soltado se instala y se muestra su resultado", async () => {
   expect(api.installDropped).toHaveBeenCalledWith("C:\\Descargas\\maps.apkm");
   expect(await screen.findByText("Maps instalada.")).toBeInTheDocument();
 });
+
+test("fix1_deselection_survives_a_reload", async () => {
+  vi.mocked(api.installApps).mockResolvedValue([]);
+  setup("intermedio");
+  const canta = await screen.findByRole("checkbox", { name: "Canta" });
+  const shevery = screen.getByRole("checkbox", { name: "Shevery" });
+  expect(canta).toBeChecked();
+  fireEvent.click(canta);
+  expect(canta).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
+  await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery"]));
+  await waitFor(() => expect(api.installPlan).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeEnabled());
+  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+  expect(shevery).toBeChecked();
+});
+
+test("fix1_single_install_button_lives_in_tools_card", async () => {
+  vi.mocked(api.installApps).mockResolvedValue([]);
+  setup("avanzado");
+  const tools = (await screen.findByText("Herramientas")).closest("section")!;
+  const optional = screen.getByText("Apps opcionales").closest("section")!;
+  expect(screen.getAllByRole("button", { name: "Descargar e instalar" })).toHaveLength(1);
+  expect(within(optional).queryByRole("button", { name: "Descargar e instalar" })).not.toBeInTheDocument();
+  fireEvent.click(within(optional).getByRole("radio", { name: "ShizuCallRecorder" }));
+  fireEvent.click(within(tools).getByRole("button", { name: "Descargar e instalar" }));
+  await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery", "canta", "shizucallrecorder"]));
+});
+
+test("fix1_polling_survives_parent_rerenders", async () => {
+  vi.mocked(api.openPlayStore).mockResolvedValue();
+  vi.mocked(api.packageInstalled).mockResolvedValue(false);
+  setup("intermedio");
+  const button = await screen.findByRole("button", { name: "Abrir en Play Store" });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(button);
+  await act(async () => {});
+  await act(async () => { vi.advanceTimersByTime(150_000); });
+  // El padre se vuelve a pintar (cambia un estado suyo).
+  fireEvent.click(screen.getByRole("checkbox", { name: "Canta" }));
+  await act(async () => { vi.advanceTimersByTime(150_000); });
+  expect(screen.getByText("No la veo instalada todavía")).toBeInTheDocument();
+});
+
+test("fix1_gate_failure_is_explained", async () => {
+  vi.mocked(api.stepGate).mockRejectedValue(new Error("sin respuesta"));
+  setup("novato");
+  expect(await screen.findByText(/No se ha podido comprobar si puedes continuar/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+});
+
+test("fix1_guide_failure_is_explained", async () => {
+  vi.mocked(api.getGuide).mockRejectedValue(new Error("no existe"));
+  setup("novato", { gms_enabled: false });
+  expect(await screen.findByText(/No se ha podido abrir la guía/)).toBeInTheDocument();
+});
+
+test("fix1_polling_error_stops_the_row_and_shows_it", async () => {
+  vi.mocked(api.openPlayStore).mockResolvedValue();
+  vi.mocked(api.packageInstalled).mockRejectedValue(new Error("móvil desconectado"));
+  setup("novato");
+  const button = await screen.findByRole("button", { name: "Abrir en Play Store" });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(button);
+  await act(async () => {});
+  await act(async () => { vi.advanceTimersByTime(3000); });
+  expect(screen.getByText(/móvil desconectado/)).toBeInTheDocument();
+  await act(async () => { vi.advanceTimersByTime(30_000); });
+  expect(api.packageInstalled).toHaveBeenCalledTimes(1);
+});
+
+test("fix1_unmount_releases_drop_listener_and_stops_polling", async () => {
+  const dropUnlisten = vi.fn<() => void>();
+  vi.mocked(api.onFileDrop).mockResolvedValue(dropUnlisten);
+  vi.mocked(api.openPlayStore).mockResolvedValue();
+  vi.mocked(api.packageInstalled).mockResolvedValue(false);
+  const { unmount } = setup("novato");
+  const button = await screen.findByRole("button", { name: "Abrir en Play Store" });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(button);
+  await act(async () => {});
+  await act(async () => { vi.advanceTimersByTime(3000); });
+  expect(api.packageInstalled).toHaveBeenCalledTimes(1);
+  unmount();
+  await act(async () => {});
+  expect(dropUnlisten).toHaveBeenCalled();
+  await act(async () => { vi.advanceTimersByTime(30_000); });
+  expect(api.packageInstalled).toHaveBeenCalledTimes(1);
+});
+
+test("fix1_keyboard_and_drop_set_writing_and_keyboard_buttons_lock_while_busy", async () => {
+  vi.mocked(api.keyboardChoices).mockResolvedValue([
+    { id: "ime.official", label: "Gboard", official: true, is_default: false },
+  ]);
+  let finish!: (o: api.TweakOutcome) => void;
+  vi.mocked(api.setKeyboard).mockReturnValue(new Promise((r) => (finish = r)));
+  vi.mocked(api.installApps).mockReturnValue(new Promise(() => {}));
+  setup("novato");
+  const set = await screen.findByRole("button", { name: "Poner Gboard" });
+  fireEvent.click(set);
+  await waitFor(() => expect(useStore.getState().writing).toBe(true));
+  expect(screen.getByRole("button", { name: "Poner Gboard" })).toBeDisabled();
+  await act(async () => finish({ results: [], batches: [1], stopped: null, last_postcheck: null }));
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+  // Instalando, el teclado también se bloquea.
+  fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Poner Gboard" })).toBeDisabled());
+});
+
+test("fix1_unknown_phase_falls_back_to_generic_text", async () => {
+  vi.mocked(api.installApps).mockReturnValue(new Promise(() => {}));
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  await waitFor(() => expect(emit).toBeDefined());
+  act(() => emit!({ id: "shevery", phase: "verify_sha_internal", done: 1, total: 2, bytes: null }));
+  expect(await screen.findByText("Trabajando en ello…")).toBeInTheDocument();
+  expect(screen.queryByText(/verify_sha_internal/)).not.toBeInTheDocument();
+});
