@@ -15,7 +15,7 @@ use globbie_core::device::{connection_state, ConnectionState};
 use globbie_core::journal::{ChangeEntry, Journal};
 use globbie_core::profiles::{load_guide, GuideDto, Profile, ProfileError};
 use globbie_core::report::{self, FinalReport};
-use globbie_core::restore::{self, restorable, RestoreOutcome, RestoreTarget};
+use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome, RestoreTarget};
 use globbie_core::safety::{PostCheck, WriteContext};
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
@@ -457,10 +457,10 @@ pub fn check_selection(plan: &DebloatPlan, packages: &[String]) -> Result<(), St
     }
 }
 
-/// Restaurar sin nada que restaurar (id desconocido, solo protegidos o ya restaurados) es un
-/// error, no un resultado vacío.
+/// Restaurar sin nada que restaurar (cambios o ajustes: id desconocido, solo protegidos o ya
+/// restaurados) es un error, no un resultado vacío.
 pub fn check_restore_target(journal: &Journal, target: RestoreTarget) -> Result<(), String> {
-    if restorable(journal, target).is_empty() {
+    if restorable(journal, target).is_empty() && restorable_tweaks(journal, target).is_empty() {
         Err(NOTHING_TO_RESTORE_ERROR.into())
     } else {
         Ok(())
@@ -677,8 +677,15 @@ pub async fn restore_changes(
         let original = original_of(&st, &serial)?;
         let profile = profile_of(&st, &original)?;
         let adb = adb_for(&st, &serial)?;
-        let outcome = restore::restore(&adb, profile, &original, &mut journal, target)
-            .map_err(|e| format!("No se pudo restaurar: {e}"))?;
+        let outcome = restore::restore(
+            &adb,
+            profile,
+            &original,
+            &mut journal,
+            target,
+            restore::RestoreOptions::default(),
+        )
+        .map_err(|e| format!("No se pudo restaurar: {e}"))?;
         remember_postcheck(&st, outcome.stopped.as_ref(), outcome.postcheck.as_ref());
         Ok(outcome)
     })

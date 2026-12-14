@@ -4,9 +4,9 @@ use serde::Serialize;
 
 use crate::adb::Adb;
 use crate::debloat::{check_device, StopReason};
-use crate::journal::{ChangeStatus, Journal};
+use crate::journal::{ChangeStatus, Journal, TweakStatus};
 use crate::profiles::Profile;
-use crate::restore::{restorable, RestoreTarget};
+use crate::restore::{restorable, restorable_tweaks, RestoreTarget};
 use crate::safety::{postcheck, PostCheck, Problem};
 use crate::snapshot::Snapshot;
 
@@ -32,6 +32,10 @@ pub struct FinalReport {
     /// Cambios cuya última restauración no salió: no cuentan como quitados ni desactivados.
     pub restore_failed: Vec<String>,
     pub restored: usize,
+    /// Ajustes (frase en español) que fallaron o cuya restauración no salió.
+    pub tweaks_failed: Vec<String>,
+    /// Ajustes sin confirmar (el móvil se desconectó a mitad).
+    pub tweaks_pending: Vec<String>,
     pub postcheck: Option<PostCheck>,
 }
 
@@ -96,8 +100,28 @@ pub fn final_report(
         }
     }
 
+    // Ajustes: los restaurados no cuentan; los `Failed` y `Pending` sin restaurar, sí.
+    let tweaks = journal.tweaks();
+    let (mut tweaks_failed, mut tweaks_pending) = (Vec::new(), Vec::new());
+    for t in &tweaks {
+        if journal.restored(t.id) {
+            restored += 1;
+            continue;
+        }
+        let label = t.tweak.label_es();
+        if journal.restore_failed(t.id) {
+            push_unique(&mut tweaks_failed, &label);
+            continue;
+        }
+        match &t.status {
+            TweakStatus::Done => {}
+            TweakStatus::Pending => push_unique(&mut tweaks_pending, &label),
+            TweakStatus::Failed { .. } => push_unique(&mut tweaks_failed, &label),
+        }
+    }
+
     let mut reasons = Vec::new();
-    if changes.is_empty() {
+    if changes.is_empty() && tweaks.is_empty() {
         reasons.push("Todavía no se ha hecho ningún cambio.".to_string());
     } else {
         match last_postcheck {
@@ -116,7 +140,10 @@ pub fn final_report(
     if let Some(batch) = journal.alert_batch() {
         let unresolved = restorable(journal, RestoreTarget::All)
             .iter()
-            .any(|c| c.batch <= batch);
+            .any(|c| c.batch <= batch)
+            || restorable_tweaks(journal, RestoreTarget::All)
+                .iter()
+                .any(|t| t.batch <= batch);
         if unresolved {
             reasons.push(format!(
                 "Hubo una alerta roja: restaura todos los cambios hasta el lote {batch} antes de reiniciar."
@@ -138,6 +165,18 @@ pub fn final_report(
             restore_failed.join(", ")
         ));
     }
+    if !tweaks_pending.is_empty() {
+        reasons.push(format!(
+            "Hay ajustes sin confirmar: {}.",
+            tweaks_pending.join(", ")
+        ));
+    }
+    if !tweaks_failed.is_empty() {
+        reasons.push(format!(
+            "Hay ajustes que fallaron o que no se pudieron restaurar: {}.",
+            tweaks_failed.join(", ")
+        ));
+    }
     let verdict = if reasons.is_empty() {
         Verdict::PassReadyToReboot
     } else {
@@ -154,6 +193,8 @@ pub fn final_report(
         pending,
         restore_failed,
         restored,
+        tweaks_failed,
+        tweaks_pending,
         postcheck: last_postcheck.cloned(),
     }
 }
@@ -503,5 +544,74 @@ mod tests {
             .unwrap(),
             serde_json::json!({"kind": "not_ready", "detail": {"reasons": ["x"]}})
         );
+    }
+
+    #[test]
+    fn report_blocks_pass_on_failed_tweak() {
+        use crate::journal::{TweakEntry, TweakStatus};
+        use crate::profiles::Namespace;
+        use crate::session::StepId;
+        use crate::snapshot::SettingValue;
+        use crate::tweaks::{Tweak, TweakState};
+
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change(1, "a.quitado", done(GONE, false));
+        let tweak = Tweak::Setting {
+            namespace: Namespace::Global,
+            key: "package_verifier_enable".into(),
+            value: "0".into(),
+        };
+        let record = |id: u64, status: TweakStatus| {
+            h.journal()
+                .record_tweak(&TweakEntry {
+                    id,
+                    batch: 2,
+                    ts: "2026-12-14T12:00:00Z".into(),
+                    session: "20261214-120000".into(),
+                    step: StepId::InstallerBypass,
+                    tweak: tweak.clone(),
+                    original: TweakState::Setting(SettingValue::Absent),
+                    status,
+                })
+                .unwrap();
+        };
+        record(
+            2,
+            TweakStatus::Failed {
+                detail: "el móvil no ha cambiado el valor".into(),
+            },
+        );
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_failed, [tweak.label_es()]);
+        assert!(r.tweaks_pending.is_empty());
+        let rs = reasons(&r);
+        assert_eq!(rs.len(), 1);
+        assert!(rs[0].contains(&tweak.label_es()), "{}", rs[0]);
+
+        // Una restauración fallida también bloquea.
+        h.restore(2, false);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_failed, [tweak.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // Sin confirmar (el móvil se desconectó).
+        record(3, TweakStatus::Pending);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_pending, [tweak.label_es()]);
+        assert!(reasons(&r).iter().any(|m| m.contains("sin confirmar")));
+
+        // Restaurados bien: vuelve a depender solo de lo demás.
+        h.restore(2, true);
+        h.restore(3, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert!(r.tweaks_failed.is_empty() && r.tweaks_pending.is_empty());
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert_eq!(r.restored, 2);
+
+        // Un ajuste hecho (Done) no bloquea.
+        record(4, TweakStatus::Done);
+        let r = final_report(&snap, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
     }
 }

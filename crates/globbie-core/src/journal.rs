@@ -286,12 +286,15 @@ impl Journal {
         by_id.into_values().collect()
     }
 
-    /// Restauraciones de `id` escritas después de su último cambio.
+    /// Restauraciones de `id` (un cambio, un ajuste o una app instalada) escritas después de su
+    /// última línea.
     fn restores_of(&self, id: u64) -> impl Iterator<Item = &RestoreEntry> {
-        let last_change = self
-            .lines
-            .iter()
-            .rposition(|l| matches!(l, Line::Change(c) if c.id == id));
+        let last_change = self.lines.iter().rposition(|l| match l {
+            Line::Change(c) => c.id == id,
+            Line::Tweak(t) => t.id == id,
+            Line::Install(i) => i.id == id,
+            _ => false,
+        });
         let after = last_change.map_or(&[][..], |pos| &self.lines[pos + 1..]);
         after.iter().filter_map(move |l| match l {
             Line::Restore(r) if r.of == id => Some(r),

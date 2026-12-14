@@ -144,7 +144,7 @@ fn whitelisted(out: &str, pkg: &str) -> bool {
     })
 }
 
-fn read_setting(adb: &Adb, ns: Namespace, key: &str) -> Result<SettingValue, AdbError> {
+pub(crate) fn read_setting(adb: &Adb, ns: Namespace, key: &str) -> Result<SettingValue, AdbError> {
     let out = adb.shell_read(&["settings", "get", ns_str(ns), key])?;
     let v = out.trim();
     Ok(if v == "null" {

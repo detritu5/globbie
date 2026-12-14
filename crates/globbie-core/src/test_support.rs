@@ -539,7 +539,8 @@ impl CommandRunner for PhoneSim {
             ["pm", "list", "packages", pkg] if !pkg.starts_with('-') => {
                 CommandOutput::ok(&self.list(false, Some(pkg)))
             }
-            ["pm", "uninstall", "-k", "--user", "0", pkg] => self.write(VERB_UNINSTALL, pkg),
+            ["pm", "uninstall", "-k", "--user", "0", pkg]
+            | ["pm", "uninstall", "--user", "0", pkg] => self.write(VERB_UNINSTALL, pkg),
             ["pm", "disable-user", "--user", "0", pkg] => self.write(VERB_DISABLE, pkg),
             ["pm", "enable", "--user", "0", pkg] => self.write(VERB_ENABLE, pkg),
             ["cmd", "package", "install-existing", "--user", "0", pkg] => {
