@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  BUSY_ERROR,
-  DEVICE_LOST_PREFIX,
-  history,
-  NOTHING_TO_RESTORE_ERROR,
-  restoreChanges,
-  type HistoryItem,
-  type HistoryView,
-  type RestoreOutcome,
-  type RestoreTarget,
-} from "../api";
+import { DEVICE_LOST_PREFIX, history, type HistoryItem, type HistoryView, type RestoreTarget } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
-import { t } from "../i18n/t";
+import RestoreResult, { type Restore as RestoreShown } from "../components/RestoreResult";
+import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { isAlertStop, restoreClean, useStore } from "../state/store";
+import { runRestore } from "../state/restore";
+import { useStore } from "../state/store";
 
 type Phase =
   | { kind: "loading" }
@@ -23,16 +15,8 @@ type Phase =
   | { kind: "lost"; message: string }
   | { kind: "ready"; view: HistoryView };
 
-type Restore =
-  | { kind: "idle" }
-  | { kind: "confirm_all" }
-  | { kind: "working" }
-  | { kind: "done"; outcome: RestoreOutcome }
-  | { kind: "error"; message: string };
-
-/** Clave con plural: `<key>_one` o `<key>_other`. */
-const plural = (key: string, n: number, vars: Record<string, string | number> = {}) =>
-  t(`${key}_${n === 1 ? "one" : "other"}`, { n, ...vars });
+/** Como en la limpieza, más la confirmación de «Restaurar todo». */
+type Restore = RestoreShown | { kind: "confirm_all" };
 
 const nameOf = (it: HistoryItem) => it.entry.name ?? it.entry.package;
 
@@ -80,13 +64,6 @@ function newestRestorableBatch(items: HistoryItem[]): number | undefined {
     .reduce<number | undefined>((max, it) => (max === undefined || it.entry.batch > max ? it.entry.batch : max), undefined);
 }
 
-/** Mensaje si la restauración se paró por perder el móvil o por otro móvil. */
-function lostMessage(o: RestoreOutcome): string | undefined {
-  if (o.stopped?.kind === "device_lost") return t("history.lost_restoring");
-  if (o.stopped?.kind === "wrong_device") return t("debloat.wrong_device");
-  return undefined;
-}
-
 export default function History() {
   const level = useStore((s) => s.level);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
@@ -119,44 +96,25 @@ export default function History() {
     };
   }, []);
 
-  const runRestore = async (target: RestoreTarget) => {
+  const restoreNow = async (target: RestoreTarget) => {
     if (busy.current) return;
     busy.current = true;
-    useStore.getState().setWriting(true);
     setRestore({ kind: "working" });
     try {
-      const outcome = await restoreChanges(target);
-      const st = useStore.getState();
-      // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
-      if (restoreClean(outcome)) st.setLastStop(null);
-      else if (isAlertStop(outcome.stopped))
-        st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? newestRestorableBatch(items));
-      const lost = lostMessage(outcome);
-      if (lost) {
+      const run = await runRestore(
+        target,
+        { lostStopped: t("history.lost_restoring"), lost: t("history.lost") },
+        newestRestorableBatch(items),
+      );
+      if (run.kind === "lost") {
         setRestore({ kind: "idle" });
-        setPhase({ kind: "lost", message: lost });
+        setPhase({ kind: "lost", message: run.message });
         return;
       }
-      setRestore({ kind: "done", outcome });
-      await load();
-    } catch (e) {
-      const msg = detail(e);
-      if (msg.startsWith(DEVICE_LOST_PREFIX)) {
-        setRestore({ kind: "idle" });
-        setPhase({ kind: "lost", message: t("history.lost") });
-      } else
-        setRestore({
-          kind: "error",
-          message:
-            msg === NOTHING_TO_RESTORE_ERROR
-              ? t("debloat.nothing_to_restore")
-              : msg === BUSY_ERROR
-                ? t("debloat.busy")
-                : t("debloat.restore_error", { detail: msg }),
-        });
+      setRestore(run);
+      if (run.kind === "done") await load();
     } finally {
       busy.current = false;
-      useStore.getState().setWriting(false);
     }
   };
 
@@ -198,10 +156,10 @@ export default function History() {
           level={level}
           lastBatch={lastStop.stop.kind === "red_alert" ? lastBatch : undefined}
           working={working}
-          onRestore={(target) => void runRestore(target)}
+          onRestore={(target) => void restoreNow(target)}
         />
       )}
-      <RestoreResult restore={restore} alerted={showStop} />
+      {restore.kind !== "confirm_all" && <RestoreResult restore={restore} alerted={showStop} />}
 
       {phase.kind === "ready" && (
         <>
@@ -220,7 +178,7 @@ export default function History() {
                   {restore.kind === "confirm_all" ? (
                     <div role="dialog" aria-modal="false" className="confirm">
                       <p>{t("history.confirm_all")}</p>
-                      <button type="button" className="primary" onClick={() => void runRestore({ kind: "all" })}>
+                      <button type="button" className="primary" onClick={() => void restoreNow({ kind: "all" })}>
                         {t("history.confirm_yes")}
                       </button>
                       <button type="button" onClick={() => setRestore({ kind: "idle" })}>
@@ -258,7 +216,7 @@ export default function History() {
                             type="button"
                             aria-label={t("history.undo_aria", { name: nameOf(it) })}
                             disabled={working}
-                            onClick={() => void runRestore({ kind: "change", detail: it.entry.id })}
+                            onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
                           >
                             {t("history.undo")}
                           </button>
@@ -271,7 +229,7 @@ export default function History() {
                       <button
                         type="button"
                         disabled={working}
-                        onClick={() => void runRestore({ kind: "batch", detail: n })}
+                        onClick={() => void restoreNow({ kind: "batch", detail: n })}
                       >
                         {t("history.undo_batch")}
                       </button>
@@ -289,23 +247,6 @@ export default function History() {
           {t("history.close")}
         </button>
       </div>
-    </div>
-  );
-}
-
-function RestoreResult({ restore, alerted }: { restore: Restore; alerted: boolean }) {
-  // Con el panel rojo a la vista, «Restaurando…» ya sale junto a sus botones.
-  if (restore.kind === "working") return alerted ? null : <p className="muted">{t("debloat.restoring")}</p>;
-  if (restore.kind === "error") return <p role="alert" className="debloat-warn">{restore.message}</p>;
-  if (restore.kind !== "done") return null;
-  const o = restore.outcome;
-  return (
-    <div role="status" className="restore-result">
-      <p>{plural("debloat.restored", o.restored.length)}</p>
-      {o.failed.length > 0 && (
-        <p>{t("debloat.restore_failed_items", { packages: o.failed.map(([p]) => p).join(", ") })}</p>
-      )}
-      {restoreClean(o) && <p>{t("debloat.restore_ok")}</p>}
     </div>
   );
 }

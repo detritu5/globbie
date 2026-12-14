@@ -1,11 +1,7 @@
 import type { Level, Problem, RestoreTarget } from "../api";
-import { t } from "../i18n/t";
+import { plural, t } from "../i18n/t";
 import type { AlertStop } from "../state/store";
 import ExportLogsButton from "./ExportLogsButton";
-
-/** Clave con plural: `<key>_one` o `<key>_other`. */
-const plural = (key: string, n: number, vars: Record<string, string | number> = {}) =>
-  t(`${key}_${n === 1 ? "one" : "other"}`, { n, ...vars });
 
 export function problemText(p: Problem): string {
   switch (p.kind) {

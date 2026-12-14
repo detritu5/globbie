@@ -5,24 +5,22 @@ import {
   debloatPlan,
   DEVICE_LOST_PREFIX,
   NOT_IN_PLAN_ERROR,
-  NOTHING_TO_RESTORE_ERROR,
   onDebloatProgress,
-  restoreChanges,
   type ApplyOutcome,
   type DebloatPlan,
   type DebloatProgress,
   type ItemResult,
   type Level,
   type PlanItem,
-  type RestoreOutcome,
   type RestoreTarget,
-  type StopReason,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
-import { Problems, StopPanel } from "../components/RedAlertPanel";
-import { t } from "../i18n/t";
+import { StopPanel } from "../components/RedAlertPanel";
+import RestoreResult, { type Restore } from "../components/RestoreResult";
+import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
+import { lostMessage, runRestore } from "../state/restore";
 import { isAlertStop, restoreClean, useStore } from "../state/store";
 
 type Phase =
@@ -37,17 +35,7 @@ type Phase =
   | { kind: "stopped" }
   | { kind: "done"; plan: DebloatPlan; outcome: ApplyOutcome };
 
-type Restore =
-  | { kind: "idle" }
-  | { kind: "working" }
-  | { kind: "done"; outcome: RestoreOutcome }
-  | { kind: "error"; message: string };
-
 const TIERS = [1, 2, 3] as const;
-
-/** Clave con plural: `<key>_one` o `<key>_other`. */
-const plural = (key: string, n: number, vars: Record<string, string | number> = {}) =>
-  t(`${key}_${n === 1 ? "one" : "other"}`, { n, ...vars });
 
 const nameOf = (it: PlanItem) => it.name ?? it.package;
 
@@ -244,13 +232,6 @@ function Results({ plan, outcome, level }: { plan: DebloatPlan; outcome: ApplyOu
   );
 }
 
-/** Mensaje del motivo de parada, o `undefined` si no hay que volver a conectar. */
-function lostMessage(stop: StopReason | null): string | undefined {
-  if (stop?.kind === "device_lost") return t("debloat.lost_applying");
-  if (stop?.kind === "wrong_device") return t("debloat.wrong_device");
-  return undefined;
-}
-
 export default function Debloat() {
   const level = useStore((s) => s.level);
   const lastStop = useStore((s) => s.lastStop);
@@ -327,7 +308,7 @@ export default function Debloat() {
     }
     try {
       const outcome = await applyDebloat(packages);
-      const lost = lostMessage(outcome.stopped);
+      const lost = lostMessage(outcome.stopped, t("debloat.lost_applying"));
       setRestore({ kind: "idle" });
       if (isAlertStop(outcome.stopped))
         useStore.getState().raiseStop(outcome.stopped, outcome.batches.at(-1));
@@ -346,37 +327,18 @@ export default function Debloat() {
     }
   };
 
-  const runRestore = async (target: RestoreTarget) => {
+  const restoreNow = async (target: RestoreTarget) => {
     if (busy.current) return;
     busy.current = true;
-    useStore.getState().setWriting(true);
     setRestore({ kind: "working" });
     try {
-      const outcome = await restoreChanges(target);
-      const st = useStore.getState();
-      // Solo una restauración limpia resuelve la parada; perder el móvil la deja pendiente.
-      if (restoreClean(outcome)) st.setLastStop(null);
-      else if (isAlertStop(outcome.stopped))
-        st.raiseStop(outcome.stopped, st.lastStop?.lastBatch);
-      const lost = lostMessage(outcome.stopped);
-      if (lost) setPhase({ kind: "lost", message: lost });
-      else setRestore({ kind: "done", outcome });
-    } catch (e) {
-      const msg = detail(e);
-      if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost", message: t("debloat.lost") });
-      else
-        setRestore({
-          kind: "error",
-          message:
-            msg === NOTHING_TO_RESTORE_ERROR
-              ? t("debloat.nothing_to_restore")
-              : msg === BUSY_ERROR
-                ? t("debloat.busy")
-                : t("debloat.restore_error", { detail: msg }),
-        });
+      const run = await runRestore(target, { lostStopped: t("debloat.lost_applying"), lost: t("debloat.lost") });
+      if (run.kind === "lost") {
+        setRestore({ kind: "idle" });
+        setPhase({ kind: "lost", message: run.message });
+      } else setRestore(run);
     } finally {
       busy.current = false;
-      useStore.getState().setWriting(false);
     }
   };
 
@@ -453,13 +415,13 @@ export default function Debloat() {
           level={level}
           lastBatch={lastStop.stop.kind === "red_alert" ? lastStop.lastBatch : undefined}
           working={restore.kind === "working"}
-          onRestore={(target) => void runRestore(target)}
+          onRestore={(target) => void restoreNow(target)}
         />
       )}
 
       {phase.kind === "stopped" && (
         <>
-          <RestoreResult restore={restore} />
+          <RestoreResult restore={restore} alerted={showStop} />
           {restoreLeftPhoneOk(restore) && (
             <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
               {t("debloat.report")}
@@ -470,7 +432,7 @@ export default function Debloat() {
 
       {phase.kind === "done" && (
         <>
-          <RestoreResult restore={restore} />
+          <RestoreResult restore={restore} alerted={showStop} />
           <Results plan={phase.plan} outcome={phase.outcome} level={level} />
           {(stopped === null || restoreLeftPhoneOk(restore)) && (
             <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
@@ -512,31 +474,6 @@ function ApplyingView({ plan, progress }: { plan: DebloatPlan; progress?: Debloa
           <p className="muted">{t("debloat.starting")}</p>
         </>
       )}
-    </div>
-  );
-}
-
-function RestoreResult({ restore }: { restore: Restore }) {
-  if (restore.kind === "error") return <p role="alert" className="debloat-warn">{restore.message}</p>;
-  if (restore.kind !== "done") return null;
-  const o = restore.outcome;
-  const stop = o.stopped;
-  return (
-    <div role="status" className="restore-result">
-      <p>{plural("debloat.restored", o.restored.length)}</p>
-      {o.failed.length > 0 && (
-        <p>{t("debloat.restore_failed_items", { packages: o.failed.map(([p]) => p).join(", ") })}</p>
-      )}
-      {stop?.kind === "red_alert" && (
-        <>
-          <p>
-            <strong>{t("debloat.alert_no_reboot")}</strong>
-          </p>
-          <Problems problems={stop.detail.problems} />
-        </>
-      )}
-      {stop?.kind === "journal_failed" && <p>{t("debloat.journal_failed")}</p>}
-      {restoreLeftPhoneOk(restore) && <p>{t("debloat.restore_ok")}</p>}
     </div>
   );
 }

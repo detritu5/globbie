@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BUSY_ERROR, DEVICE_LOST_PREFIX, finalReport, type FinalReport } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
-import { t } from "../i18n/t";
+import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { useStore } from "../state/store";
 
@@ -11,9 +11,6 @@ type Phase =
   | { kind: "failed"; message: string; detail?: string }
   | { kind: "lost" }
   | { kind: "ready"; report: FinalReport };
-
-/** Clave con plural: `<key>_one` o `<key>_other`. */
-const plural = (key: string, n: number) => t(`${key}_${n === 1 ? "one" : "other"}`, { n });
 
 /**
  * Paso 9. Es el único sitio de la app que dice que se puede reiniciar, y solo con el
