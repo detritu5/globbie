@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Que la app recorra con el Vivo X500 Pro Max real los pasos que faltan: 4 Instalar apps, 5 Quitar bloqueo del instalador, 7 Notificaciones y 8 Ajustes en el móvil, con historial, restauración y reanudación por móvil.
+**Goal:** Que la app recorra con el Vivo X500 Pro Max real los pasos que faltan: 4 Instalar apps, 5 Quitar bloqueo del instalador, 7 Notificaciones y 8 Ajustes en el móvil, con historial, restauración y reanudación por móvil; y que la limpieza desinstale de verdad las apps chinas de `/data/preload`, con confirmación en el móvil.
 
 **Architecture:** El núcleo Rust gana órdenes de escritura nuevas (ajustes, Doze, AppOps, teclado, abrir pantallas, instalar APK), todas cerradas y validadas en `adb/write.rs`, y un tipo de cambio nuevo, el «ajuste» (`Tweak`), que se anota en el mismo `journal.jsonl` antes de hacerse, pasa por el verificador (`safety::precheck_tweak`), se comprueba leyendo el estado real y se restaura al valor de la copia original. Cada paso es un módulo pequeño (`install_apps`, `bypass`, `notifications`, `progress`) que reutiliza los lotes, el post-check y las paradas de la limpieza. La interfaz añade tres pantallas y un visor de guías con «Abrir en el móvil», comprobación automática y cuenta atrás.
 
-**Fuera de este hito:** «Comprobar tras actualizar» (OTA, sección 6.8 bis) y pasar el perfil de Vivo a `tested: true` (eso llega tras la pasada real de la guía de la Tarea 15).
+**Fuera de este hito:** «Comprobar tras actualizar» (OTA, sección 6.8 bis) y pasar el perfil de Vivo a `tested: true` (eso llega tras la pasada real de la guía de la Tarea 16).
 
 **Tech Stack:** Rust (globbie-core, Tauri 2 en `src-tauri`), React 19 + TypeScript + zustand + Vitest en `ui/`, `reqwest` detrás del trait `Http`, `zip` para `.apkm/.apks`.
 
@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- **Solo `user 0` y reversible:** `pm uninstall -k --user 0`, `pm disable-user --user 0`, `appops`, `settings`, `dumpsys deviceidle`. Nada que modifique `/system`.
+- **Solo `user 0` y reversible:** `pm uninstall -k --user 0`, `pm disable-user --user 0`, `appops`, `settings`, `dumpsys deviceidle`. Nada que modifique `/system`. Única excepción, pedida por Detri (14 dic): las apps de `/data/preload` con `policy` `UNINSTALL_ON_PHONE` las desinstala el propio usuario pulsando «Aceptar» en la ventana de Android que abre Globbie (Tarea 15); al restaurar, si `install-existing` falla, se dice que hay que instalarla desde una tienda.
 - Toda escritura pasa por el verificador; sus reglas no dependen del nivel ni se pueden desactivar desde la interfaz. Sin copia inicial, ninguna escritura.
 - `com.vivo.appfilter`: solo `pm disable-user --user 0`; nunca `uninstall`. `com.android.packageinstaller` nunca se toca.
 - Cualquier teclado: solo si Gboard u otro teclado válido es ya el predeterminado. Al restaurar, «primero se reactiva y se pone como predeterminado el teclado original, y solo después se quita Gboard».
@@ -54,6 +54,7 @@
 - **D6 Samsung:** el paso 5 sigue «No hace falta»; los pasos 4 y 7 funcionan con su catálogo; el paso 8 queda «No hace falta» si el perfil no lista guías.
 - **D7 Descargas:** se guardan en `work/apks/<id>/<tag>/` y se reutilizan si la versión publicada no cambió. Sin token de GitHub (60 consultas por hora bastan para 15 repos).
 - **D8 Puerta del paso 4:** InstallerX Revived y Shevery instalados (en el Vivo de Detri ya lo están), Gboard predeterminado si se eligió en este paso y ningún fallo de instalación de prioridad 1 sin explicar.
+- **D9 Apps de `/data/preload` (Tarea 15):** prueba real del 14 dic: OriginOS 7 rechaza `pm uninstall` desde ADB (`DELETE_FAILED_INTERNAL_ERROR`, con o sin `--user 0`), pero `am start -a android.intent.action.DELETE -d package:<pkg>` abre la ventana de desinstalar y, al aceptarla, la app se va. Si el usuario no acepta (salta o pasan 60 s), la app se vuelve a desactivar para que no quede activa. Vale para todos los niveles, también Novato, porque solo pide pulsar «Aceptar».
 
 ---
 
@@ -640,13 +641,58 @@ Pantallas con el mismo patrón «Revisar cambios» del paso 6: cada fila dice «
 
 ---
 
-### Task 15: Guía de prueba con el Vivo y documentación
+### Task 15: Desinstalar en el móvil las apps de `/data/preload`
+
+**Files:**
+- Modify: `crates/globbie-core/src/adb/write.rs`, `crates/globbie-core/src/safety.rs`, `crates/globbie-core/src/debloat.rs`, `crates/globbie-core/src/restore.rs`, `crates/globbie-core/src/report.rs`, `profiles/vivo-originos7/packages_debloat_vivo_cn.json` (las 44 entradas con la nota de `/data/preload` ganan `"policy": "UNINSTALL_ON_PHONE"`), `profiles/README.md`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `ui/src/api.ts`, `ui/src/steps/Debloat.tsx`, `ui/src/i18n/es.json`
+- Test: los de esos módulos, `ui/src/steps/Debloat.test.tsx`
+
+**Interfaces:**
+- Consumes: `WriteCommand` y `validate()` (Tarea 1), `apply_debloat` y `postcheck` (hito 2), `Journal`.
+- Produces:
+  ```rust
+  // adb/write.rs
+  WriteCommand::UninstallPrompt { package }   // am start -a android.intent.action.DELETE -d package:<pkg>
+  // safety.rs
+  pub enum Action { Uninstall, Disable, UninstallOnPhone }   // policy "UNINSTALL_ON_PHONE"
+  // debloat.rs
+  pub enum ItemResult { ..., WaitingOnPhone, UninstalledOnPhone, SkippedOnPhone }
+  pub enum PromptState { Gone, StillInstalled }
+  pub fn start_phone_uninstall(adb, ctx, journal, session, package: &str) -> Result<(), DebloatError>;
+  pub fn poll_phone_uninstall(adb, package: &str) -> Result<PromptState, AdbError>;   // pm list packages <pkg>
+  pub fn finish_phone_uninstall(adb, ctx, journal, package: &str, gave_up: bool) -> Result<ItemResult, DebloatError>;
+  ```
+  Órdenes Tauri `phone_uninstall_start(package)`, `phone_uninstall_poll(package)`, `phone_uninstall_finish(package, gave_up)`.
+
+Reglas:
+- `apply_debloat` no toca los `UninstallOnPhone`: los deja en `results` como `WaitingOnPhone` y la pantalla los ofrece después de los lotes (y de la capa 3), en un bloque «Desinstalar en el móvil (N apps)» con «Empezar», solo si no hubo parada.
+- `start_phone_uninstall`: `precheck` con `Action::UninstallOnPhone` (mismas reglas que `Uninstall`: intocables, navegador, teclado); anota en el historial `ChangeEntry{action: UninstallOnPhone, status: Pending}`; si está desactivada, `Enable` primero; luego `UninstallPrompt`.
+- La pantalla muestra «Pulsa «Aceptar» en el móvil para desinstalar <nombre>» con «Ya lo he aceptado» y «Saltar esta app», y sondea `poll_phone_uninstall` cada 2 s hasta 60 s. `Gone` → `finish(gave_up=false)` → `Done`/`UninstalledOnPhone`. Saltar o 60 s sin cambio → `finish(gave_up=true)` → `Disable` otra vez → `SkippedOnPhone` (historial `Done` con `fallback: true`).
+- Tras la última app de la tanda: `postcheck` como tras un lote; alerta roja = parar igual que en la limpieza.
+- Restaurar un `UninstallOnPhone`: `install-existing`; si falla, `restore_failed` con el texto «Hay que volver a instalarla desde una tienda (V-Appstore o Play Store)».
+- Informe: cuenta aparte «Desinstaladas en el móvil».
+
+- [ ] **Step 1: Tests del núcleo:**
+  - `uninstall_prompt_argv`: `UninstallPrompt{package: p()}.argv()` == `["am","start","-a","android.intent.action.DELETE","-d","package:com.a.b"]`; `validate` rechaza `x;reboot`.
+  - `policy_uninstall_on_phone`: `policy_action(vivo, "com.taobao.taobao")` == `Some((2, UninstallOnPhone))`; `precheck` con `Uninstall` → `WrongAction`; con `UninstallOnPhone` → `Ok`; para `com.vivo.pem` → `Untouchable`.
+  - `apply_leaves_preload_waiting`: con la copia real del x500, `apply_debloat` sobre `com.vivo.epm` y `com.taobao.taobao` → epm sigue el camino de siempre y taobao queda `WaitingOnPhone` sin ninguna orden al móvil.
+  - `phone_uninstall_accepted`: `PhoneSim` con taobao desactivada → `start` manda `pm enable --user 0` y luego `am start ... DELETE`; el simulador quita el paquete; `poll` → `Gone`; `finish(false)` → `UninstalledOnPhone` e historial `Done`.
+  - `phone_uninstall_skipped`: igual pero el paquete sigue → `finish(true)` manda `pm disable-user --user 0` → `SkippedOnPhone`.
+  - `restore_phone_uninstall_needs_store`: el simulador rechaza `install-existing` → `restore_failed` con el texto de la tienda.
+- [ ] **Step 2: Run** `cargo test -p globbie-core` — FAIL; **implementar**; **run** — PASS, y `cargo clippy --all-targets` sin avisos.
+- [ ] **Step 3: Tests de interfaz** (`Debloat.test.tsx`): tras aplicar con 2 apps `waiting_on_phone`, sale el bloque con «Empezar»; al empezar se ve el texto de «Aceptar» con el nombre de la primera; `poll` devuelve `gone` → pasa a la segunda; «Saltar esta app» llama a `phone_uninstall_finish(pkg, true)`; al acabar, resumen «1 desinstalada en el móvil, 1 desactivada».
+- [ ] **Step 4: Run** `npx vitest run` y `npx tsc --noEmit` — FAIL; **implementar** las órdenes Tauri, `api.ts`, la pantalla y los textos; **run** — PASS.
+- [ ] **Step 5: Commit** `git commit -m "Desinstalar en el móvil, con confirmación, las apps chinas de /data/preload"`
+
+---
+
+### Task 16: Guía de prueba con el Vivo y documentación
 
 **Files:**
 - Create: `docs/pruebas/hito3-vivo.md`
-- Modify: `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md` (sección «Decisiones de Claude del hito 3 (corregibles)» con D1–D8 y la reclasificación del perfil de Vivo del 14 de diciembre), `profiles/README.md` (tabla de acciones: ajustes, Doze, AppOps, teclado e instalar, con su forma de deshacer), `README.md` solo si lista los pasos disponibles.
+- Modify: `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md` (sección «Decisiones de Claude del hito 3 (corregibles)» con D1–D9 y la reclasificación del perfil de Vivo del 14 de diciembre), `profiles/README.md` (tabla de acciones: ajustes, Doze, AppOps, teclado e instalar, con su forma de deshacer), `README.md` solo si lista los pasos disponibles.
 
-Guía de prueba para Detri, en español llano, con el mismo formato que `docs/pruebas/hito2-limpieza-a57.md`: antes de empezar (instalador del CI, cable, cargar el móvil, nivel Intermedio recomendado), luego paso a paso 3 → 4 → 5 → 6 → 7 → 8 → 9 con qué debe ver en cada pantalla y qué hacer en el móvil (activar los servicios básicos de Google, confirmar instalaciones), una prueba de «Restaurar el último lote» tras el paso 5 y volver a aplicar, qué hacer si sale la alerta roja (no reiniciar, restaurar), y qué mandar de vuelta (ZIP de registros desde «Exportar»). Incluye la prueba de restaurar primero una sola app china preinstalada (`/data/preload`) desinstalada, antes del lote completo, y qué hacer si no vuelve (instalarla desde la V-Appstore).
+Guía de prueba para Detri, en español llano, con el mismo formato que `docs/pruebas/hito2-limpieza-a57.md`: antes de empezar (instalador del CI, cable, cargar el móvil, nivel Intermedio recomendado), luego paso a paso 3 → 4 → 5 → 6 → 7 → 8 → 9 con qué debe ver en cada pantalla y qué hacer en el móvil (activar los servicios básicos de Google, confirmar instalaciones), una prueba de «Restaurar el último lote» tras el paso 5 y volver a aplicar, qué hacer si sale la alerta roja (no reiniciar, restaurar), y qué mandar de vuelta (ZIP de registros desde «Exportar»). Incluye el bloque «Desinstalar en el móvil» del paso 6 (pulsar «Aceptar» en cada ventana) y la prueba de restaurar primero una sola app china preinstalada (`/data/preload`) desinstalada, antes del lote completo, y qué hacer si no vuelve (instalarla desde la V-Appstore).
 
 - [ ] **Step 1: Escribir** los documentos.
 - [ ] **Step 2: Comprobar** que cada nombre de botón citado existe en `ui/src/i18n/es.json` (`grep`) y que las rutas de menú coinciden con las guías de la Tarea 10.
