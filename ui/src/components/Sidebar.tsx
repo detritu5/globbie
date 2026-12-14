@@ -2,6 +2,7 @@ import type { Soc } from "../api";
 import { t } from "../i18n/t";
 import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
 import LevelPicker from "./LevelPicker";
+import logoUrl from "../assets/globbie-logo.png";
 
 function socLabel(soc: Soc): string {
   return typeof soc === "string" ? t(`soc.${soc}`) : soc.other;
@@ -60,7 +61,10 @@ export default function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <h1 className="logo">{t("app.name")}</h1>
+      <h1 className="logo">
+        <img src={logoUrl} alt="" width={40} height={40} />
+        {t("app.name")}
+      </h1>
       <PhoneCard device={device} />
       <nav aria-label={t("steps.title")}>
         <ol className="steps">
