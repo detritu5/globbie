@@ -1,0 +1,1 @@
+package:/system/priv-app/TeleService/TeleService.apk

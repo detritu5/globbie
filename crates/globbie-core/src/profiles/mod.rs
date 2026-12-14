@@ -771,6 +771,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "17"),
                 ("ro.vivo.os.version", "7.0"),
             ]),
@@ -790,6 +791,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "Vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "17"),
                 ("ro.build.display.id", "OriginOS 7.0"),
             ]),
@@ -803,6 +805,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "16"),
                 ("ro.vivo.os.version", "6.0"),
             ]),

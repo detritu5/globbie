@@ -1,1 +1,15 @@
-package:com.vivo.weather
+package:com.google.android.syncadapters.calendar
+package:com.vivo.base.player
+package:com.vivo.base.vtouch
+package:com.google.android.ext.shared
+package:com.google.android.configupdater
+package:com.google.android.gms
+package:com.vivo.base.gallery
+package:com.google.android.gms.policy_sidecar_aps
+package:com.google.android.gsf
+package:com.google.android.printservice.recommendation
+package:com.google.android.gms.location.history
+package:com.android.virtualization.terminal
+package:com.android.devicelockcontroller
+package:com.vivo.ai.base.copilot
+package:com.vivo.customtool

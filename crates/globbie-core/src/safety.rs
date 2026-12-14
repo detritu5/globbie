@@ -89,6 +89,11 @@ const KNOWN_BROWSERS: &[&str] = &[
     "app.vanadium.browser",
     "com.sec.android.app.sbrowser",
     "com.kiwibrowser.browser",
+    "io.github.forkmaintainers.iceraven",
+    "org.mozilla.fenix",
+    "org.mozilla.firefox_beta",
+    "org.cromite.cromite",
+    "org.ironfoxoss.ironfox",
 ];
 
 const APPFILTER: &str = "com.vivo.appfilter";
@@ -455,7 +460,7 @@ mod tests {
     use super::*;
     use crate::profiles::DebloatPackage;
     use crate::snapshot::SettingSnapshot;
-    use crate::test_support::{a57_snapshot, bundled_profile};
+    use crate::test_support::{a57_snapshot, bundled_profile, vivo_profile, x500_snapshot};
 
     use Action::{Disable, Uninstall};
 
@@ -480,6 +485,15 @@ mod tests {
             let s = a57_snapshot();
             Fixture {
                 profile: bundled_profile("samsung-oneui"),
+                original: Some(s.clone()),
+                current: s,
+            }
+        }
+
+        fn x500() -> Fixture {
+            let s = x500_snapshot();
+            Fixture {
+                profile: vivo_profile(),
                 original: Some(s.clone()),
                 current: s,
             }
@@ -668,6 +682,29 @@ mod tests {
             .disabled
             .insert("com.android.chrome".into());
         assert_eq!(f.check(&r, &[]), Err(Rejection::NoOtherBrowser));
+    }
+
+    #[test]
+    fn x500_real_phone_accepts_its_lists() {
+        let f = Fixture::x500();
+        assert_eq!(f.check(&req("com.vivo.epm", Uninstall), &[]), Ok(()));
+        // Iceraven cuenta como otro navegador.
+        assert_eq!(f.check(&req("com.vivo.browser", Uninstall), &[]), Ok(()));
+        // Las apps chinas preinstaladas solo se desactivan.
+        assert_eq!(
+            f.check(&req("com.taobao.taobao", Uninstall), &[]),
+            Err(Rejection::WrongAction)
+        );
+        assert_eq!(f.check(&req("com.taobao.taobao", Disable), &[]), Ok(()));
+        // Teclado predeterminado de Vivo y paquetes sin clasificar: nunca.
+        assert_eq!(
+            f.check(&req("com.vivo.ai.ime.nex", Disable), &[]),
+            Err(Rejection::NotInProfile)
+        );
+        assert_eq!(
+            f.check(&req("com.vivo.pem", Disable), &[]),
+            Err(Rejection::Untouchable)
+        );
     }
 
     #[test]

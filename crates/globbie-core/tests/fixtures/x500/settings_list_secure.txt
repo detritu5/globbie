@@ -1,4 +1,4 @@
-default_input_method=com.vivo.ime/.service.VivoInputMethodService
-enabled_input_methods=com.vivo.ime/.service.VivoInputMethodService:com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
+default_input_method=com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService
+enabled_input_methods=com.vivo.vtouch/com.vivo.livetext.input.VTouchInputCameraService:com.baidu.input_vivo/.ImeVivoService:com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService
 install_non_market_apps=1
-android_id=
+selected_input_method_subtype=10086

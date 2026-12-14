@@ -4,7 +4,7 @@
   "tested": false,
   "match": {
     "brand": ["vivo"],
-    "models": [],
+    "models": ["V2602A"],
     "android_major": 17,
     "rom_props": ["ro.vivo.os.build.display.id", "ro.vivo.os.version", "ro.build.display.id"],
     "rom_pattern": "(?i)(origin\\s*os\\s*7|^7(\\.|$))"

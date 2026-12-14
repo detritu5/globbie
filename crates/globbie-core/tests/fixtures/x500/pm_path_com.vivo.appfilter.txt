@@ -1,1 +1,1 @@
-package:/system/app/VivoAppFilter/VivoAppFilter.apk
+package:/system/app/AppFilter/AppFilter.apk

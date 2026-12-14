@@ -140,6 +140,46 @@
     {
       "package": "com.touchscreen.vtstouchscreencheck",
       "reason": "Verificacion de hardware de pantalla tactil."
+    },
+    {
+      "package": "com.android.BBKCrontab",
+      "reason": "Tareas programadas del sistema (equivalente real de com.vivo.crontab)."
+    },
+    {
+      "package": "com.vivo.secime.service",
+      "reason": "Teclado seguro para contrasenas."
+    },
+    {
+      "package": "com.vivo.vtouch",
+      "reason": "Esta activo como metodo de entrada (Smart Vision)."
+    },
+    {
+      "package": "com.vivo.pem",
+      "reason": "Gestor de energia (PEM): hace falta para la lista blanca de apps."
+    },
+    {
+      "package": "com.vivo.permissionmanager",
+      "reason": "Gestor de permisos y Autostart de OriginOS."
+    },
+    {
+      "package": "com.mediatek.ims",
+      "reason": "Llamadas VoLTE/VoWiFi en MediaTek."
+    },
+    {
+      "package": "com.mediatek.gbaservice",
+      "reason": "Autenticacion GBA de la operadora (desvios y ajustes de llamada)."
+    },
+    {
+      "package": "com.vivo.SmartKey",
+      "reason": "Boton de accion fisico del movil."
+    },
+    {
+      "package": "com.goodix",
+      "reason": "Sensor de huella."
+    },
+    {
+      "package": "com.bbk.SuperPowerSave",
+      "reason": "Modo de ahorro extremo enlazado a Ajustes de bateria."
     }
   ],
   "critical_google_gms": [

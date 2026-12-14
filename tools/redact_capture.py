@@ -8,7 +8,9 @@ Uso: python3 -I tools/redact_capture.py <export.zip> <carpeta_destino> <serial_f
 - settings list: solo una lista cerrada de claves de instalación, teclado y
   depuración; el resto se descarta (android_id, nombre del móvil, redes...).
 - Las apps de terceros se renombran a com.example.userappNNN en todas las
-  salidas, salvo las de una lista pública (Google, Samsung, Microsoft...).
+  salidas, salvo las de una lista pública (Google, Samsung, Microsoft...), las
+  preinstaladas de fábrica (`/data/preload/`), las del catálogo de apps de los
+  perfiles y unos pocos navegadores conocidos (sirven para la regla del navegador).
 - Las rutas /data/app/~~xxx==/pkg-yyy==/ se normalizan.
 - No guarda `dumpsys package` (las pruebas generan una salida mínima).
 """
@@ -27,6 +29,8 @@ PROP_KEEP = re.compile(
     r"|ro\.vivo\.[a-z_.]+|ro\.vendor\.build\.(version\.[a-z_]+|display\.id)"
     r"|ro\.system\.build\.version\.[a-z_]+)$"
 )
+# Aunque encajen arriba, nunca se guardan identificadores del aparato (eSIM, IMEI...).
+PROP_DROP = re.compile(r"(eid|imei|meid|iccid|serial|uuid|(^|\.)sn($|\.)|mac(addr)?$|wifi|bt\.|bluetooth)", re.I)
 SETTINGS_KEEP = {
     "default_input_method", "enabled_input_methods", "selected_input_method_subtype",
     "package_verifier_enable", "package_verifier_user_consent", "verifier_verify_adb_installs",
@@ -34,6 +38,7 @@ SETTINGS_KEEP = {
     "auto_time", "auto_time_zone", "screen_off_timeout", "font_scale",
     "low_power", "airplane_mode_on", "wifi_on", "bluetooth_on",
 }
+KNOWN_BROWSERS = {"io.github.forkmaintainers.iceraven", "org.mozilla.firefox", "org.mozilla.fennec_fdroid"}
 PUBLIC_PREFIXES = ("com.google.", "com.android.", "com.samsung.", "com.sec.", "android",
                    "com.microsoft.", "com.facebook.", "com.vivo.", "com.bbk.", "com.iqoo.")
 
@@ -49,6 +54,30 @@ FILES = {
 }
 
 
+def catalog_packages():
+    """Paquetes que nombra algún apps_catalog.json de los perfiles (son públicos)."""
+    import os
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "profiles")
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("package", "secondary_package") and isinstance(v, str):
+                    found.add(v)
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for i in x:
+                walk(i)
+
+    for d in sorted(os.listdir(root)):
+        f = os.path.join(root, d, "apps_catalog.json")
+        if os.path.isfile(f):
+            walk(json.load(open(f, encoding="utf-8")))
+    return found
+
+
 def main(src, dst, fake_serial):
     with zipfile.ZipFile(src) as z:
         lines = z.read("commands.jsonl").decode("utf-8").splitlines()
@@ -62,9 +91,11 @@ def main(src, dst, fake_serial):
             outs[" ".join(args[3:])] = r["stdout"]
 
     third = [l[8:].strip() for l in outs["pm list packages -3"].splitlines() if l.startswith("package:")]
+    preload = set(re.findall(r"^package:/data/preload/\S*=([\w.]+)\s*$", outs.get("pm list packages -f", ""), re.M))
+    keep = preload | catalog_packages() | KNOWN_BROWSERS
     rename = {}
     for p in sorted(third):
-        if not p.startswith(PUBLIC_PREFIXES):
+        if not p.startswith(PUBLIC_PREFIXES) and p not in keep:
             rename[p] = f"com.example.userapp{len(rename) + 1:03d}"
     pat = re.compile(r"(?<![\w.])(" + "|".join(map(re.escape, sorted(rename, key=len, reverse=True))) + r")(?![\w])") if rename else None
 
@@ -77,7 +108,7 @@ def main(src, dst, fake_serial):
         return text
 
     def keep_props(text):
-        keep = [l for l in text.splitlines() if (m := re.match(r"^\[([^\]]+)\]", l)) and PROP_KEEP.match(m.group(1))]
+        keep = [l for l in text.splitlines() if (m := re.match(r"^\[([^\]]+)\]", l)) and PROP_KEEP.match(m.group(1)) and not PROP_DROP.search(m.group(1))]
         return "\n".join(keep) + "\n"
 
     def keep_settings(text):

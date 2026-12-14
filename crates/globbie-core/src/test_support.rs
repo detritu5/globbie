@@ -149,6 +149,19 @@ pub(crate) fn a57_snapshot() -> Snapshot {
     .unwrap()
 }
 
+/// Copia de seguridad del Vivo X500 Pro Max real (V2602A), con el perfil de Vivo.
+pub(crate) fn x500_snapshot() -> Snapshot {
+    let r = fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+    let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+    capture_snapshot(
+        &adb,
+        SERIAL,
+        &profiles(),
+        datetime!(2026-12-14 16:00:00 UTC),
+    )
+    .unwrap()
+}
+
 /// `adb devices -l` con un solo móvil listo con ese serial.
 pub(crate) fn devices_ready(serial: &str) -> String {
     format!(
