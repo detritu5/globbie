@@ -2,6 +2,8 @@
 
 Fecha: 13 de diciembre de 2026 · Estado: borrador para aprobación de Detri
 
+**Estado de los hitos:** hito 1 (solo lectura: preparar el PC, conectar y copia) hecho y probado con el A57. Hito 2 (limpieza del A57 en lotes de 8, con comprobaciones, historial, restauración e informe final): **hecho, pendiente de la prueba real con el A57** (guía en `docs/pruebas/hito2-limpieza-a57.md`).
+
 ## 1. Qué es y por qué
 
 Globbie es una app de escritorio para Windows que "globaliza" un móvil Android con ROM china: lo conecta por ADB y lo deja lo más parecido posible a su versión global **sin cambiar la ROM, sin root y sin desbloquear el bootloader**. Instala las apps de Google y las herramientas libres necesarias, quita el bloqueo del instalador chino, limpia la telemetría y los servicios chinos, arregla las notificaciones y guía al usuario en los ajustes que solo se pueden hacer a mano en la pantalla del móvil.
@@ -256,3 +258,17 @@ profiles/
 **Decisiones de Claude (corregibles):** USB recomendado sobre inalámbrica; driver de Google solo como último recurso y nunca webs de terceros; no tocar el adb de Android Studio; perfiles dentro de la app en v1; deshacer con valores de la copia inicial; React para la interfaz; modo solo lectura para móviles no soportados.
 
 **Pendiente:** confirmar en el móvil real los choques entre los intocables y UAD-ng (sección 7). Licencia (al publicar: GPL-3 si se quiere libre y sin copias cerradas, MIT si da igual, propia si se quiere vender; si se incluye la base UAD-ng dentro de la app, lo más probable es que obligue a GPL-3).
+
+### Decisiones de Claude del hito 2 (corregibles)
+
+- La capa 3 (`appops ignore`) llega en el hito 3 con AppOps; de momento un paquete que no se deja desinstalar ni desactivar queda como «Protegido por el sistema» y se deja como estaba.
+- Cualquier crash nuevo de un proceso vigilado dispara la alerta roja, aunque no se repita.
+- El estado de cada paquete se lee después de cada cambio con `pm list packages <paquete>` (filtro añadido al guardián de lectura).
+- Los 47 paquetes de UAD-ng: lo que rompe una función que el usuario espera va a intocables (desbloqueo facial, ubicación, pagos seguros); lo dudoso, al Tier 4; el resto, al Tier 3 para que lo elija el usuario.
+- «Mantener» está en todos los niveles; el Tier 3 solo en Intermedio y Avanzado.
+- Restaurar también deshace los cambios marcados como fallidos.
+- El nivel lo hace cumplir el backend: el Tier 3 no se puede aplicar en Novato aunque se saltase la interfaz.
+- El plan se reconstruye a partir del estado real del móvil justo antes de aplicar.
+- La alerta roja se queda en pantalla hasta una restauración limpia, aunque se abra el historial.
+- Solo el informe que dice «Todo en orden» autoriza a reiniciar; tras reiniciar la app, el informe dice que aún no ha comprobado nada hasta que se vuelva a aplicar o restaurar.
+- Lo que se quitó antes de usar Globbie no se reinstala al restaurar.

@@ -24,3 +24,15 @@ Acción de cada paquete de limpieza (`policy`):
 
 Si One UI 9 rechaza una desinstalación ("only root can delete system app"), la app
 desactiva el paquete en su lugar.
+
+Qué hace cada acción y cómo se deshace (solo se usan estas cuatro escrituras, siempre
+con `--user 0`, sin root):
+
+| Acción | Orden | Se deshace con |
+| :--- | :--- | :--- |
+| Desinstalar | `pm uninstall -k --user 0` (quita la app del usuario y conserva el APK del sistema) | `cmd package install-existing --user 0` |
+| Desactivar | `pm disable-user --user 0` | `pm enable --user 0` |
+| Protegido | One UI rechaza desinstalar y desactivar: no se cambia nada | Nada que deshacer: se queda como estaba |
+
+Restaurar solo devuelve lo que Globbie cambió desde la copia original; lo que ya
+estaba quitado antes no se reinstala.
