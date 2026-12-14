@@ -92,7 +92,7 @@ Si esto funciona, ya sabes que cualquier cambio de Globbie se puede revertir.
 
 1. Cuando el móvil arranque, comprueba que todo va bien (pantalla, teclado, llamadas, notificaciones).
 2. Reconecta el cable y acepta el aviso de depuración USB si lo pide.
-3. En Globbie ve al paso **Copia de seguridad** y pulsa **Hacer la copia** otra vez. Con ella se ve cómo ha quedado el móvil.
+3. Los pasos de la barra lateral no se pueden pulsar y desde el informe no se vuelve atrás, así que **cierra Globbie y ábrelo otra vez**. Haz de nuevo **Preparar el PC** y **Conectar el móvil** (van rápido) y, en **Copia de seguridad**, pulsa **Hacer la copia**. Con ella se ve cómo ha quedado el móvil (la copia original del principio no se sobrescribe).
 4. Pulsa **Exportar para revisar** y guarda el `.zip`.
 5. Deja ese `.zip`, junto al de los registros, en la **carpeta del proyecto**, y envíalos en el hilo del proyecto.
 
