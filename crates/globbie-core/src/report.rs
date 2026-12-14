@@ -2,9 +2,12 @@
 
 use serde::Serialize;
 
+use crate::adb::Adb;
+use crate::debloat::{check_device, StopReason};
 use crate::journal::{ChangeStatus, Journal};
+use crate::profiles::Profile;
 use crate::restore::{restorable, RestoreTarget};
-use crate::safety::PostCheck;
+use crate::safety::{postcheck, PostCheck, Problem};
 use crate::snapshot::Snapshot;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -30,6 +33,26 @@ pub struct FinalReport {
     pub restore_failed: Vec<String>,
     pub restored: usize,
     pub postcheck: Option<PostCheck>,
+}
+
+/// Vuelve a comprobar el móvil al abrir el informe (solo lecturas): el conectado tiene que ser
+/// el de `original`, y nadie más. `crash_baseline` es el registro de crashes de la copia de esta
+/// ejecución (o de la original). `Err`: no está el móvil (`DeviceLost`) o es otro
+/// (`WrongDevice`); un post-check con problemas es `Ok` con ellos.
+pub fn recheck(
+    adb: &Adb,
+    profile: &Profile,
+    original: &Snapshot,
+    crash_baseline: &str,
+) -> Result<PostCheck, StopReason> {
+    if let Some(reason) = check_device(adb, &original.serial) {
+        return Err(reason);
+    }
+    let pc = postcheck(adb, profile, original, crash_baseline);
+    if pc.problems.contains(&Problem::DeviceLost) {
+        return Err(StopReason::DeviceLost);
+    }
+    Ok(pc)
 }
 
 /// Paquetes sin repetir, en el orden en que aparecen.
@@ -141,7 +164,7 @@ mod tests {
 
     use crate::adb::PackageState;
     use crate::journal::{AlertEntry, ChangeEntry, RestoreEntry};
-    use crate::safety::{Action, Problem};
+    use crate::safety::Action;
     use crate::session::SessionStore;
     use crate::test_support::{a57_snapshot, SERIAL};
 
@@ -409,6 +432,62 @@ mod tests {
         let r = final_report(&snap, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert!(r.restore_failed.is_empty());
+    }
+
+    // --- volver a comprobar el móvil al abrir el informe ---
+
+    fn recheck_env(
+        env: &crate::debloat::tests::Env,
+        baseline: &str,
+    ) -> Result<PostCheck, StopReason> {
+        let adb = crate::adb::Adb::new(&env.sim, std::path::PathBuf::from("adb"))
+            .with_serial(SERIAL.to_string());
+        recheck(&adb, &env.profile, &env.snap, baseline)
+    }
+
+    #[test]
+    fn recheck_reads_the_phone_and_writes_nothing() {
+        let env = crate::debloat::tests::Env::a57();
+        let pc = recheck_env(&env, "").unwrap();
+        assert_eq!(pc, clean());
+        assert!(env.sim.writes().is_empty());
+        assert_eq!(env.postchecks(), 1);
+    }
+
+    #[test]
+    fn recheck_counts_crashes_after_the_baseline() {
+        use crate::runner::CommandOutput;
+        use crate::test_support::{fx_in, key};
+        let crash = fx_in("crash", "systemui_java.txt");
+        let env = crate::debloat::tests::Env::a57();
+        env.sim
+            .base
+            .on(&key("logcat -d -b crash"), CommandOutput::ok(&crash));
+        // La primera lectura del registro sale limpia; las siguientes traen el crash.
+        assert_eq!(recheck_env(&env, "").unwrap(), clean());
+        // Base vacía (la de la copia): el crash de systemui es nuevo y sale en rojo.
+        let pc = recheck_env(&env, "").unwrap();
+        assert_eq!(
+            pc.problems,
+            vec![Problem::NewCrash {
+                process: "com.android.systemui".into(),
+                count: 1
+            }]
+        );
+        // Si ya estaba en la base, no cuenta.
+        assert_eq!(recheck_env(&env, &crash).unwrap(), clean());
+    }
+
+    #[test]
+    fn recheck_without_the_right_phone_stops() {
+        use crate::test_support::devices_ready;
+        let env = crate::debloat::tests::Env::new(&devices_ready("RFOTHER999"), &[]);
+        assert_eq!(recheck_env(&env, ""), Err(StopReason::WrongDevice));
+        assert_eq!(env.postchecks(), 0);
+
+        let env = crate::debloat::tests::Env::a57();
+        env.sim.lose_on("pm list packages -d");
+        assert_eq!(recheck_env(&env, ""), Err(StopReason::DeviceLost));
     }
 
     #[test]

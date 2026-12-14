@@ -685,7 +685,28 @@ pub async fn restore_changes(
     .await
 }
 
-/// Informe final (paso 9). También se guarda como `report.json` en la sesión.
+/// Registro de crashes con el que se compara la comprobación del informe: el de la copia de
+/// esta ejecución si es de este móvil; si no, el de la copia original.
+pub fn crash_baseline<'a>(this_run: Option<&'a Snapshot>, original: &'a Snapshot) -> &'a str {
+    match this_run {
+        Some(s) if s.serial == original.serial => &s.crash_log,
+        _ => &original.crash_log,
+    }
+}
+
+/// Sin el móvil de la copia no hay informe: la interfaz lo reconoce por `DEVICE_LOST_PREFIX`
+/// y ofrece volver a conectar.
+fn recheck_error_es(reason: StopReason) -> String {
+    match reason {
+        StopReason::WrongDevice => format!(
+            "{DEVICE_LOST_PREFIX} de la copia: el conectado es otro. Conecta el de la copia y abre otra vez el informe."
+        ),
+        _ => format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y abre otra vez el informe."),
+    }
+}
+
+/// Informe final (paso 9). Antes del veredicto vuelve a comprobar el móvil (solo lecturas) y
+/// guarda esa comprobación. También se guarda como `report.json` en la sesión.
 #[tauri::command]
 pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
     blocking(&app, |app| {
@@ -694,14 +715,27 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
         // Con cambios en marcha el veredicto aún no vale.
         let _turn = take_write_lock(&st.write_lock)?;
         let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
-        let this_run = st.snapshot.lock().unwrap().clone();
-        let current = match this_run {
-            Some(s) if s.serial == serial => s,
-            _ => original_of(&st, &serial)?,
-        };
+        let original = original_of(&st, &serial)?;
+        let this_run = st
+            .snapshot
+            .lock()
+            .unwrap()
+            .clone()
+            .filter(|s| s.serial == serial);
         let journal = open_journal(&st, &serial)?;
-        let last = st.last_postcheck.lock().unwrap().clone();
-        let report = report::final_report(&current, &journal, last.as_ref());
+        let profile = profile_of(&st, &original)?;
+        let adb = adb_for(&st, &serial)?;
+        let baseline = crash_baseline(this_run.as_ref(), &original);
+        let pc = match report::recheck(&adb, profile, &original, baseline) {
+            Ok(pc) => pc,
+            Err(reason) => {
+                *st.last_postcheck.lock().unwrap() = None;
+                return Err(recheck_error_es(reason));
+            }
+        };
+        *st.last_postcheck.lock().unwrap() = Some(pc.clone());
+        let current = this_run.unwrap_or(original);
+        let report = report::final_report(&current, &journal, Some(&pc));
         let slot = st.session.lock().unwrap();
         let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
         dir.write_json("report.json", &report)
@@ -1250,6 +1284,36 @@ mod tests {
         assert_eq!(take_write_lock(&lock).err(), Some(BUSY_ERROR.to_string()));
         drop(first);
         assert!(take_write_lock(&lock).is_ok());
+    }
+
+    #[test]
+    fn the_report_check_compares_with_this_runs_backup() {
+        let mut original = snapshot(&[TIER1]);
+        original.crash_log = "crashes de la copia original".into();
+        let mut this_run = snapshot(&[TIER1]);
+        this_run.crash_log = "crashes de la copia de hoy".into();
+        assert_eq!(
+            crash_baseline(Some(&this_run), &original),
+            "crashes de la copia de hoy"
+        );
+        // Sin copia en esta ejecución (o de otro móvil), la original.
+        assert_eq!(
+            crash_baseline(None, &original),
+            "crashes de la copia original"
+        );
+        this_run.serial = "OTRO".into();
+        assert_eq!(
+            crash_baseline(Some(&this_run), &original),
+            "crashes de la copia original"
+        );
+    }
+
+    #[test]
+    fn the_report_without_the_phone_asks_to_reconnect() {
+        for reason in [StopReason::DeviceLost, StopReason::WrongDevice] {
+            let e = recheck_error_es(reason);
+            assert!(e.starts_with(DEVICE_LOST_PREFIX), "{e}");
+        }
     }
 
     /// Contrato con la interfaz: la limpieza, el historial y restaurar (ui/src/api.ts).

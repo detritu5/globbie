@@ -80,7 +80,7 @@ Si esto funciona, ya sabes que cualquier cambio de Globbie se puede revertir.
    - Escribe con el **teclado**.
    - Comprueba que llegan **notificaciones de WhatsApp**.
    - Mira que el volumen, el Wi-Fi y los datos móviles funcionan.
-2. Vuelve a Globbie y pulsa **Ver el informe final**. **Hazlo en esta misma sesión**: si cierras y vuelves a abrir la app, el informe dirá que todavía no ha comprobado nada hasta que apliques o restaures algo otra vez.
+2. Vuelve a Globbie y pulsa **Ver el informe final**. **Deja el cable conectado**: al abrirse, el informe vuelve a comprobar el móvil (solo mira, no cambia nada) y el veredicto sale de esa comprobación. Si el móvil no está conectado, verás «Se ha perdido la conexión con el móvil. Vuelve a conectarlo para preparar el informe.».
 3. Mira lo que dice el informe:
    - **«Todo en orden. Ya puedes reiniciar el móvil.»**: ya puedes reiniciar. Es la **única** señal de que reiniciar es seguro. En el informe verás cuántas apps se desinstalaron y desactivaron, y la lista «Protegidos por el sistema».
    - **«Todavía no está todo en orden»**: no reinicies. El informe da los motivos y el botón **Abrir Restaurar e historial**. Ve al apartado «Si algo va mal».
