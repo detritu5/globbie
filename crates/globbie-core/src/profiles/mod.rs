@@ -1299,6 +1299,11 @@ mod tests {
                     "{id}: «{}»",
                     s.title
                 );
+                assert!(
+                    s.svg.contains(r#"viewBox="0 0 360 780""#),
+                    "{id}: «{}» no usa el marco 360x780",
+                    s.illustration
+                );
             }
         }
         let launcher = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "launcher").unwrap();

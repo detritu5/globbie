@@ -11,9 +11,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 16.3,
+        "y": 13.3,
         "w": 91.1,
-        "h": 7.8
+        "h": 7.7
       },
       "only_novato": false
     },
@@ -26,9 +26,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 63.1,
+        "y": 59.5,
         "w": 91.1,
-        "h": 9.4
+        "h": 9.2
       },
       "only_novato": false,
       "open": {
@@ -44,9 +44,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 51.6,
+        "y": 48.7,
         "w": 91.1,
-        "h": 6.9
+        "h": 5.6
       },
       "only_novato": false
     },
@@ -59,9 +59,9 @@
       ],
       "highlight": {
         "x": 75,
-        "y": 19.4,
+        "y": 15.9,
         "w": 10,
-        "h": 5.6
+        "h": 4.6
       },
       "only_novato": false
     },
@@ -74,9 +74,9 @@
       ],
       "highlight": {
         "x": 30,
-        "y": 26.3,
+        "y": 31.8,
         "w": 40,
-        "h": 22.5
+        "h": 18.5
       },
       "only_novato": false,
       "wait_minutes": 30

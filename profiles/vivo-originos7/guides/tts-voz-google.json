@@ -11,9 +11,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 24.1,
+        "y": 21,
         "w": 91.1,
-        "h": 7.8
+        "h": 7.7
       },
       "only_novato": false,
       "open": {
@@ -29,9 +29,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 33.4,
+        "y": 30.3,
         "w": 91.1,
-        "h": 9.4
+        "h": 9.2
       },
       "only_novato": false
     },
@@ -44,9 +44,9 @@
       ],
       "highlight": {
         "x": 4.4,
-        "y": 27.8,
+        "y": 24.1,
         "w": 91.1,
-        "h": 7.8
+        "h": 7.7
       },
       "only_novato": false,
       "check": {
