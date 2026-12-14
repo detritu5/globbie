@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import Debloat from "./Debloat";
+import LevelPicker from "../components/LevelPicker";
 import * as api from "../api";
 import { useStore, initialState, type LastStop } from "../state/store";
 import type { Level } from "../api";
@@ -133,6 +134,29 @@ test("Mantener excluye un paquete de la orden apply_debloat", async () => {
     "com.samsung.android.ardrawing",
     "com.samsung.android.bixby.agent",
   ]);
+});
+
+test("al cambiar de nivel en la revisión vuelve a pedir la lista cuando el nivel ya está guardado", async () => {
+  const novatoPlan: api.DebloatPlan = { ...plan, items: plan.items.filter((it) => it.tier < 3) };
+  vi.mocked(api.debloatPlan).mockResolvedValueOnce(novatoPlan).mockResolvedValueOnce(plan);
+  let saved!: () => void;
+  vi.mocked(api.setLevel).mockReturnValue(new Promise<void>((r) => (saved = r)));
+  useStore.setState({ ...initialState(), level: "novato" });
+  render(
+    <>
+      <LevelPicker />
+      <Debloat />
+    </>,
+  );
+  await screen.findByRole("button", { name: "Aplicar 3 cambios" });
+  fireEvent.click(screen.getByRole("radio", { name: "Intermedio" }));
+  // El plan lo decide el PC con el nivel guardado: hasta guardarlo no se pide otro.
+  expect(api.setLevel).toHaveBeenCalledWith("intermedio");
+  expect(api.debloatPlan).toHaveBeenCalledTimes(1);
+  await act(async () => saved());
+  expect(await screen.findByText("3 · Opcionales: tú eliges")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Quitar Bixby" })).not.toBeChecked();
+  expect(api.debloatPlan).toHaveBeenCalledTimes(2);
 });
 
 test("intermedio ve el comando y cómo deshacerlo", async () => {

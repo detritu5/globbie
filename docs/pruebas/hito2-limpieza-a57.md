@@ -31,13 +31,14 @@ Haz los pasos **Preparar el PC**, **Conectar el móvil** y **Copia de seguridad*
 
 - La **copia original ya existe** del hito 1 y **no se sobrescribe**: es el punto de partida al que Globbie vuelve cuando restauras. Aunque la app te deje repetir la copia, esa primera copia se conserva.
 - Si el móvil sale como «Soportado · en pruebas», es lo esperado. Con el A57 el perfil es `samsung-oneui`.
-- Cuando termine la copia, pulsa **Continuar con la limpieza**. Si en su lugar sale «Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada.», no se puede seguir: anótalo y envía los registros (ver «Si algo va mal»).
+- Cuando termine la copia, **antes de seguir**, en el selector **Nivel** (barra lateral) elige **Intermedio**. En Intermedio ves el nombre técnico de cada app (el «paquete»), que necesitas para encontrarlas en el paso siguiente.
+- Después pulsa **Continuar con la limpieza**. Si en su lugar sale «Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada.», no se puede seguir: anótalo y envía los registros (ver «Si algo va mal»).
 
 ## 3. Primera pasada pequeña, en Intermedio
 
 Aquí se cambian solo **tres apps**, para comprobar que todo funciona.
 
-1. En el selector **Nivel** elige **Intermedio**. En Intermedio ves el nombre técnico de cada app (el «paquete»), que necesitas para encontrarlas.
+1. Comprueba que en el selector **Nivel** está marcado **Intermedio**. Si no, márcalo ahora: Globbie vuelve a preparar la lista con ese nivel.
 2. Estás en el paso **Limpieza**. Globbie lee el móvil («Leyendo el móvil para preparar la lista…») y muestra los cambios en grupos: «1 · Telemetría y publicidad», «2 · Extras de fábrica» y «3 · Opcionales: tú eliges».
 3. Las filas del grupo 1 y del 2 se quitan por defecto, y cada una tiene una casilla **Mantener** que viene **sin marcar**. Las filas del grupo 3 tienen una casilla **Quitar** que viene **sin marcar**, así que no se tocan. Deja el grupo 3 como está.
 4. **Marca la casilla Mantener** en **todas las filas de los grupos 1 y 2 menos estas tres** (están en «1 · Telemetría y publicidad»):

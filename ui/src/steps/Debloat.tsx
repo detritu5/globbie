@@ -287,6 +287,17 @@ export default function Debloat() {
     };
   }, []);
 
+  // El nivel cambió (y el PC ya lo guardó) mientras se revisa la lista: la lista es la del
+  // nivel guardado, así que se vuelve a pedir. Aplicando, con el resultado o con una parada,
+  // no se toca.
+  const levelSaved = useStore((s) => s.levelSaved);
+  const seenLevelSave = useRef(levelSaved);
+  useEffect(() => {
+    if (levelSaved === seenLevelSave.current) return;
+    seenLevelSave.current = levelSaved;
+    if (["loading", "review", "confirm", "plan_failed"].includes(phase.kind)) void load();
+  }, [levelSaved]);
+
   const toggle = (pkg: string) =>
     setSelected((s) => {
       const next = new Set(s);

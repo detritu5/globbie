@@ -60,6 +60,8 @@ interface State {
   lastStop: LastStop | null;
   /** Hay una limpieza o una restauración en marcha. */
   writing: boolean;
+  /** Sube cada vez que el PC confirma que guardó un nivel nuevo (la limpieza rehace la lista). */
+  levelSaved: number;
 }
 
 interface Actions {
@@ -75,6 +77,8 @@ interface Actions {
   /** Guarda una parada del móvil conectado (o del de la parada anterior). */
   raiseStop: (stop: AlertStop, lastBatch?: number) => void;
   setWriting: (writing: boolean) => void;
+  /** El PC ya guardó el nivel elegido. */
+  markLevelSaved: () => void;
   /** Termina «Preparar el PC»: lo marca hecho y deja activo «Conectar el móvil». */
   completePreparePc: () => void;
   /** Termina «Conectar el móvil»: lo marca hecho y deja activa «Copia de seguridad». */
@@ -114,6 +118,7 @@ export function initialState(): State {
     historyOpen: false,
     lastStop: null,
     writing: false,
+    levelSaved: 0,
   };
 }
 
@@ -136,6 +141,7 @@ export const useStore = create<State & Actions>((set) => ({
       lastStop: { serial: s.device?.serial ?? s.lastStop?.serial ?? "", stop, lastBatch },
     })),
   setWriting: (writing) => set({ writing }),
+  markLevelSaved: () => set((s) => ({ levelSaved: s.levelSaved + 1 })),
   completePreparePc: () =>
     set((s) => ({
       step: "connect",

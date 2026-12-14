@@ -13,7 +13,9 @@ export default function LevelPicker() {
 
   const choose = (l: Level) => {
     setLevel(l);
-    saveLevel(l).catch((e) => setError(t("error.level", { detail: detail(e) })));
+    saveLevel(l)
+      .then(() => useStore.getState().markLevelSaved())
+      .catch((e) => setError(t("error.level", { detail: detail(e) })));
   };
 
   return (
