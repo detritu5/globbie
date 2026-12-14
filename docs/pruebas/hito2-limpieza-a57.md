@@ -39,12 +39,12 @@ Aquí se cambian solo **tres apps**, para comprobar que todo funciona.
 
 1. En el selector **Nivel** elige **Intermedio**. En Intermedio ves el nombre técnico de cada app (el «paquete»), que necesitas para encontrarlas.
 2. Estás en el paso **Limpieza**. Globbie lee el móvil («Leyendo el móvil para preparar la lista…») y muestra los cambios en grupos: «1 · Telemetría y publicidad», «2 · Extras de fábrica» y «3 · Opcionales: tú eliges».
-3. Las filas del grupo 1 y del 2 vienen **activadas por defecto**. En el grupo 3 la opción **Quitar** viene **apagada**. Deja intacto el grupo 3.
-4. En cada fila hay dos botones, **Mantener** y **Quitar**. Pulsa **Mantener** en **todas las filas menos estas tres** (están en «1 · Telemetría y publicidad»):
+3. Las filas del grupo 1 y del 2 se quitan por defecto, y cada una tiene una casilla **Mantener** que viene **sin marcar**. Las filas del grupo 3 tienen una casilla **Quitar** que viene **sin marcar**, así que no se tocan. Deja el grupo 3 como está.
+4. **Marca la casilla Mantener** en **todas las filas de los grupos 1 y 2 menos estas tres** (están en «1 · Telemetría y publicidad»):
    - **Customization Service** (`com.samsung.android.rubin.app`): se desactiva.
    - **Autoinstalación de apps** (`android.autoinstalls.config.samsung`): se desinstala.
    - **Facebook Services** (`com.facebook.services`): se desactiva.
-5. Comprueba que el botón de abajo dice **Aplicar 3 cambios**. Si pone otro número, revisa qué filas siguen sin marcar como «Mantener».
+5. Comprueba que el botón de abajo dice **Aplicar 3 cambios**. Si pone otro número, revisa qué filas tienen sin marcar la casilla **Mantener**.
 6. Pulsa **Aplicar 3 cambios**. Globbie pregunta: «Se quitarán 3 apps en lotes de 8. Después de cada lote Globbie comprueba que el móvil sigue bien.». Pulsa **Sí, aplicar**.
 7. Verás el avance («Lote 1 de 1 · …») y después la lista **Resultado**. Para cada app saldrá:
    - «Desinstalada», o
@@ -66,7 +66,7 @@ Si esto funciona, ya sabes que cualquier cambio de Globbie se puede revertir.
 ## 5. Limpieza de los grupos 1 y 2
 
 1. Vuelve al paso **Limpieza**. Globbie reconstruye la lista a partir de **cómo está el móvil ahora**, no de lo que había antes.
-2. Esta vez **no pulses Mantener** en nada: deja las filas de los grupos 1 y 2 como vienen por defecto. Sigue sin tocar el grupo 3.
+2. Esta vez **no marques ninguna casilla Mantener** (si dejaste marcadas algunas en el paso 3, desmárcalas): deja las filas de los grupos 1 y 2 como vienen por defecto. Sigue sin tocar el grupo 3.
 3. Pulsa **Aplicar N cambios** (N será el total de apps de los grupos 1 y 2) y confirma con **Sí, aplicar**.
 4. Se aplicará en lotes de 8, con una comprobación después de cada uno. Espera a que termine; puede tardar unos minutos. No desconectes el cable.
 5. Revisa la lista **Resultado**. **Anota todas las que salgan «Protegida por el sistema»**: One UI no las deja quitar sin root y se quedan como estaban. Son datos útiles para ajustar las listas.
