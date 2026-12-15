@@ -284,49 +284,92 @@ fn lost() -> InstallResult {
     InstallResult::Failed(LOST_ES.into())
 }
 
+/// Cómo se mandan los archivos al móvil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pieces {
+    /// Divisiones de UNA app (`.apkm`/`.apks`, o un solo APK): un `adb install(-multiple)`.
+    OneApp,
+    /// Cada archivo es una app distinta (MiCTS y VISTrigger): un `adb install -r` por archivo.
+    OneAppEach,
+}
+
 /// Instala los archivos y, si el móvil confirma que están los `packages`, da `Installed`.
 /// `Err(())` = se perdió el móvil.
-/// También devuelve los paquetes que no estaban antes en el móvil: solo esos son de Globbie.
+/// También devuelve los paquetes que no estaban antes y que ahora sí están: solo esos son de
+/// Globbie (aunque otra pieza de la misma fila haya fallado).
 fn install_files(
     adb: &Adb,
     files: &[PathBuf],
     packages: &[String],
+    pieces: Pieces,
 ) -> Result<(InstallResult, Vec<String>), ()> {
-    let mut new_packages = Vec::new();
+    let mut missing_before = Vec::new();
     for p in packages {
         match adb.package_state(p) {
-            Ok(st) if !st.installed => new_packages.push(p.clone()),
+            Ok(st) if !st.installed => missing_before.push(p.clone()),
             Ok(_) => {}
             Err(AdbError::DeviceLost(_)) => return Err(()),
             Err(e) => return Ok((InstallResult::Failed(e.to_string()), vec![])),
         }
     }
-    install_checked(adb, files, packages).map(|r| (r, new_packages))
+    let result = install_checked(adb, files, packages, pieces)?;
+    let mut new_packages = Vec::new();
+    for p in missing_before {
+        match adb.package_state(&p) {
+            Ok(st) if st.installed => new_packages.push(p),
+            Ok(_) => {}
+            Err(AdbError::DeviceLost(_)) => return Err(()),
+            // Sin poder leerlo no se anota: mejor una app de más en el móvil que quitar una
+            // que no es de Globbie.
+            Err(_) => {}
+        }
+    }
+    Ok((result, new_packages))
 }
 
-fn install_checked(adb: &Adb, files: &[PathBuf], packages: &[String]) -> Result<InstallResult, ()> {
-    let out = match try_install(adb, files) {
-        Ok(Some(out)) => out,
-        Ok(None) => return Ok(InstallResult::NotConfirmedOnPhone),
-        Err(AdbError::DeviceLost(_)) => return Err(()),
-        Err(e) => return Ok(InstallResult::Failed(e.to_string())),
+fn install_checked(
+    adb: &Adb,
+    files: &[PathBuf],
+    packages: &[String],
+    pieces: Pieces,
+) -> Result<InstallResult, ()> {
+    let groups: Vec<&[PathBuf]> = match pieces {
+        Pieces::OneApp => vec![files],
+        Pieces::OneAppEach => files.chunks(1).collect(),
     };
+    // Cada pieza se juzga por separado; la primera que no sale bien decide la fila.
+    let (mut success, mut downgrade) = (false, false);
+    for group in groups {
+        let out = match try_install(adb, group) {
+            Ok(Some(out)) => out,
+            Ok(None) => return Ok(InstallResult::NotConfirmedOnPhone),
+            Err(AdbError::DeviceLost(_)) => return Err(()),
+            Err(e) => return Ok(InstallResult::Failed(e.to_string())),
+        };
+        match judge(&out) {
+            Verdict::UserRestricted => return Ok(InstallResult::UserRestricted),
+            Verdict::Failure(m) => return Ok(InstallResult::Failed(m)),
+            Verdict::Downgrade => downgrade = true,
+            Verdict::Success => success = true,
+        }
+    }
     let present = match all_installed(adb, packages) {
         Ok(p) => p,
         Err(AdbError::DeviceLost(_)) => return Err(()),
         Err(e) => return Ok(InstallResult::Failed(e.to_string())),
     };
-    Ok(match judge(&out) {
-        Verdict::UserRestricted => InstallResult::UserRestricted,
-        Verdict::Downgrade if present => InstallResult::AlreadyInstalled,
-        Verdict::Downgrade => InstallResult::Failed(
+    Ok(if !present && downgrade {
+        InstallResult::Failed(
             "El móvil tiene una versión más nueva y no deja poner la de Globbie.".into(),
-        ),
-        Verdict::Success if present => InstallResult::Installed,
-        Verdict::Success => InstallResult::Failed(
+        )
+    } else if !present {
+        InstallResult::Failed(
             "El móvil dijo que la instalación salió bien, pero la app no aparece en él.".into(),
-        ),
-        Verdict::Failure(m) => InstallResult::Failed(m),
+        )
+    } else if success {
+        InstallResult::Installed
+    } else {
+        InstallResult::AlreadyInstalled
     })
 }
 
@@ -434,26 +477,28 @@ pub fn install_github(
             }
         };
         report("Instalando en el móvil", None);
-        let (result, new_packages) = match install_files(adb, &files, &job.packages) {
+        let pieces = match job.mode {
+            AssetMode::AllMatchingApks => Pieces::OneAppEach,
+            AssetMode::SingleReleaseApk => Pieces::OneApp,
+        };
+        let (result, new_packages) = match install_files(adb, &files, &job.packages, pieces) {
             Ok(r) => r,
             Err(()) => {
                 device_lost = true;
                 (lost(), vec![])
             }
         };
-        if result == InstallResult::Installed {
-            // Solo se anotan los paquetes que no estaban antes: una actualización sobre una app
-            // del usuario no es de Globbie y «Restaurar todo» no debe quitarla.
-            // La carpeta de la descarga lleva la versión: `<cache>/<app>/<versión>/<apk>`.
-            let tag = files
-                .first()
-                .and_then(|f| f.parent())
-                .and_then(|d| d.file_name())
-                .map(|t| t.to_string_lossy().into_owned());
-            let source = format!("github:{}", job.repo);
-            for p in &new_packages {
-                record(journal, session, p, &source, tag.as_deref())?;
-            }
+        // Solo se anotan los paquetes que no estaban antes: una actualización sobre una app
+        // del usuario no es de Globbie y «Restaurar todo» no debe quitarla.
+        // La carpeta de la descarga lleva la versión: `<cache>/<app>/<versión>/<apk>`.
+        let tag = files
+            .first()
+            .and_then(|f| f.parent())
+            .and_then(|d| d.file_name())
+            .map(|t| t.to_string_lossy().into_owned());
+        let source = format!("github:{}", job.repo);
+        for p in &new_packages {
+            record(journal, session, p, &source, tag.as_deref())?;
         }
         results.push((id.clone(), result));
     }
@@ -959,6 +1004,71 @@ mod tests {
         assert_eq!(installs[0].source, "github:HerrKaizer/SolCube");
         assert_eq!(installs[0].version.as_deref(), Some("v1"));
         assert_eq!(installs[0].session, "20261214-170000");
+    }
+
+    const MICTS: &str = "com.parallelc.micts";
+    const VISTRIGGER: &str = "com.parallelc.vistrigger";
+
+    /// La versión de MiCTS trae dos APK de dos apps distintas.
+    fn micts_http() -> FakeHttp {
+        let repo = "parallelcc/MiCTS";
+        let names = ["MiCTS_v1.apk", "VISTrigger_v1.apk"];
+        let assets: Vec<_> = names
+            .iter()
+            .map(|n| serde_json::json!({"name": n, "browser_download_url": asset_url(repo, n), "size": 150 * 1024}))
+            .collect();
+        let body = serde_json::json!({"tag_name": "v1", "assets": assets}).to_string();
+        names
+            .iter()
+            .fold(FakeHttp::new().text(&api(repo), &body), |h, n| {
+                h.bytes(&asset_url(repo, n), fake_apk())
+            })
+    }
+
+    #[test]
+    fn two_apps_of_one_release_are_installed_one_by_one() {
+        let env = Env::new();
+        // Cada APK es una app distinta: `install-multiple` (divisiones de UNA app) lo rechaza.
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[MICTS]);
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[VISTRIGGER]);
+        let mut journal = env.journal();
+        let out = env.github(&micts_http(), &mut journal, &["micts_and_vistrigger"]);
+        assert_eq!(out[0].1, InstallResult::Installed);
+        let dir = env.cache().join("micts_and_vistrigger").join("v1");
+        assert_eq!(
+            env.sim.writes(),
+            [
+                format!("install -r {}", dir.join("MiCTS_v1.apk").display()),
+                format!("install -r {}", dir.join("VISTrigger_v1.apk").display()),
+            ]
+        );
+        let mut journaled: Vec<_> = journal.installs().into_iter().map(|i| i.package).collect();
+        journaled.sort();
+        assert_eq!(journaled, [MICTS, VISTRIGGER]);
+    }
+
+    #[test]
+    fn one_of_two_apps_failing_fails_the_row_but_journals_the_one_that_arrived() {
+        let env = Env::new();
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[MICTS]);
+        env.sim.queue_install(
+            CommandOutput::fail(1, "Failure [INSTALL_FAILED_INVALID_APK]\n"),
+            &[],
+        );
+        let mut journal = env.journal();
+        let out = env.github(&micts_http(), &mut journal, &["micts_and_vistrigger"]);
+        assert!(
+            matches!(&out[0].1, InstallResult::Failed(m) if m.contains("INVALID_APK")),
+            "{:?}",
+            out[0].1
+        );
+        assert_eq!(env.sim.writes().len(), 2);
+        // MiCTS sí llegó al móvil y es de Globbie: «Restaurar todo» debe poder quitarla.
+        let journaled: Vec<_> = journal.installs().into_iter().map(|i| i.package).collect();
+        assert_eq!(journaled, [MICTS]);
     }
 
     #[test]
