@@ -12,7 +12,7 @@ beforeEach(() => {
   useStore.setState(initialState());
 });
 
-test("los pasos 4 a 9 están bloqueados con 'Próximamente'", () => {
+test("antes de la copia los pasos 4 a 9 están bloqueados", () => {
   render(<Sidebar />);
   const labels = [
     "Instalar apps",
@@ -25,7 +25,7 @@ test("los pasos 4 a 9 están bloqueados con 'Próximamente'", () => {
   for (const label of labels) {
     const item = screen.getByText(label).closest("li")!;
     expect(item).toHaveAttribute("data-status", "locked");
-    expect(within(item).getByText("Próximamente")).toBeInTheDocument();
+    expect(within(item).getByText("Después de la copia")).toBeInTheDocument();
   }
   expect(screen.getByText("Preparar el PC").closest("li")).toHaveAttribute("data-status", "active");
   expect(screen.getByText("Conectar el móvil").closest("li")).toHaveAttribute("data-status", "todo");
@@ -78,15 +78,12 @@ test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
   expect(within(installer).getByText("No hace falta en este móvil")).toBeInTheDocument();
   expect(within(installer).queryByText("Próximamente")).not.toBeInTheDocument();
   expect(screen.getByText("Instalar apps").closest("li")).toHaveAttribute("data-status", "active");
-  for (const label of ["Notificaciones", "Ajustes en el móvil"]) {
-    const li = screen.getByText(label).closest("li")!;
-    expect(li).toHaveAttribute("data-status", "locked");
-    expect(within(li).getByText("Próximamente")).toBeInTheDocument();
+  for (const label of ["Limpieza", "Notificaciones", "Ajustes en el móvil"]) {
+    expect(screen.getByText(label).closest("li")).toHaveAttribute("data-status", "todo");
   }
-  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("data-status", "locked");
 });
 
-test("con ajustes de instalador el paso 5 sigue como 'Próximamente'", () => {
+test("sidebar_shows_steps_4_to_8_enabled", () => {
   act(() =>
     useStore.getState().continueAfterBackup({
       serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
@@ -96,9 +93,25 @@ test("con ajustes de instalador el paso 5 sigue como 'Próximamente'", () => {
     }),
   );
   render(<Sidebar />);
-  const installer = screen.getByText("Quitar bloqueo del instalador").closest("li")!;
-  expect(installer).toHaveAttribute("data-status", "locked");
-  expect(within(installer).getByText("Próximamente")).toBeInTheDocument();
+  expect(screen.getByText("Instalar apps").closest("li")).toHaveAttribute("data-status", "active");
+  for (const label of ["Quitar bloqueo del instalador", "Limpieza", "Notificaciones", "Ajustes en el móvil", "Informe final"]) {
+    const li = screen.getByText(label).closest("li")!;
+    expect(li).toHaveAttribute("data-status", "todo");
+    expect(within(li).queryByText("Después de la copia")).not.toBeInTheDocument();
+    expect(within(li).queryByText("Próximamente")).not.toBeInTheDocument();
+  }
+  // Reanudar un móvil con el paso 8 hecho se refleja en la barra.
+  act(() =>
+    useStore.getState().applyProgress({
+      steps: { install_apps: "done", installer_bypass: "done", notifications: "done", phone_settings: "done" },
+      guides_done: [],
+      keyboard_chosen: false,
+      updated: "",
+    }),
+  );
+  expect(screen.getByText("Instalar apps").closest("li")).toHaveAttribute("data-status", "done");
+  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("data-status", "active");
+  expect(screen.getByText("Ajustes en el móvil").closest("li")).toHaveAttribute("data-status", "done");
 });
 
 test("el enlace a Restaurar e historial se activa en cuanto hay copia y abre el historial", () => {

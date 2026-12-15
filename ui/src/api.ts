@@ -498,6 +498,12 @@ export const notificationsPlan = () => invoke<NotifPlan>("notifications_plan");
 export const applyNotifications = (packages: string[]) =>
   invoke<TweakOutcome>("apply_notifications", { packages });
 export const manualRules = () => invoke<ManualRules[]>("manual_rules");
+/** Guías del paso 8 del perfil de este móvil, en su orden. */
+export interface GuideRef {
+  id: string;
+  title: string;
+}
+export const phoneSettingsGuides = () => invoke<GuideRef[]>("phone_settings_guides");
 /** Puerta de los pasos `install_apps`, `installer_bypass`, `notifications` y `phone_settings`. */
 export const stepGate = (step: StepId) => invoke<Gate>("step_gate", { step });
 export const getProgress = () => invoke<DeviceProgress>("get_progress");

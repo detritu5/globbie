@@ -1454,6 +1454,30 @@ fn guide_titles(st: &AppState, profile: &Profile) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Una guía del paso 8: su id y su título.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GuideRef {
+    pub id: String,
+    pub title: String,
+}
+
+/// Guías del paso 8 «Ajustes en el móvil» del perfil de este móvil, en su orden.
+#[tauri::command]
+pub async fn phone_settings_guides(app: AppHandle) -> Result<Vec<GuideRef>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        Ok(guide_titles(&st, profile)
+            .into_iter()
+            .map(|(id, title)| GuideRef { id, title })
+            .collect())
+    })
+    .await
+}
+
 /// La puerta de un paso (lee el móvil) y si el paso hace falta.
 fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
     if !has_gate(step) {
@@ -2894,6 +2918,7 @@ mod tests {
             "notifications_plan",
             "apply_notifications",
             "manual_rules",
+            "phone_settings_guides",
             "step_gate",
             "get_progress",
             "mark_step",

@@ -2,7 +2,9 @@ import { useState } from "react";
 import {
   captureBackup,
   DEVICE_LOST_PREFIX,
+  getProgress,
   NOT_READY_ERROR,
+  type DeviceProgress,
   type MatchResult,
   type Soc,
   type SnapshotSummary,
@@ -15,7 +17,8 @@ import { useStore } from "../state/store";
 type Phase =
   | { kind: "idle" }
   | { kind: "working" }
-  | { kind: "done"; summary: SnapshotSummary }
+  /** `progress`: lo que el PC ya tenía guardado de este móvil (para reanudar), si se pudo leer. */
+  | { kind: "done"; summary: SnapshotSummary; progress?: DeviceProgress }
   | { kind: "lost" }
   | { kind: "failed"; detail: string };
 
@@ -47,7 +50,15 @@ export default function Backup() {
       const st = useStore.getState();
       st.setDevice(summary);
       st.completeBackup();
-      setPhase({ kind: "done", summary });
+      // Un móvil que ya pasó por los pasos 4 a 8 se reanuda donde lo dejó. Si no se puede
+      // leer, se empieza por el paso 4 y se avisa: el progreso guardado no se pierde.
+      let progress: DeviceProgress | undefined;
+      try {
+        progress = await getProgress();
+      } catch (e) {
+        st.setError(t("error.progress", { detail: detail(e) }));
+      }
+      setPhase({ kind: "done", summary, progress });
     } catch (e) {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
@@ -148,7 +159,11 @@ export default function Backup() {
               <button
                 type="button"
                 className="primary"
-                onClick={() => useStore.getState().continueAfterBackup(phase.summary)}
+                onClick={() => {
+                  const st = useStore.getState();
+                  st.continueAfterBackup(phase.summary);
+                  if (phase.progress) st.applyProgress(phase.progress);
+                }}
               >
                 {t("backup.continue")}
               </button>

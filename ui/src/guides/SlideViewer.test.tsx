@@ -1,7 +1,14 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { vi } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
 import SlideViewer from "./SlideViewer";
 import type { GuideDto, SlideDto } from "./types";
+import * as api from "../api";
+
+vi.mock("../api");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 const slide = (title: string, over: Partial<SlideDto> = {}): SlideDto => ({
   illustration: `${title.toLowerCase()}.svg`,
@@ -57,4 +64,91 @@ test("el recuadro de highlight se pinta en su posición", () => {
   expect(container.querySelector("svg")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
   expect(screen.queryByTestId("slide-highlight")).not.toBeInTheDocument();
+});
+
+const openSlide = (over: Partial<SlideDto> = {}) =>
+  slide("Abrir", { open: { action: "android.settings.SETTINGS", package: null }, ...over });
+
+test("slide_open_and_check_buttons", async () => {
+  // La diapositiva «Dos» solo es para novatos: en Intermedio el índice del PC sigue siendo el del archivo.
+  const g: GuideDto = {
+    id: "gu",
+    title: "Guía",
+    slides: [
+      slide("Uno"),
+      slide("Dos", { only_novato: true }),
+      openSlide({ check: { kind: "default_ime_is_gboard" } }),
+    ],
+  };
+  vi.mocked(api.openSlide).mockResolvedValue(undefined);
+  vi.mocked(api.runSlideCheck).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  render(<SlideViewer guide={g} level="intermedio" onFinish={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "Abrir en el móvil" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Comprobar" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Abrir en el móvil" }));
+  expect(api.openSlide).toHaveBeenCalledWith("gu", 2, null);
+
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar" }));
+  expect(await screen.findByText("Todavía no: revisa el paso")).toBeInTheDocument();
+  expect(api.runSlideCheck).toHaveBeenCalledWith("gu", 2);
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar" }));
+  const ok = await screen.findByRole("status");
+  expect(ok).toHaveTextContent("Hecho");
+  expect(screen.queryByText("Todavía no: revisa el paso")).not.toBeInTheDocument();
+});
+
+test("pasa el paquete a open_slide y enseña el error si no se pudo abrir ni comprobar", async () => {
+  const g: GuideDto = { id: "reglas-notificaciones", title: "Reglas", slides: [openSlide({ check: { kind: "default_ime_is_gboard" } })] };
+  vi.mocked(api.openSlide).mockRejectedValue("El móvil no responde");
+  vi.mocked(api.runSlideCheck).mockRejectedValue("Sin conexión");
+  render(<SlideViewer guide={g} level="novato" pkg="com.whatsapp" onFinish={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir en el móvil" }));
+  expect(api.openSlide).toHaveBeenCalledWith("reglas-notificaciones", 0, "com.whatsapp");
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se ha podido abrir en el móvil: El móvil no responde");
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar" }));
+  expect(await screen.findByText(/No se ha podido comprobar: Sin conexión/)).toBeInTheDocument();
+});
+
+describe("cuenta atrás", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const waitGuide: GuideDto = {
+    id: "w",
+    title: "Espera",
+    slides: [slide("Espera", { wait_minutes: 2 }), slide("Fin")],
+  };
+
+  test("countdown_runs_and_skip_only_avanzado", () => {
+    const { unmount } = render(<SlideViewer guide={waitGuide} level="intermedio" onFinish={vi.fn()} />);
+    expect(screen.getByRole("timer")).toHaveTextContent("02:00");
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Saltar espera" })).not.toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(61_000));
+    expect(screen.getByRole("timer")).toHaveTextContent("00:59");
+    act(() => void vi.advanceTimersByTime(59_000));
+    expect(screen.getByText("Ya puedes seguir")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeEnabled();
+    unmount();
+
+    render(<SlideViewer guide={waitGuide} level="avanzado" onFinish={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Saltar espera" }));
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeEnabled();
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
+  });
+
+  test("la cuenta atrás se para al desmontar y no vuelve a empezar al repasar la diapositiva", () => {
+    const clear = vi.spyOn(globalThis, "clearInterval");
+    const { unmount } = render(<SlideViewer guide={waitGuide} level="novato" onFinish={vi.fn()} />);
+    act(() => void vi.advanceTimersByTime(120_000));
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeEnabled();
+    unmount();
+    expect(clear).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

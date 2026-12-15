@@ -1,4 +1,4 @@
-import type { RestoreOutcome, SnapshotSummary } from "../api";
+import type { DeviceProgress, RestoreOutcome, SnapshotSummary, StepMarks } from "../api";
 import { initialState, restoreClean, useStore, type AlertStop } from "./store";
 
 const clean: RestoreOutcome = {
@@ -111,5 +111,65 @@ test("backToInstallApps reactiva el paso 4 y vuelve a bloquear el 5", () => {
   const s = useStore.getState();
   expect(s.step).toBe("install_apps");
   expect(s.stepStatus.install_apps).toBe("active");
-  expect(s.stepStatus.installer_bypass).toBe("locked");
+  expect(s.stepStatus.installer_bypass).toBe("todo");
+});
+
+const progress = (steps: StepMarks, over: Partial<DeviceProgress> = {}): DeviceProgress => ({
+  steps,
+  guides_done: [],
+  keyboard_chosen: false,
+  updated: "",
+  ...over,
+});
+
+test("resume_marks_steps_from_progress", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore
+    .getState()
+    .applyProgress(progress({ install_apps: "done", installer_bypass: "done" }, { guides_done: ["launcher"], keyboard_chosen: true }));
+  const s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.backup).toBe("done");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("done");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.progress?.guides_done).toEqual(["launcher"]);
+  expect(s.progress?.keyboard_chosen).toBe(true);
+});
+
+test("resume deja «No hace falta» el paso que el perfil no necesita y salta al informe si todo está hecho", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: false, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done" }));
+  expect(useStore.getState().stepStatus.installer_bypass).toBe("skipped");
+  expect(useStore.getState().step).toBe("debloat");
+
+  useStore
+    .getState()
+    .applyProgress(progress({ install_apps: "done", debloat: "done", notifications: "done", phone_settings: "skipped" }));
+  const s = useStore.getState();
+  expect(s.stepStatus.phone_settings).toBe("skipped");
+  expect(s.step).toBe("report");
+  expect(s.stepStatus.report).toBe("active");
+});
+
+test("resume sin marcas deja activo el paso 4", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({}));
+  expect(useStore.getState().step).toBe("install_apps");
+  expect(useStore.getState().stepStatus.install_apps).toBe("active");
+});
+
+test("completePhoneSettings pasa al informe", () => {
+  useStore.setState(initialState());
+  useStore.getState().completePhoneSettings();
+  const s = useStore.getState();
+  expect(s.step).toBe("report");
+  expect(s.stepStatus.phone_settings).toBe("done");
+  expect(s.stepStatus.report).toBe("active");
+  useStore.getState().completePhoneSettings("skipped");
+  expect(useStore.getState().stepStatus.phone_settings).toBe("skipped");
 });

@@ -8,6 +8,7 @@ import Debloat from "./steps/Debloat";
 import InstallApps from "./steps/InstallApps";
 import InstallerBypass from "./steps/InstallerBypass";
 import Notifications from "./steps/Notifications";
+import PhoneSettings from "./steps/PhoneSettings";
 import PreparePc from "./steps/PreparePc";
 import Report from "./steps/Report";
 import History from "./history/History";
@@ -81,6 +82,8 @@ export default function App() {
             <Debloat />
           ) : step === "notifications" ? (
             <Notifications />
+          ) : step === "phone_settings" ? (
+            <PhoneSettings />
           ) : step === "report" ? (
             <Report />
           ) : (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BUSY_ERROR, DEVICE_LOST_PREFIX, finalReport, type FinalReport } from "../api";
+import { BUSY_ERROR, DEVICE_LOST_PREFIX, finalReport, type FinalReport, type StepId } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { plural, t } from "../i18n/t";
@@ -11,6 +11,9 @@ type Phase =
   | { kind: "failed"; message: string; detail?: string }
   | { kind: "lost" }
   | { kind: "ready"; report: FinalReport };
+
+/** Pasos que se marcan como hechos u omitidos (los que tienen puerta). */
+const MARKED_STEPS: StepId[] = ["install_apps", "installer_bypass", "notifications", "phone_settings"];
 
 /**
  * Paso 9. Es el único sitio de la app que dice que se puede reiniciar, y solo con el
@@ -101,6 +104,15 @@ function Ready({ report }: { report: FinalReport }) {
           </button>
         </section>
       )}
+
+      <section className="tier-card">
+        <h3>{t("report.steps_title")}</h3>
+        <ul aria-label={t("report.steps_aria")}>
+          {MARKED_STEPS.map((id) => (
+            <li key={id}>{t(`report.step_${report.steps[id] ?? "none"}`, { step: t(`step.${id}`) })}</li>
+          ))}
+        </ul>
+      </section>
 
       {report.protected.length > 0 && (
         <section className="tier-card protected">

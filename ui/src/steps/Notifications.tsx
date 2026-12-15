@@ -25,6 +25,7 @@ import RestoreResult, { type Restore } from "../components/RestoreResult";
 import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
+import { mergeRules } from "../state/rules";
 import { resultFor } from "../state/tweaks";
 import { isAlertStop, restoreClean, useStore } from "../state/store";
 
@@ -75,21 +76,6 @@ function packageResult(pkg: string, outcome: TweakOutcome): string {
   if (results.every((r) => r === undefined)) return t("tweak.result.missing");
   if (results.some((r) => r?.kind === "rejected")) return t("notif.row_rejected");
   return t("notif.row_failed");
-}
-
-/** Apps de las «4 reglas manuales»: las del diario, más las que ya estaban en Doze (sin diario). */
-function mergeRules(fromJournal: ManualRules[], plan: NotifPlan): ManualRules[] {
-  const nameOfRow = new Map(plan.rows.map((r) => [r.package, r.name]));
-  const seen = new Set<string>();
-  const out: ManualRules[] = [];
-  const add = (pkg: string, name: string | null) => {
-    if (seen.has(pkg)) return;
-    seen.add(pkg);
-    out.push({ package: pkg, name: name ?? nameOfRow.get(pkg) ?? null });
-  };
-  for (const r of fromJournal) add(r.package, r.name);
-  for (const r of plan.rows) if (r.done) add(r.package, r.name);
-  return out;
 }
 
 export default function Notifications() {
