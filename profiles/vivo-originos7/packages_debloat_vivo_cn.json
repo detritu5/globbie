@@ -314,7 +314,8 @@
         "package": "com.vivo.wallet",
         "name": "Vivo Wallet (CN)",
         "soc": "all",
-        "notes": "Cartera china de Vivo. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Cartera china de Vivo. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.rongcard.eid",
@@ -350,7 +351,8 @@
         "package": "com.vivo.space",
         "name": "Vivo Space (CN)",
         "soc": "all",
-        "notes": "Comunidad y web oficial china de Vivo. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Comunidad y web oficial china de Vivo. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.puresearch",
@@ -664,6 +666,27 @@
         "soc": "all",
         "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
         "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.game",
+        "name": "Centro de juegos de Vivo (CN)",
+        "soc": "all",
+        "notes": "Tienda y centro de juegos chino de Vivo. En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.mobile.iroaming",
+        "name": "iRoaming (CN)",
+        "soc": "all",
+        "notes": "Datos en itinerancia de Vivo para China. En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.ai.copilot",
+        "name": "Asistente de IA de Vivo (CN)",
+        "soc": "all",
+        "notes": "Asistente de IA chino de Vivo (BlueLM). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       }
     ]
   },
@@ -829,7 +852,8 @@
         "package": "com.vivo.dream.weather",
         "name": "Dream Weather",
         "soc": "all",
-        "notes": "Tiempo del salvapantallas. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Tiempo del salvapantallas. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.favorite",
@@ -877,7 +901,8 @@
         "package": "com.vivo.weather",
         "name": "Vivo Weather",
         "soc": "all",
-        "notes": "Tiempo de Vivo; quitar junto a su proveedor y widget. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Tiempo de Vivo; quitar junto a su proveedor y widget. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.weather.provider",
@@ -889,19 +914,43 @@
         "package": "com.vivo.widgetweather",
         "name": "Weather Widget",
         "soc": "all",
-        "notes": "Widget del tiempo de Vivo. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Widget del tiempo de Vivo. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.android.VideoPlayer",
         "name": "i Video",
         "soc": "all",
-        "notes": "Reproductor de video de Vivo. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Reproductor de video de Vivo. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.Tips",
         "name": "Tips",
         "soc": "all",
-        "notes": "Consejos de Vivo. Visto en el X500 Pro Max real (V2602A)."
+        "notes": "Consejos de Vivo. Visto en el X500 Pro Max real (V2602A). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.android.bbkmusic",
+        "name": "i Music",
+        "soc": "all",
+        "notes": "Reproductor y tienda de música de Vivo, con servicios chinos. En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.email",
+        "name": "Correo de Vivo",
+        "soc": "all",
+        "notes": "Cliente de correo de Vivo. Quítalo si usas Gmail u otro. En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.health",
+        "name": "Salud de Vivo (CN)",
+        "soc": "all",
+        "notes": "App de salud de Vivo con servicios chinos. En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
+        "policy": "UNINSTALL_ON_PHONE"
       }
     ]
   },
