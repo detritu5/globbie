@@ -30,9 +30,11 @@ Todavía no hay versión pública. El instalador de Windows lo genera el CI del 
 
 ## 📖 Qué es
 
-Los móviles chinos (Vivo, OPPO, OnePlus, Xiaomi, realme…) vienen con una ROM pensada para China: sin servicios de Google, con un instalador que bloquea apps de fuera, apps y telemetría que no sirven en otro país y notificaciones que llegan tarde. Globbie conecta el móvil al PC por ADB y lo deja **lo más parecido posible a su versión global, manteniendo la ROM china**.
+Globbie es una app de escritorio para Windows que "globaliza" un móvil Android con ROM china: lo conecta por ADB y lo deja lo más parecido posible a su versión global **sin cambiar la ROM, sin root y sin desbloquear el bootloader**. Instala las apps de Google y las herramientas libres necesarias, quita el bloqueo del instalador chino, limpia la telemetría y los servicios chinos, arregla las notificaciones y guía al usuario en los ajustes que solo se pueden hacer a mano en la pantalla del móvil.
 
-Lo hace con un asistente paso a paso pensado para quien nunca ha usado ADB: prepara el PC, guía la conexión con diapositivas ilustradas, hace una copia de seguridad, limpia lo que sobra en lotes con comprobaciones y deja deshacerlo todo.
+El primer móvil soportado es el **Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek Dimensity 9600 Pro)**. Después vendrán OPPO, OnePlus, Xiaomi y realme.
+
+Todo va en un asistente paso a paso pensado para quien nunca ha usado ADB, con guías en diapositivas ilustradas, comprobaciones después de cada cambio y la opción de deshacerlo todo.
 
 - ✅ Sin root, sin desbloquear el bootloader y sin cambiar de ROM
 - ✅ Copia de seguridad del móvil antes de tocar nada
@@ -42,26 +44,26 @@ Lo hace con un asistente paso a paso pensado para quien nunca ha usado ADB: prep
 - ✅ También para móviles globales, empezando por Samsung (One UI)
 - ⚠️ Sin bloqueos *permanentes*, pero si algo crítico falla puede hacer falta restaurar **antes de reiniciar** y, en el peor caso, **restablecer el móvil de fábrica**
 
-\* Solo se usan cuatro órdenes de escritura, siempre con `--user 0`: `pm uninstall -k`, `pm disable-user`, `pm enable` y `cmd package install-existing`. **Algunas apps del sistema** no se dejan quitar ni desactivar sin root: Globbie las marca como «Protegido por el sistema» y las deja como estaban.
+\* Todo se hace para el usuario 0 (`--user 0`), sin tocar `/system`: desinstalar o desactivar apps, ajustes de Android, Doze y AppOps. **Algunas apps del sistema** no se dejan quitar ni desactivar sin root: Globbie las limita con AppOps o las deja como estaban. Las apps chinas preinstaladas en `/data/preload` se desinstalan desde el propio móvil: Globbie abre la ventana de Android y tú pulsas «Aceptar».
 
 ---
 
 ## Capturas
 
-| <img width="256" src="docs/capturas/conectar.png"> | <img width="256" src="docs/capturas/copia.png"> | <img width="256" src="docs/capturas/limpieza.png"> |
+| <img width="256" src="docs/capturas/conectar.png"> | <img width="256" src="docs/capturas/instalar.png"> | <img width="256" src="docs/capturas/limpieza.png"> |
 |:---:|:---:|:---:|
-| Conectar el móvil | Copia de seguridad | Limpieza |
-| <img width="256" src="docs/capturas/informe.png"> | <img width="256" src="docs/capturas/historial.png"> |  |
-| Informe final | Restaurar e historial |  |
+| Conectar el móvil | Instalar apps | Limpieza |
+| <img width="256" src="docs/capturas/ajustes.png"> | <img width="256" src="docs/capturas/informe.png"> | <img width="256" src="docs/capturas/historial.png"> |
+| Ajustes en el móvil | Informe final | Restaurar e historial |
 
-Las ilustraciones de las guías son dibujos propios de cada marca, no capturas reales del móvil.
+Las ilustraciones de las guías son dibujos propios de cada marca, no capturas reales del móvil. Las capturas se hicieron con los datos de la copia real del Vivo X500 Pro Max.
 
 ### Móviles compatibles
 
 | Perfil | Móvil | Estado |
 | :--- | :--- | :--- |
-| `vivo-originos7` | Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek) | Listas teóricas, pendiente de probar con el móvil real |
-| `samsung-oneui` | Samsung Galaxy A57 (One UI 9, Android 17) | Copia de solo lectura probada; limpieza pendiente de probar |
+| `vivo-originos7` | Vivo X500 Pro Max (V2602A, OriginOS 7, Android 17, MediaTek) | Copia de solo lectura probada y listas revisadas con ella; los pasos 4 a 9, pendientes de probar en el móvil |
+| `samsung-oneui` | Samsung Galaxy A57 (SM-A576B, One UI 9, Android 17) | Copia de solo lectura probada; la limpieza, pendiente de probar en el móvil |
 | Próximamente | OPPO, OnePlus, Xiaomi y realme (ColorOS, HyperOS) | — |
 
 Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globbie hace la copia y el informe, pero no cambia nada.
@@ -71,11 +73,11 @@ Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globb
 1. **Preparar el PC:** Globbie busca adb, descarga o actualiza las platform-tools oficiales de Google (tras aceptar su licencia y comprobar la suma SHA-256) y no toca el adb de Android Studio.
 2. **Conectar el móvil:** activa la depuración USB siguiendo las diapositivas y acepta el aviso del PC en el móvil. Globbie lo detecta sola.
 3. **Copia de seguridad:** guarda el estado original del móvil (paquetes, ajustes, teclado, registros) en el PC. Sin copia no se toca nada.
-4. **Instalar apps** *(próximamente)*: apps de Google y herramientas libres desde sus GitHub oficiales.
-5. **Quitar el bloqueo del instalador** *(próximamente, solo en ROM china)*.
+4. **Instalar apps:** las herramientas libres se descargan de sus GitHub oficiales (cada archivo se comprueba antes de instalarlo) y las apps de Google se abren en Play Store en el móvil. Gboard pasa a ser el teclado solo si está instalado y activo.
+5. **Quitar el bloqueo del instalador** *(solo en ROM china)*: ajustes de Android 17 y `com.vivo.appfilter` congelado, sin tocar el instalador del sistema.
 6. **Limpieza:** revisa la lista, pulsa «Mantener» en lo que quieras conservar y aplica. Se hace en lotes de 8 y, después de cada lote, se comprueba que el móvil sigue sano.
-7. **Notificaciones** *(próximamente)*: que lleguen a tiempo las apps importantes.
-8. **Ajustes en el móvil** *(próximamente)*: guías para lo que solo se puede hacer a mano.
+7. **Notificaciones y batería:** Doze y AppOps para que Google Play Services, la mensajería y las apps clave avisen al momento.
+8. **Ajustes en el móvil:** guías ilustradas para lo que solo se puede hacer a mano, con un botón que abre la pantalla exacta del móvil.
 9. **Informe final:** vuelve a comprobar el móvil y solo dice «Todo en orden. Ya puedes reiniciar el móvil.» si de verdad lo está.
 
 Si algo va mal, Globbie para, muestra una **alerta roja** y ofrece «Restaurar el último lote» o «Restaurar todo». Nunca propone reiniciar con el móvil a medias.
@@ -96,6 +98,7 @@ El instalador de Windows (`Globbie_<versión>_x64-setup.exe`) lo construye el CI
 
 - [Hito 1: solo lectura](docs/pruebas/hito1-solo-lectura.md)
 - [Hito 2: limpieza con el Samsung A57](docs/pruebas/hito2-limpieza-a57.md)
+- [Hito 3: Vivo X500 Pro Max, pasos 4 a 9](docs/pruebas/hito3-vivo.md)
 
 ### Verificación
 
@@ -103,7 +106,7 @@ El instalador aún **no está firmado**, así que Windows mostrará el aviso de 
 
 ## Para desarrolladores
 
-- `crates/globbie-core/`: el núcleo en Rust (adb, platform-tools, copia, perfiles, verificador, limpieza, historial). No depende de Tauri.
+- `crates/globbie-core/`: el núcleo en Rust (adb, platform-tools, copia, perfiles, verificador, descargas, instalación, limpieza, historial). No depende de Tauri.
 - `src-tauri/`: la capa fina de Tauri 2 (comandos y eventos).
 - `ui/`: la interfaz en React + TypeScript.
 - `profiles/`: perfiles por marca y ROM, con sus listas de paquetes y guías (ver [profiles/README.md](profiles/README.md)).
