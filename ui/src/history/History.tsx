@@ -14,7 +14,7 @@ import RestoreResult, { type Restore as RestoreShown } from "../components/Resto
 import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { runRestore } from "../state/restore";
-import { useStore } from "../state/store";
+import { useStore, type AlertStop } from "../state/store";
 
 type Phase =
   | { kind: "loading" }
@@ -156,12 +156,19 @@ export default function History() {
   };
 
   const working = restore.kind === "working";
+  // Una alerta roja que el PC ve sin resolver (también tras cerrar la app, o de una tanda de
+  // instalaciones que no sale en la lista) se enseña aunque esta sesión no la haya visto.
+  const pcAlert = phase.kind === "ready" ? phase.view.alert : null;
+  const stop: AlertStop | null =
+    lastStop?.stop ?? (pcAlert !== null ? { kind: "red_alert", detail: { problems: [] } } : null);
   // Con la alerta roja o el fallo del historial, el aviso fijo deja paso al panel.
-  const showNotice = lastStop === null;
+  const showNotice = stop === null;
   // Sin móvil, el panel de volver a conectar va primero; la parada sigue pendiente.
-  const showStop = lastStop !== null && phase.kind !== "lost";
-  // Con el historial a la vista, el último lote es el más reciente que aún se puede deshacer.
-  const lastBatch = phase.kind === "ready" ? newestRestorableBatch(items, tweaks) : lastStop?.lastBatch;
+  const showStop = stop !== null && phase.kind !== "lost";
+  // Con el historial a la vista, el último lote es el más reciente que aún se puede deshacer
+  // (o, si no sale ninguno, el de la alerta).
+  const lastBatch =
+    phase.kind === "ready" ? (newestRestorableBatch(items, tweaks) ?? pcAlert ?? undefined) : lastStop?.lastBatch;
 
   return (
     <div className="debloat history">
@@ -187,11 +194,11 @@ export default function History() {
 
       {phase.kind === "lost" && <LostPanel message={phase.message} />}
 
-      {showStop && (
+      {showStop && stop && (
         <StopPanel
-          stop={lastStop.stop}
+          stop={stop}
           level={level}
-          lastBatch={lastStop.stop.kind === "red_alert" ? lastBatch : undefined}
+          lastBatch={stop.kind === "red_alert" ? lastBatch : undefined}
           working={working}
           onRestore={(target) => void restoreNow(target)}
         />

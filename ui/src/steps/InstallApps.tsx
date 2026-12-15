@@ -304,7 +304,7 @@ export default function InstallApps() {
           const out = await installDropped(path);
           const name = out.package ?? path.split(/[\\/]/).pop() ?? t("install.dropped_unknown");
           if (mounted.current) setDropped((d) => [...d, { name, result: out.result }]);
-          if (handleStop(out.stopped)) break;
+          if (handleStop(out.stopped, out.batch ?? undefined)) break;
         }
         if (mounted.current) {
           void load();
@@ -380,7 +380,7 @@ export default function InstallApps() {
       const out = await installApps(ids);
       if (!mounted.current) return;
       setResults((prev) => ({ ...prev, ...Object.fromEntries(out.results) }));
-      if (handleStop(out.stopped)) return;
+      if (handleStop(out.stopped, out.batch ?? undefined)) return;
       await load();
       await refreshGate();
       await refreshKeyboards();

@@ -375,6 +375,8 @@ export interface InstallOutcome {
   /** Alerta roja tras un lote, fallo del historial o móvil perdido. */
   stopped: StopReason | null;
   last_postcheck: PostCheck | null;
+  /** Lote de la alerta roja, si la hubo: «Restaurar el último lote» quita lo que se instaló. */
+  batch: number | null;
 }
 
 /** Resultado de instalar un archivo arrastrado: el paquete nuevo, si se detecta. */
@@ -383,6 +385,8 @@ export interface DroppedOutcome {
   result: AppInstallResult;
   stopped: StopReason | null;
   last_postcheck: PostCheck | null;
+  /** Lote de la alerta roja, si la hubo. */
+  batch: number | null;
 }
 
 /** Evento `app-install-progress` del paso 4 (el `install-progress` es el de adb del paso 1). */

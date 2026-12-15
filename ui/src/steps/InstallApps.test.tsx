@@ -43,6 +43,7 @@ const outcome = (results: [string, api.AppInstallResult][], over: Partial<api.In
   results,
   stopped: null,
   last_postcheck: { problems: [] },
+  batch: null,
   ...over,
 });
 
@@ -66,6 +67,8 @@ function setup(level: Level = "novato", plan: Partial<api.InstallPlan> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   emit = undefined;
+  // Tras restaurar se vuelve a preguntar al PC por la alerta: por defecto, ninguna.
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   vi.mocked(api.stepGate).mockResolvedValue(gateOpen);
   vi.mocked(api.keyboardChoices).mockResolvedValue([]);
   vi.mocked(api.getGuide).mockResolvedValue(guide);
@@ -245,6 +248,7 @@ test("un archivo soltado se instala y se muestra su resultado", async () => {
     result: { kind: "installed", message: "Maps instalada." },
     stopped: null,
     last_postcheck: { problems: [] },
+    batch: null,
   });
   setup("novato");
   await screen.findByText(/Suelta aquí/);
@@ -388,6 +392,25 @@ test("una alerta roja después de instalar para, ofrece restaurar y no deja cont
   expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeDisabled();
 });
 
+test("la parada de una tanda de instalaciones restaura ese lote y el PC decide si queda resuelta", async () => {
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([["solcube", { kind: "installed", message: "SolCube instalada." }]], { stopped: redAlert, batch: 3 }),
+  );
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: ["com.herrkaizer.solcube"],
+    failed: [],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar el último lote" }));
+  expect(useStore.getState().lastStop).toMatchObject({ lastBatch: 3 });
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 3 }));
+  await waitFor(() => expect(useStore.getState().lastStop).toBeNull());
+  expect(api.history).toHaveBeenCalled();
+});
+
 test("si se pierde el móvil al instalar se ofrece volver a conectar", async () => {
   vi.mocked(api.installApps).mockResolvedValue(
     outcome([["shevery", { kind: "failed", message: "Se perdió la conexión con el móvil." }]], {
@@ -457,6 +480,7 @@ test("una alerta roja después de instalar un archivo soltado también para", as
     result: { kind: "installed", message: "Instalada." },
     stopped: redAlert,
     last_postcheck: { problems: [{ kind: "system_ui_down" }] },
+    batch: 5,
   });
   setup("novato");
   await waitFor(() => expect(drop).toBeDefined());

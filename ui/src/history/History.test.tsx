@@ -80,6 +80,23 @@ beforeEach(() => {
   vi.mocked(api.history).mockResolvedValue(view);
 });
 
+test("una alerta roja que el PC ve sin resolver sale en rojo con sus botones de restaurar", async () => {
+  // Una tanda de instalaciones: no hay cambios ni ajustes a la vista, solo la alerta.
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 2 });
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["com.herrkaizer.solcube"]));
+  setup();
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Restaura antes de reiniciar si algo va mal. Funciona mientras el móvil esté conectado."),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 2 }));
+  await waitFor(() => expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument());
+});
+
 test("los cambios pendientes salen como 'Sin confirmar'", async () => {
   setup();
   expect(await screen.findByText("Bixby")).toBeInTheDocument();
@@ -106,7 +123,8 @@ test("deshacer un cambio llama a restore_changes con {kind:'change', id}", async
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "change", detail: 2 }));
   expect(await screen.findByText("Restaurado 1 cambio.")).toBeInTheDocument();
   // Tras restaurar se vuelve a leer el historial.
-  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(2));
+  // Al abrir, al comprobar la alerta tras restaurar y al recargar la lista.
+  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(3));
 });
 
 test("los protegidos y los ya restaurados no tienen 'Deshacer'", async () => {

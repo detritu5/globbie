@@ -79,6 +79,8 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   emitProgress = undefined;
+  // Tras restaurar se vuelve a preguntar al PC por la alerta: por defecto, ninguna.
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   vi.mocked(api.debloatPlan).mockResolvedValue(plan);
   vi.mocked(api.onDebloatProgress).mockImplementation(async (cb) => {
     emitProgress = cb;
