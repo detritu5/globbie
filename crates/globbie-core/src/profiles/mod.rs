@@ -1310,6 +1310,52 @@ mod tests {
         assert_eq!(launcher.slides.last().unwrap().wait_minutes, Some(30));
     }
 
+    fn guide_titles(id: &str) -> Vec<String> {
+        load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
+            .unwrap()
+            .slides
+            .into_iter()
+            .map(|s| s.title)
+            .collect()
+    }
+
+    #[test]
+    fn installerx_guide_pairs_shevery_before_anything_that_needs_it() {
+        let titles = guide_titles("installerx-shevery");
+        assert_eq!(
+            titles,
+            [
+                "Busca Vincular dispositivo con código",
+                "Escribe el código de 6 dígitos",
+                "Deja Shevery listo",
+                "Elige Shizuku como Authorizer",
+                "Autoriza InstallerX Revived en Shevery",
+                "Abre los .apk con InstallerX",
+            ]
+        );
+        let g = load_guide(
+            Path::new(PROFILES_DIR),
+            "vivo-originos7",
+            "installerx-shevery",
+        )
+        .unwrap();
+        assert_eq!(
+            g.slides[0].open.as_ref().map(|o| o.action.as_str()),
+            Some("android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+        );
+    }
+
+    #[test]
+    fn tts_guide_opens_the_voice_screen_on_the_slide_that_looks_for_it() {
+        let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "tts-voz-google").unwrap();
+        assert!(g.slides[0].open.is_none());
+        assert_eq!(g.slides[1].title, "Abre Salida de texto a voz");
+        assert_eq!(
+            g.slides[1].open.as_ref().map(|o| o.action.as_str()),
+            Some("com.android.settings.TTS_SETTINGS")
+        );
+    }
+
     #[test]
     fn vivo_profile_lists_phone_guides() {
         assert_eq!(bundled("vivo-originos7").phone_settings_guides.len(), 9);

@@ -15,16 +15,13 @@
         "w": 91.1,
         "h": 7.7
       },
-      "only_novato": false,
-      "open": {
-        "action": "com.android.settings.TTS_SETTINGS"
-      }
+      "only_novato": false
     },
     {
       "illustration": "idioma-texto-menu.svg",
       "title": "Abre Salida de texto a voz",
       "body": [
-        "Toca Salida de texto a voz.",
+        "Toca Salida de texto a voz, o pulsa «Abrir en el móvil» para ir directo.",
         "Verás que el motor actual es uno chino (Baidu o iFlyTek), que suele fallar con el dictado y la lectura en voz alta."
       ],
       "highlight": {
@@ -33,7 +30,10 @@
         "w": 91.1,
         "h": 9.2
       },
-      "only_novato": false
+      "only_novato": false,
+      "open": {
+        "action": "com.android.settings.TTS_SETTINGS"
+      }
     },
     {
       "illustration": "tts-motor.svg",
