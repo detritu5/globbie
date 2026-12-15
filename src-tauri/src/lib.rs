@@ -76,6 +76,7 @@ pub fn run() {
             commands::notifications_plan,
             commands::apply_notifications,
             commands::manual_rules,
+            commands::autostart_states,
             commands::phone_settings_guides,
             commands::step_gate,
             commands::get_progress,

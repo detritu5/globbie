@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use globbie_core::adb::{parse_package_list, Adb, AdbError, AdbVersion};
+use globbie_core::autostart::{read_autostart, AutostartState};
 use globbie_core::bypass::{
     self as byp, bypass_gate, plan_bypass, BypassOutcome, BypassPlan, Gate,
 };
@@ -1685,6 +1686,34 @@ pub async fn apply_notifications(
             outcome.last_postcheck.as_ref(),
         );
         Ok(outcome)
+    })
+    .await
+}
+
+/// Inicio automático e inicio asociado de cada app, leídos del móvil. `None` si el perfil no
+/// sabe leerlos (solo Vivo por ahora). No cambia nada en el móvil.
+#[tauri::command]
+pub async fn autostart_states(
+    app: AppHandle,
+    packages: Vec<String>,
+) -> Result<Option<Vec<AutostartState>>, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        let Some(providers) = profile.settings.autostart.as_ref() else {
+            return Ok(None);
+        };
+        if let Some(bad) = packages
+            .iter()
+            .find(|p| !globbie_core::adb::guard::is_package(p))
+        {
+            return Err(format!("Paquete no válido: {bad}"));
+        }
+        read_autostart(&adb_for(&st, &serial)?, providers, &packages)
+            .map(Some)
+            .map_err(|e| e.to_string())
     })
     .await
 }
@@ -3435,6 +3464,7 @@ mod tests {
             "notifications_plan",
             "apply_notifications",
             "manual_rules",
+            "autostart_states",
             "phone_settings_guides",
             "step_gate",
             "get_progress",

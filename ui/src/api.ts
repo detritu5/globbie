@@ -551,6 +551,15 @@ export const notificationsPlan = () => invoke<NotifPlan>("notifications_plan");
 export const applyNotifications = (packages: string[]) =>
   invoke<TweakOutcome>("apply_notifications", { packages });
 export const manualRules = () => invoke<ManualRules[]>("manual_rules");
+/** Inicio automático e inicio asociado de una app (OriginOS). `null`: no se pudo leer. */
+export interface AutostartState {
+  package: string;
+  autostart: boolean | null;
+  associated: boolean | null;
+}
+/** Solo lee. `null` si el perfil de este móvil no sabe leerlos. */
+export const autostartStates = (packages: string[]) =>
+  invoke<AutostartState[] | null>("autostart_states", { packages });
 /** Guías del paso 8 del perfil de este móvil, en su orden. */
 export interface GuideRef {
   id: string;

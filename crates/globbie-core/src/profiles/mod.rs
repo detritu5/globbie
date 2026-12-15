@@ -142,6 +142,9 @@ pub struct SettingsFlags {
     pub default_pem_whitelist_candidates: Vec<String>,
     #[serde(default)]
     pub vivo_appfilter_freeze: Option<FreezeSpec>,
+    /// Dónde lee la app el inicio automático y el asociado de la capa de la marca (OriginOS).
+    #[serde(default)]
+    pub autostart: Option<crate::autostart::AutostartProviders>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

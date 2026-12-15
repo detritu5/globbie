@@ -18,6 +18,7 @@ import {
   type Tweak,
   type TweakOutcome,
 } from "../api";
+import AutostartList from "../components/AutostartList";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
@@ -476,11 +477,7 @@ export default function Notifications() {
               <p className="muted">
                 {t(phase.rulesFailed ? (retryError !== undefined ? "notif.manual_partial_missing" : "notif.manual_partial") : "notif.manual_hint")}
               </p>
-              <ul>
-                {phase.rules.map((r) => (
-                  <li key={r.package}>{r.name ?? r.package}</li>
-                ))}
-              </ul>
+              <AutostartList apps={phase.rules} />
             </section>
           )}
         </>

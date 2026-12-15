@@ -7,6 +7,13 @@ const SHELL_META: &[char] = &[';', '|', '&', '>', '<', '`', '$', '(', ')', '\n',
 const PM_FLAGS: &[&str] = &["-f", "-s", "-d", "-3", "-u", "-e"];
 const NAMESPACES: &[&str] = &["global", "secure", "system"];
 
+/// Proveedores de contenido que se pueden leer con `content query`. Solo URIs exactas: la de
+/// inicio automático y la de inicio asociado del gestor de permisos de OriginOS.
+pub const READABLE_CONTENT_URIS: &[&str] = &[
+    "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+    "content://com.vivo.permissionmanager.provider.permission/start_bg_activity",
+];
+
 fn is_key(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
@@ -20,7 +27,7 @@ fn is_pidof_name(s: &str) -> bool {
 }
 
 /// `^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`
-pub(crate) fn is_package(s: &str) -> bool {
+pub fn is_package(s: &str) -> bool {
     let mut segments = s.split('.');
     let Some(first) = segments.next() else {
         return false;
@@ -71,6 +78,7 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
         ["dumpsys", "package", pkg] => is_package(pkg),
         ["logcat", "-d", "-b", "crash"] => true,
         ["pidof", name] => is_pidof_name(name),
+        ["content", "query", "--uri", uri] => READABLE_CONTENT_URIS.contains(uri),
         _ => false,
     }
 }
@@ -98,10 +106,43 @@ mod tests {
             &["dumpsys", "package", "com.vivo.abe"],
             &["logcat", "-d", "-b", "crash"],
             &["pidof", "com.android.systemui"],
+            &[
+                "content",
+                "query",
+                "--uri",
+                "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+            ],
         ];
         for argv in allowed {
             assert!(is_read_only_shell(argv), "{argv:?}");
         }
+    }
+
+    #[test]
+    fn guard_allows_only_listed_content_queries() {
+        let q = |uri: &str| is_read_only_shell(&["content", "query", "--uri", uri]);
+        assert!(q(
+            "content://com.vivo.permissionmanager.provider.permission/start_bg_activity"
+        ));
+        assert!(!q("content://settings/secure"));
+        assert!(!q(
+            "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps/1"
+        ));
+        // Nada de escribir ni de filtros añadidos.
+        assert!(!is_read_only_shell(&[
+            "content",
+            "update",
+            "--uri",
+            "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+        ]));
+        assert!(!is_read_only_shell(&[
+            "content",
+            "query",
+            "--uri",
+            "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+            "--where",
+            "x",
+        ]));
     }
 
     #[test]

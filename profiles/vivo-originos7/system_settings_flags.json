@@ -60,5 +60,9 @@
     "com.teslacoilsw.launcher",
     "bitpit.launcher",
     "ginlemon.flowerfree"
-  ]
+  ],
+  "autostart": {
+    "autostart_uri": "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+    "associated_uri": "content://com.vivo.permissionmanager.provider.permission/start_bg_activity"
+  }
 }

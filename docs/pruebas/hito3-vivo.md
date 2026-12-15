@@ -124,6 +124,7 @@ Para que las apps te avisen aunque el móvil esté parado, Globbie las saca del 
 5. Si el móvil se desconecta a mitad, verás «Se ha perdido la conexión con el móvil a mitad de los cambios.» y la explicación de qué queda sin confirmar. Vuelve a conectar y restaura para terminar lo que quedó «Sin confirmar».
 6. Si ves el aviso de lista parcial («Esta es una lista parcial (solo las apps que ya estaban fuera del ahorro de batería). Reintenta para ver la lista completa antes de seguir.»), pulsa «Reintentar». Si sigue fallando, puedes usar «Continuar con la lista parcial» y apuntar las apps que blindaste.
 7. Si hay apps con reglas manuales aparece «Reglas manuales para el paso «Ajustes en el móvil»»: son las apps a las que habrá que poner las 4 reglas a mano en el paso 8.
+   Al lado de cada app sale lo que la app lee del móvil (sin cambiar nada): «Inicio automático: activado / falta» e «Inicio asociado: activado / falta». Debajo dice a cuántas apps les falta algo. Compara con lo que ves en el móvil (i Manager › Gestión de apps › Inicio automático) y apúntalo si no coincide. «Volver a mirar» lee otra vez.
 8. Pulsa **Continuar**.
 
 ## 7. Paso 8: Ajustes en el móvil
@@ -140,6 +141,7 @@ Quedan ajustes que **solo se pueden cambiar a mano**. Globbie te los enseña pas
    - **Apagar el teclado seguro de Vivo:** Ajustes › Gestión del sistema › Idioma e introducción de texto, al final de la lista, Entrada segura.
    - **Preparar InstallerX y Shevery:** autorizar InstallerX Revived en Shevery, elegir Shizuku como Authorizer en InstallerX Revived › Configuración › Perfiles (Config) › Default, y vincular con la Depuración inalámbrica (Opciones de desarrollador › Depuración inalámbrica › Vincular dispositivo con código).
    - **Las 4 reglas para recibir avisos al instante:** se repite para cada app blindada en el paso 7 («App N de M: nombre»): Inicio automático, Inicio asociado, Batería con alto consumo permitido, y fijar la app en Recientes con el candado. Si no hay apps, sale «Ninguna app necesita reglas manuales. Puedes dar esta guía por hecha.».
+     Encima de las diapositivas de cada app sale su estado actual de inicio automático y asociado. Después de activarlos en el móvil, pulsa «Volver a mirar»: debe pasar de «falta» a «activado».
    - **Gestos globales: Circle to Search y Gemini:** SolCube, o la alternativa Vivid Gestures.
    - **Cambiar de launcher sin que se deshaga:** incluye una espera de 30 minutos con el móvil bloqueado y quieto («Espera {tiempo} antes de seguir»). Es opcional si no vas a cambiar de launcher: puedes dejarla pendiente.
 4. Cuando termines cada guía, pulsa «Hecho» en la última diapositiva y verás la guía como «Hecha». Si una guía no la quieres hacer ahora, déjala en «Pendiente».

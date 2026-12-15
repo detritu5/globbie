@@ -13,6 +13,7 @@ import {
   type GuideRef,
   type ManualRules,
 } from "../api";
+import AutostartList from "../components/AutostartList";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import SlideViewer from "../guides/SlideViewer";
@@ -292,6 +293,7 @@ export default function PhoneSettings() {
               })}
             </h3>
           )}
+          {viewer.guide.id === RULES_GUIDE && rulesApp && <AutostartList key={rulesApp.package} apps={[rulesApp]} />}
           <SlideViewer
             key={`${viewer.guide.id}:${viewer.app}`}
             guide={viewer.guide}

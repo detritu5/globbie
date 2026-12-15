@@ -473,5 +473,16 @@
   "notif.checking": "Comprobando…",
   "notif.retry_failed": "Ha vuelto a fallar: {detail}",
   "notif.continue_partial": "Continuar con la lista parcial",
-  "notif.manual_partial_missing": "Es una lista parcial: pueden faltar apps. Si sigues así, apunta las apps que blindaste y ponles a mano las 4 reglas en el paso siguiente."
+  "notif.manual_partial_missing": "Es una lista parcial: pueden faltar apps. Si sigues así, apunta las apps que blindaste y ponles a mano las 4 reglas en el paso siguiente.",
+  "autostart.auto": "Inicio automático",
+  "autostart.assoc": "Inicio asociado",
+  "autostart.on": "activado",
+  "autostart.off": "falta",
+  "autostart.unknown": "no se pudo leer",
+  "autostart.recheck": "Volver a mirar",
+  "autostart.checking": "Mirando el móvil…",
+  "autostart.failed": "No se pudo leer el inicio automático: {detail}",
+  "autostart.all_on": "Todas tienen el inicio automático y el asociado activados.",
+  "autostart.missing_one": "A {n} app le falta algo: actívalo con la guía de las 4 reglas en el paso «Ajustes en el móvil».",
+  "autostart.missing_other": "A {n} apps les falta algo: actívalo con la guía de las 4 reglas en el paso «Ajustes en el móvil»."
 }
