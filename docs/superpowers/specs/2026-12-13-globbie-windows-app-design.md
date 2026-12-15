@@ -272,3 +272,24 @@ profiles/
 - La alerta roja se queda en pantalla hasta una restauración limpia, aunque se abra el historial.
 - Solo el informe que dice «Todo en orden» autoriza a reiniciar; tras reiniciar la app, el informe dice que aún no ha comprobado nada hasta que se vuelva a aplicar o restaurar.
 - Lo que se quitó antes de usar Globbie no se reinstala al restaurar.
+
+### Decisiones de Claude del hito 3 (corregibles)
+
+- **D1 Teclado (regla 5):** el paso 4 ofrece poner como predeterminado el Gboard oficial o cualquier Gboard ya instalado cuyo paquete termine en `com.google.android.inputmethod.latin` (el modificado de Detri). En Novato, si hay Gboard oficial, se pone ese; si no, se pregunta. El verificador de la limpieza sigue aceptando cualquier teclado predeterminado utilizable (como en el hito 2). Al restaurar, primero se reactiva y se pone como predeterminado el teclado original y solo después se quita Gboard.
+- **D2 AppOps:** la copia de seguridad no guarda AppOps, así que el valor original se lee del móvil justo antes del primer cambio de ese par (paquete, operación) y se anota en el historial; una segunda pasada reutiliza el de la primera.
+- **D3 Doze:** solo se añade (`+pkg`); al restaurar se quita (`-pkg`) solo si no estaba en la lista de la copia original.
+- **D4 Abrir Play Store o una pantalla de Ajustes** no cambia nada en el móvil: se registra en la consola pero no en el historial.
+- **D5 Capa 3 de la limpieza:** un paquete de los Tier 1 a 3 que acabó «Protegido por el sistema» recibe `RUN_IN_BACKGROUND ignore` y `RUN_ANY_IN_BACKGROUND ignore` como ajustes restaurables. Nunca a un intocable.
+- **D6 Samsung:** el paso 5 sigue «No hace falta»; los pasos 4 y 7 funcionan con su catálogo; el paso 8 queda «No hace falta» si el perfil no lista guías.
+- **D7 Descargas:** se guardan en `work/apks/<id>/<tag>/` y se reutilizan si la versión publicada no cambió. Sin token de GitHub (60 consultas por hora bastan para 15 repos).
+- **D8 Puerta del paso 4:** InstallerX Revived y Shevery instalados, Gboard predeterminado si se eligió en este paso y ningún fallo de instalación de prioridad 1 sin explicar.
+- **D9 Apps de `/data/preload`:** prueba real del 14 de diciembre: OriginOS 7 rechaza `pm uninstall` desde ADB (`DELETE_FAILED_INTERNAL_ERROR`, con o sin `--user 0`), pero `am start -a android.intent.action.DELETE -d package:<pkg>` abre la ventana de desinstalar y, al aceptarla, la app se va. Si el usuario no acepta (salta o pasan 60 s), la app se vuelve a desactivar. Vale para todos los niveles, también Novato, porque solo pide pulsar «Aceptar». Excepción pedida por Detri a la regla de «solo `user 0` y reversible»; al restaurar, si `install-existing` falla, se dice que hay que instalarla desde una tienda.
+- **Reclasificación del perfil de Vivo (14 de diciembre):** las 44 apps chinas preinstaladas de `/data/preload` pasan al Tier 2 con `policy` `UNINSTALL_ON_PHONE` (no vienen en las versiones globales). El perfil sigue con `tested: false` hasta la pasada real de la guía de prueba del hito 3.
+- **Ilustraciones:** los SVG de las guías usan `viewBox` 360x780.
+- **Apps `UNINSTALL_ON_PHONE`:** se ofrecen mientras sigan instaladas, aunque la copia original las tenga desactivadas.
+- **`keyboard_chosen`:** cuenta en cuanto se elige un teclado en el paso 4, para la puerta de ese paso.
+- **Lista parcial del paso 7:** si no se puede cargar la lista completa de apps para las reglas manuales, hay una forma de continuar («Continuar con la lista parcial»), avisando de que pueden faltar apps.
+- **`phone_settings_guides`** es una orden de solo lectura (no cambia nada en el móvil).
+- **Base de crashes del paso 5:** se toma al inicio de la ronda, no antes de cada lote.
+
+**Límites conocidos del hito 3:** si falla la instalación de una app, Globbie solo lo recuerda mientras está abierto; en el paso 7, «Añadir otra app» pide el nombre del paquete (no hay lista); la casilla «Desinstalar también las apps que instaló Globbie» de «Restaurar todo» aparece siempre; arrastrar un `.apk`/`.apkm` real al paso 4 solo se ha probado con una simulación. «Comprobar tras actualizar» (OTA, 6.8 bis) queda fuera de este hito.

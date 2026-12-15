@@ -4,11 +4,11 @@ Globbie es una app de Windows que guía, paso a paso, la "globalización" de mó
 
 ## Estado
 
-**En desarrollo, uso privado: no lo uses todavía.** El hito 1 es de solo lectura (pasos 1 a 3: preparar el PC, conectar el móvil y copia de seguridad). La app no cambia nada en el móvil.
+**En desarrollo, uso privado: no lo uses todavía.** Los pasos 1 a 3 (preparar el PC, conectar el móvil y copia de seguridad) son de solo lectura. Desde el hito 2 la limpieza cambia cosas en el móvil, y el hito 3 añade los pasos 4 a 9 (instalar apps, quitar el bloqueo del instalador, limpieza, notificaciones, ajustes a mano e informe). Todo se puede deshacer desde «Restaurar e historial».
 
 ## Cómo conseguir el instalador
 
-El instalador de Windows lo construye el CI de GitHub (repositorio privado, hace falta iniciar sesión). Los pasos para bajarlo, instalarlo y hacer la prueba con el móvil real están en [docs/pruebas/hito1-solo-lectura.md](docs/pruebas/hito1-solo-lectura.md).
+El instalador de Windows lo construye el CI de GitHub (repositorio privado, hace falta iniciar sesión). Los pasos para bajarlo, instalarlo y hacer la prueba con el móvil real están en [docs/pruebas/hito1-solo-lectura.md](docs/pruebas/hito1-solo-lectura.md) (hito 1), [docs/pruebas/hito2-limpieza-a57.md](docs/pruebas/hito2-limpieza-a57.md) (limpieza del Samsung) y [docs/pruebas/hito3-vivo.md](docs/pruebas/hito3-vivo.md) (Vivo X500 Pro Max, pasos 4 a 9).
 
 ## Estructura
 
