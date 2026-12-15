@@ -694,6 +694,30 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
     Ok(outcome)
 }
 
+/// Con este texto empieza el error cuando no se pudo escribir el historial: la interfaz para la
+/// tanda como lo hace la limpieza (ver `JOURNAL_FAILED_PREFIX` en ui/src/api.ts).
+const JOURNAL_FAILED_PREFIX: &str = "No se pudo escribir el historial en el PC";
+
+/// Base de crashes de la tanda: la que ya hay, o la que se toma ahora (al empezar la tanda).
+fn ensure_phone_baseline(
+    slot: &Mutex<Option<String>>,
+    capture: impl FnOnce() -> Result<String, DebloatError>,
+) -> Result<(), DebloatError> {
+    let mut slot = slot.lock().unwrap();
+    if slot.is_none() {
+        *slot = Some(capture()?);
+    }
+    Ok(())
+}
+
+/// La base de la tanda (y se acaba la tanda); sin ella, la de la copia.
+fn take_phone_baseline(slot: &Mutex<Option<String>>, fallback: &str) -> String {
+    slot.lock()
+        .unwrap()
+        .take()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
 /// Error de las desinstalaciones en el móvil, con los textos que reconoce la interfaz.
 fn phone_error_es(e: DebloatError) -> String {
     match e {
@@ -703,6 +727,7 @@ fn phone_error_es(e: DebloatError) -> String {
         DebloatError::WrongDevice => format!(
             "{DEVICE_LOST_PREFIX} de la copia: el conectado es otro. Conecta el de la copia y repite."
         ),
+        DebloatError::JournalFailed(e) => format!("{JOURNAL_FAILED_PREFIX}: {e}"),
         other => other.message_es(),
     }
 }
@@ -739,6 +764,9 @@ pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<()
         check_phone_selection(&plan_debloat(&ctx, level(&st)), &package)?;
         let mut journal = open_journal(&st, &current.serial)?;
         let adb = adb_for(&st, &current.serial)?;
+        // Al empezar la tanda se anotan los crashes de ahora: los anteriores no cuentan.
+        ensure_phone_baseline(&st.phone_baseline, || debloat::crash_baseline_now(&adb))
+            .map_err(phone_error_es)?;
         debloat::start_phone_uninstall(&adb, &ctx, &mut journal, &d.session, &package)
             .map_err(phone_error_es)
     })
@@ -810,9 +838,17 @@ pub async fn phone_uninstall_postcheck(app: AppHandle) -> Result<PhoneCheck, Str
         let profile = profile_of(&st, &d.current)?;
         let mut journal = open_journal(&st, &d.current.serial)?;
         let adb = adb_for(&st, &d.current.serial)?;
-        let baseline = crash_baseline(Some(&d.current), &d.original);
-        let (postcheck, stopped) =
-            debloat::postcheck_phone_uninstalls(&adb, profile, &d.original, &mut journal, baseline);
+        let baseline = take_phone_baseline(
+            &st.phone_baseline,
+            crash_baseline(Some(&d.current), &d.original),
+        );
+        let (postcheck, stopped) = debloat::postcheck_phone_uninstalls(
+            &adb,
+            profile,
+            &d.original,
+            &mut journal,
+            &baseline,
+        );
         remember_postcheck(&st, stopped.as_ref(), Some(&postcheck));
         Ok(PhoneCheck {
             postcheck,
@@ -2475,6 +2511,38 @@ mod tests {
                 "{pkg}"
             );
         }
+    }
+
+    #[test]
+    fn the_round_baseline_is_taken_once_and_used_by_the_postcheck() {
+        let slot = Mutex::new(None);
+        let mut captures = 0;
+        for log in ["crash viejo", "crash nuevo"] {
+            ensure_phone_baseline(&slot, || {
+                captures += 1;
+                Ok(log.to_string())
+            })
+            .unwrap();
+        }
+        // Solo cuenta la de la primera app de la tanda.
+        assert_eq!(captures, 1);
+        assert_eq!(take_phone_baseline(&slot, "de la copia"), "crash viejo");
+        // Acabada la tanda, la siguiente empieza con la suya; sin ella, la de la copia.
+        assert_eq!(take_phone_baseline(&slot, "de la copia"), "de la copia");
+        // Si no se puede leer el móvil, no se guarda nada.
+        let err = ensure_phone_baseline(&slot, || Err(DebloatError::DeviceLost));
+        assert_eq!(err, Err(DebloatError::DeviceLost));
+        assert!(slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn the_ui_recognizes_a_journal_failure_inside_the_round() {
+        let msg = phone_error_es(DebloatError::JournalFailed("disco lleno".into()));
+        assert!(msg.starts_with(JOURNAL_FAILED_PREFIX), "{msg}");
+        let api_ts = include_str!("../../ui/src/api.ts");
+        assert!(api_ts.contains(&format!(
+            r#"export const JOURNAL_FAILED_PREFIX = "{JOURNAL_FAILED_PREFIX}";"#
+        )));
     }
 
     #[test]

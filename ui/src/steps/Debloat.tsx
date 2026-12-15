@@ -494,7 +494,7 @@ export default function Debloat() {
           {waiting.length > 0 && (
             <PhoneUninstall
               apps={waiting}
-              onRunning={setPhoneRunning}
+              onBlocking={setPhoneRunning}
               onResult={(pkg, r) => setPhoneResults((m) => new Map(m).set(pkg, r))}
             />
           )}

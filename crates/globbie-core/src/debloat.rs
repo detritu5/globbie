@@ -859,7 +859,9 @@ pub fn start_phone_uninstall(
     precheck(ctx, &req, std::slice::from_ref(&req)).map_err(DebloatError::Rejected)?;
     let before = adb.package_state(package).map_err(read_error)?;
     if !before.installed {
-        return Err(DebloatError::Rejected(Rejection::NotInstalled));
+        return Err(DebloatError::Failed(
+            "Esta app ya no está instalada en el móvil.".to_string(),
+        ));
     }
     let original = ctx
         .original
@@ -928,14 +930,33 @@ pub fn start_phone_uninstall(
             None => e.to_string(),
         },
     };
-    // La ventana no se abrió: si la activamos nosotros, se vuelve a dejar apagada.
-    if enabled_here {
-        let _ = adb.shell_write(&WriteCommand::Disable {
-            package: package.to_string(),
-        });
+    // La ventana no se abrió: si la activamos nosotros, se vuelve a dejar apagada, por el mismo
+    // camino que al saltar la app (verificador, orden y lectura del estado real).
+    let mut detail = detail;
+    if enabled_here && !disable_again(adb, ctx, package) {
+        detail.push_str(" Además, la app se ha quedado activada.");
     }
     let err = DebloatError::Failed(detail.clone());
     Err(fail_entry(journal, &mut entry, detail, err))
+}
+
+/// Vuelve a desactivar `package` con el verificador y leyendo el estado real después. `true` si
+/// la app ya no está activa (desactivada o quitada).
+fn disable_again(adb: &Adb, ctx: &WriteContext, package: &str) -> bool {
+    let req = ChangeRequest {
+        package: package.to_string(),
+        action: Action::Disable,
+    };
+    if precheck(ctx, &req, std::slice::from_ref(&req)).is_err() {
+        return false;
+    }
+    let disable = WriteCommand::Disable {
+        package: package.to_string(),
+    };
+    matches!(
+        attempt(adb, &disable, &mut Vec::new()),
+        Attempt::State(st) if !st.installed || st.disabled
+    )
 }
 
 /// Solo lectura: ¿sigue instalada la app cuya ventana de desinstalar está abierta?
@@ -1080,6 +1101,13 @@ pub fn postcheck_phone_uninstalls(
 ) -> (PostCheck, Option<StopReason>) {
     let batch = last_phone_batch(journal).unwrap_or(0);
     check_batch(adb, profile, original, baseline, journal, batch)
+}
+
+/// Registro de crashes del móvil ahora mismo: la base con la que se compara el post-check de
+/// una tanda de desinstalaciones en el móvil (hay que tomarla al empezar la tanda).
+pub fn crash_baseline_now(adb: &Adb) -> Result<String, DebloatError> {
+    adb.shell_read(&["logcat", "-d", "-b", "crash"])
+        .map_err(read_error)
 }
 
 /// Lote de la última desinstalación en el móvil anotada en el historial.
@@ -2008,6 +2036,95 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn prompt_failure_disables_the_app_again() {
+        let env = VivoEnv::new();
+        env.sim.set_state(TAOBAO, disabled());
+        env.sim.fail_uninstall_prompt(TAOBAO);
+        let Err(DebloatError::Failed(detail)) = env.start(TAOBAO) else {
+            panic!("se esperaba un fallo");
+        };
+        assert!(detail.contains("No se pudo abrir la ventana"), "{detail}");
+        assert!(!detail.contains("activada"), "{detail}");
+        // Activada para probar y vuelta a desactivar, comprobado leyendo el móvil.
+        assert_eq!(
+            env.sim.writes(),
+            [
+                format!("pm enable --user 0 {TAOBAO}"),
+                format!("am start -a android.intent.action.DELETE -d package:{TAOBAO}"),
+                format!("pm disable-user --user 0 {TAOBAO}"),
+            ]
+        );
+        assert_eq!(env.sim.state_of(TAOBAO), Some(disabled()));
+        assert!(matches!(
+            env.journal().changes()[0].status,
+            ChangeStatus::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn prompt_failure_says_so_when_the_app_stays_enabled() {
+        let env = VivoEnv::new();
+        env.sim.set_state(TAOBAO, disabled());
+        env.sim.fail_uninstall_prompt(TAOBAO);
+        // El móvil se niega a desactivarla otra vez.
+        env.sim
+            .refuse(TAOBAO, VERB_DISABLE, "Failure [not allowed]\n");
+        let Err(DebloatError::Failed(detail)) = env.start(TAOBAO) else {
+            panic!("se esperaba un fallo");
+        };
+        assert!(detail.contains("No se pudo abrir la ventana"), "{detail}");
+        assert!(detail.contains("se ha quedado activada"), "{detail}");
+        assert_eq!(
+            env.sim.state_of(TAOBAO),
+            Some(PackageState {
+                installed: true,
+                disabled: false
+            })
+        );
+        let entry = &env.journal().changes()[0];
+        let ChangeStatus::Failed { detail: logged } = &entry.status else {
+            panic!("{:?}", entry.status);
+        };
+        assert!(logged.contains("se ha quedado activada"), "{logged}");
+    }
+
+    #[test]
+    fn old_crashes_before_the_round_do_not_raise_an_alert() {
+        let env = VivoEnv::new();
+        // Un crash de systemui anterior a la ronda, que ni está en la copia de esta ejecución.
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&crate::test_support::fx_in("crash", "systemui_java.txt")),
+        );
+        assert!(!env.snap.crash_log.contains("systemui"));
+        env.sim.accept_uninstall_prompt(TAOBAO);
+        // La primera lectura de un FakeRunner es la de fábrica (limpia): se gasta antes.
+        crash_baseline_now(&env.adb()).unwrap();
+        let baseline = crash_baseline_now(&env.adb()).unwrap();
+        assert!(baseline.contains("FATAL EXCEPTION"));
+        env.start(TAOBAO).unwrap();
+        env.finish(TAOBAO, false).unwrap();
+        let (pc, stop) = postcheck_phone_uninstalls(
+            &env.adb(),
+            &env.profile,
+            &env.snap,
+            &mut env.journal(),
+            &baseline,
+        );
+        assert!(pc.ok(), "{pc:?}");
+        assert_eq!(stop, None);
+        // Con la base de la copia (de antes del crash) sí saltaría: por eso hay base propia.
+        let (pc, _) = postcheck_phone_uninstalls(
+            &env.adb(),
+            &env.profile,
+            &env.snap,
+            &mut env.journal(),
+            &env.snap.crash_log,
+        );
+        assert!(!pc.ok());
+    }
+
+    #[test]
     fn phone_uninstall_accepted() {
         let env = VivoEnv::new();
         // Como en el Vivo real: la app está desactivada y hay que activarla antes.
@@ -2134,7 +2251,9 @@ pub(crate) mod tests {
         );
         assert_eq!(
             env.start(TAOBAO),
-            Err(DebloatError::Rejected(Rejection::NotInstalled))
+            Err(DebloatError::Failed(
+                "Esta app ya no está instalada en el móvil.".to_string()
+            ))
         );
         assert!(env.sim.writes().is_empty());
         assert!(env.journal().changes().is_empty());

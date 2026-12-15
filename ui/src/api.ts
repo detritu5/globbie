@@ -461,6 +461,8 @@ export const deviceState = () => invoke<ConnectionState>("device_state");
  * (src-tauri/src/commands.rs: `snapshot_error_es` y el «Conecta el móvil…» de `capture_backup`).
  * Deben mantenerse sincronizados con commands.rs (lo comprueba `backup_errors_match_the_ui_contract`).
  */
+/** Empieza el error de una desinstalación en el móvil cuando no se pudo escribir el historial. */
+export const JOURNAL_FAILED_PREFIX = "No se pudo escribir el historial en el PC";
 export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";
 export const NOT_READY_ERROR = "Conecta el móvil antes de hacer la copia";
 

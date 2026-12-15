@@ -206,6 +206,8 @@ pub(crate) struct PhoneSim {
     third_party_added: Mutex<BTreeSet<String>>,
     /// Apps cuya ventana de desinstalar «acepta» el usuario (el paquete desaparece).
     accepted_prompts: Mutex<BTreeSet<String>>,
+    /// Apps cuya ventana de desinstalar no llega a abrirse (`am start` falla).
+    failing_prompts: Mutex<BTreeSet<String>>,
 }
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
@@ -261,7 +263,13 @@ impl PhoneSim {
             installs: Mutex::new(VecDeque::new()),
             third_party_added: Mutex::new(BTreeSet::new()),
             accepted_prompts: Mutex::new(BTreeSet::new()),
+            failing_prompts: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// La ventana de desinstalar de `pkg` no se abre: `am start` sale con error.
+    pub(crate) fn fail_uninstall_prompt(&self, pkg: &str) {
+        self.failing_prompts.lock().unwrap().insert(pkg.to_string());
     }
 
     /// El usuario pulsará «Aceptar» en la ventana de desinstalar de `pkg`.
@@ -603,6 +611,12 @@ impl CommandRunner for PhoneSim {
             ["am", "force-stop", _] => CommandOutput::ok(""),
             ["am", "start", "-a", "android.intent.action.DELETE", "-d", target] => {
                 let pkg = target.strip_prefix("package:").unwrap_or(target);
+                if self.failing_prompts.lock().unwrap().contains(pkg) {
+                    return Ok(CommandOutput::fail(
+                        1,
+                        "Error: Activity class does not exist.\n",
+                    ));
+                }
                 if self.accepted_prompts.lock().unwrap().contains(pkg) {
                     if let Some(st) = self.state.lock().unwrap().get_mut(pkg) {
                         st.installed = false;

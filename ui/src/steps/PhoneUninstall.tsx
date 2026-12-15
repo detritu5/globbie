@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   DEVICE_LOST_PREFIX,
+  JOURNAL_FAILED_PREFIX,
   phoneUninstallFinish,
   phoneUninstallPoll,
   phoneUninstallPostcheck,
@@ -10,7 +11,7 @@ import {
 import LostPanel from "../components/LostPanel";
 import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { isAlertStop, useStore } from "../state/store";
+import { isAlertStop, useStore, type AlertStop } from "../state/store";
 
 /** Cada cuánto se mira si el usuario ya aceptó, y cuánto se espera antes de darla por saltada. */
 const POLL_MS = 2000;
@@ -81,11 +82,12 @@ function Summary({ rows }: { rows: Row[] }) {
  */
 export default function PhoneUninstall({
   apps,
-  onRunning,
+  onBlocking,
   onResult,
 }: {
   apps: PhoneApp[];
-  onRunning: (running: boolean) => void;
+  /** `true` mientras corre la tanda y si se perdió el móvil: no se puede seguir al siguiente paso. */
+  onBlocking: (blocking: boolean) => void;
   onResult: (pkg: string, result: ItemResult) => void;
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -93,6 +95,7 @@ export default function PhoneUninstall({
   const running = useRef(false);
   const dead = useRef(false);
   const wait = useRef<Wait | null>(null);
+  const lostRef = useRef(false);
 
   // Al salir de la pantalla no queda ningún temporizador ni se manda nada más al móvil.
   useEffect(() => {
@@ -150,14 +153,23 @@ export default function PhoneUninstall({
       };
     });
 
-  const lose = () => setPhase({ kind: "lost", message: t("phone.lost") });
+  const lose = () => {
+    lostRef.current = true;
+    setPhase({ kind: "lost", message: t("phone.lost") });
+  };
 
   const run = async () => {
     if (running.current) return;
     running.current = true;
-    onRunning(true);
+    onBlocking(true);
     useStore.getState().setWriting(true);
     const rows: Row[] = [];
+    // El historial no se pudo escribir: la tanda se para como la limpieza (parada de alerta).
+    let journalStop = false;
+    const journalFailed = (msg: string) => {
+      journalStop = true;
+      useStore.getState().raiseStop({ kind: "journal_failed", detail: msg });
+    };
     const record = (app: PhoneApp, r: ItemResult) => {
       rows.push(rowOf(app, r));
       onResult(app.package, r);
@@ -173,6 +185,10 @@ export default function PhoneUninstall({
           const msg = detail(e);
           if (dead.current) return;
           if (msg.startsWith(DEVICE_LOST_PREFIX)) return lose();
+          if (msg.startsWith(JOURNAL_FAILED_PREFIX)) {
+            journalFailed(msg);
+            break;
+          }
           record(app, { kind: "failed", detail: msg });
           continue;
         }
@@ -187,6 +203,10 @@ export default function PhoneUninstall({
           const msg = detail(e);
           if (dead.current) return;
           if (msg.startsWith(DEVICE_LOST_PREFIX)) return lose();
+          if (msg.startsWith(JOURNAL_FAILED_PREFIX)) {
+            journalFailed(msg);
+            break;
+          }
           record(app, { kind: "failed", detail: msg });
         }
       }
@@ -195,7 +215,12 @@ export default function PhoneUninstall({
       try {
         const check = await phoneUninstallPostcheck();
         if (dead.current) return;
+        // Una alerta roja del móvil pesa más que el aviso del historial.
         if (isAlertStop(check.stopped)) useStore.getState().raiseStop(check.stopped, check.batch ?? undefined);
+        else if (journalStop && check.batch !== null) {
+          const st = useStore.getState().lastStop;
+          if (st) useStore.getState().raiseStop(st.stop as AlertStop, check.batch);
+        }
         if (check.stopped?.kind === "device_lost" || check.stopped?.kind === "wrong_device") return lose();
         setPhase({ kind: "done", rows });
       } catch (e) {
@@ -207,7 +232,7 @@ export default function PhoneUninstall({
     } finally {
       running.current = false;
       useStore.getState().setWriting(false);
-      if (!dead.current) onRunning(false);
+      if (!dead.current) onBlocking(lostRef.current);
     }
   };
 

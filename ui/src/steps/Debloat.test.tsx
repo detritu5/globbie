@@ -702,3 +702,46 @@ test("Intermedio ve en el plan que se desinstala en el móvil", async () => {
   expect((await screen.findAllByText("Se desinstala en el móvil")).length).toBe(2);
   expect(screen.getAllByText("am start -a android.intent.action.DELETE -d package:com.taobao.taobao")).toHaveLength(1);
 });
+
+test("un fallo del historial al abrir la ventana para la tanda como la limpieza", async () => {
+  await applyPhoneApps();
+  vi.mocked(api.phoneUninstallStart).mockRejectedValueOnce(`${api.JOURNAL_FAILED_PREFIX}: disco lleno`);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  expect(
+    await screen.findByText(
+      "No se pudo guardar el historial de cambios. No reinicies el móvil: restaura todo y exporta los registros.",
+    ),
+  ).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toMatchObject({ stop: { kind: "journal_failed" } });
+  // No sigue con la otra app ni se enseña como un simple «con error».
+  expect(api.phoneUninstallStart).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/con error/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con las notificaciones" })).not.toBeInTheDocument();
+  expect(useStore.getState().writing).toBe(false);
+});
+
+test("un fallo del historial al cerrar una app también para la tanda", async () => {
+  await applyPhoneApps();
+  vi.mocked(api.phoneUninstallFinish).mockRejectedValueOnce(`${api.JOURNAL_FAILED_PREFIX}: disco lleno`);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  await waitFor(() => expect(useStore.getState().lastStop).toMatchObject({ stop: { kind: "journal_failed" } }));
+  expect(api.phoneUninstallStart).toHaveBeenCalledTimes(1);
+  // Lo ya mandado se comprueba antes de parar.
+  expect(api.phoneUninstallPostcheck).toHaveBeenCalledTimes(1);
+});
+
+test("con el móvil perdido no se puede continuar a las notificaciones", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  vi.mocked(api.phoneUninstallPoll).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`);
+  await tickPoll();
+  expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar con las notificaciones" })).toBeDisabled();
+});

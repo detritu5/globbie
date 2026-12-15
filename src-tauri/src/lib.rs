@@ -38,6 +38,7 @@ pub fn run() {
                 data_root,
                 snapshot: Mutex::new(None),
                 last_postcheck: Mutex::new(None),
+                phone_baseline: Mutex::new(None),
                 write_lock: Mutex::new(()),
                 last_installs: Mutex::new(Default::default()),
                 progress_lock: Mutex::new(()),

@@ -53,6 +53,9 @@ pub struct AppState {
     pub snapshot: Mutex<Option<Snapshot>>,
     /// Última comprobación del móvil de la sesión, tras limpiar o restaurar.
     pub last_postcheck: Mutex<Option<PostCheck>>,
+    /// Registro de crashes tomado al empezar la tanda de desinstalaciones en el móvil: con él
+    /// se compara su post-check (no con el de la copia, que puede ser muy anterior).
+    pub phone_baseline: Mutex<Option<String>>,
     /// Solo una limpieza o restauración a la vez.
     pub write_lock: Mutex<()>,
     /// Último resultado de instalar cada app (por número de serie y luego por id del catálogo).
@@ -78,6 +81,7 @@ impl AppState {
             // Otro móvil: la copia y la comprobación del anterior no valen para este.
             *self.snapshot.lock().unwrap() = None;
             *self.last_postcheck.lock().unwrap() = None;
+            *self.phone_baseline.lock().unwrap() = None;
         }
         *slot = SessionSlot {
             serial: Some(serial.to_string()),

@@ -248,7 +248,7 @@
   "rejection.untouchable": "Es una pieza vital del sistema: no se toca nunca.",
   "rejection.not_in_profile": "No está en la lista de apps que Globbie sabe quitar.",
   "rejection.keep_tier": "Es una app que conviene dejar tal cual.",
-  "rejection.wrong_action": "Esta app solo se puede desactivar, no quitar del todo.",
+  "rejection.wrong_action": "Esta app no se puede quitar de esa forma.",
   "rejection.not_in_original": "Esta app no estaba en el móvil cuando se hizo la copia de seguridad.",
   "rejection.appfilter_only_disable": "El filtro de instalación de Vivo solo se puede desactivar, nunca quitar.",
   "rejection.no_other_browser": "Es tu único navegador: primero instala otro navegador y vuelve a intentarlo.",

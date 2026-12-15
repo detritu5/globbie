@@ -64,7 +64,7 @@ impl Rejection {
             Rejection::Untouchable => "Es una pieza vital del sistema: no se toca nunca.",
             Rejection::NotInProfile => "No está en la lista de apps que Globbie sabe quitar.",
             Rejection::KeepTier => "Es una app que conviene dejar tal cual.",
-            Rejection::WrongAction => "Esta app solo se puede desactivar, no quitar del todo.",
+            Rejection::WrongAction => "Esta app no se puede quitar de esa forma.",
             Rejection::NotInOriginal => {
                 "Esta app no estaba en el móvil cuando se hizo la copia de seguridad."
             }
