@@ -20,6 +20,8 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 - Globbie **nunca** quita el filtro de instalación de Vivo (`com.vivo.appfilter`): solo lo congela. Y no toca nunca el instalador de paquetes de Android.
 - Las piezas vitales del sistema están protegidas en todos los niveles.
 
+**Ojo con los números:** los apartados de esta guía (1, 2, 3…) no coinciden con los pasos de Globbie. Cada apartado dice en su título qué paso de la app prueba; por ejemplo, el apartado 5 es el paso 6, «Limpieza». Cuando la guía dice «paso N», habla siempre del paso de la barra lateral.
+
 **Regla de oro:** no reinicies el móvil hasta que el informe final diga «Todo en orden. Ya puedes reiniciar el móvil.». Si algo va mal, restaura antes de reiniciar.
 
 ## 1. Antes de empezar
@@ -41,10 +43,10 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 
 1. Globbie lee el móvil («Leyendo el móvil para ver qué apps faltan…») y enseña el bloque **Herramientas** («Estas apps vienen de sus páginas oficiales de GitHub.»).
 2. Las que ya tienes (InstallerX Revived, Shevery, Canta, Hail, Aurora) salen con la etiqueta «Ya instalada». Comprueba que ese es el caso. Si alguna sale «Instalada pero desactivada», anótalo.
-3. Las que faltan (por ejemplo SolCube, MiCTS, Bada, ShizuWall, Obtainium, aShell You, LocalSend) vienen marcadas por defecto. Desmarca las que no quieras.
+3. Las que faltan (por ejemplo SolCube, MiCTS, Bada, ShizuWall, Obtainium, aShell You, LocalSend) vienen marcadas por defecto. Desmarca las que no quieras. La fila «MiCTS + VISTrigger» son **dos apps**: Globbie las instala una detrás de otra, así que el móvil te puede pedir confirmar **dos veces** para esa fila. Si una llega y la otra no, la fila sale como fallida; la que sí llegó queda en el historial y se puede deshacer.
 4. Pulsa **Descargar e instalar**. Verás «Descargando: N %» y luego «Instalando…». **Mira el móvil**: el Vivo te puede pedir que confirmes cada instalación en pantalla. Confirma cada una. Si no tocas nada, esa app sale con el aviso «Sin confirmar en el móvil: hay que pulsar «Instalar» en la ventana que aparece en el teléfono. Puedes volver a intentarlo.», Globbie sigue con la siguiente y no se congela: anótalo y repite después.
 5. Si una app falla («Ha fallado» o un aviso en rojo), anota el nombre y el motivo y sigue: las demás no se paran.
-6. **Apps opcionales.** Solo se instalan si las marcas. En **Grabación de llamadas** hay «Ninguna», ShizuCallRecorder y, en Avanzado, CallVault; son excluyentes. Antes de instalar una grabadora hay que marcar «Entiendo y acepto» (grabar llamadas sin avisar puede ser ilegal). Como ShizuCallRecorder ya la tienes, no hace falta que instales nada aquí; solo comprueba que sale como ya instalada.
+6. **Apps opcionales.** Solo se instalan si las marcas. En **Grabación de llamadas** hay «Ninguna», ShizuCallRecorder y, en Avanzado, CallVault; son excluyentes. Antes de instalar una grabadora hay que marcar «Entiendo y acepto» (grabar llamadas sin avisar puede ser ilegal). Como ShizuCallRecorder ya la tienes, no hace falta que instales nada aquí; solo comprueba que sale como ya instalada. **Si ShizuCallRecorder no sale como instalada** (por ejemplo, si la quitaste), anótalo; puedes elegirla, marcar «Entiendo y acepto» e instalarla aquí, o dejar «Ninguna» y seguir.
 7. **Apps de Google.** Aquí hay un aviso: «Para instalar las apps de Google primero hay que activar los servicios de Google en el móvil.». Pulsa la guía y, en el móvil, ve a Ajustes › Cuentas y sincronización y activa Gestión de servicios básicos de Google (Basic Google Services). Globbie lo detecta solo; cuando termine, pulsa «Ya lo he activado».
 8. Con los servicios activados aparece «Se instalan desde Play Store en el móvil.». Pulsa «Abrir en Play Store» en la app que quieras: se abre la ficha en el móvil y Globbie espera («Esperando a que se instale…»). Pulsa **Instalar** en el móvil. Si Globbie no la ve a tiempo, sale «No la veo instalada todavía» y puedes pulsar «Volver a comprobar». Anota si alguna de Google no se deja instalar.
 9. **Arrastrar un archivo.** En el bloque «Instalar un archivo» («Suelta aquí un archivo .apk, .apkm o .apks para instalarlo»), arrastra el `.apk` o `.apkm` real que preparaste. **Esto solo se ha probado con una simulación**, así que dime si funcionó o no, y qué pantalla de confirmación salió en el móvil.
@@ -68,7 +70,7 @@ Antes de seguir, haz esta prueba corta. Sirve para comprobar que el segundo inte
 1. En la barra lateral pulsa **Restaurar e historial**.
 2. Busca el último lote (el del paso 5, «Lote N · fecha») y pulsa **Deshacer este lote**.
 3. Debe salir «Restaurados N cambios.» y «El móvil ha pasado la comprobación después de restaurar.». Cada ajuste pasa a «Restaurado».
-4. Pulsa **Cerrar el historial**, vuelve al paso 5 y pulsa **Aplicar los cambios** otra vez. Debe volver a salir «Hecho».
+4. Pulsa **Cerrar el historial**. Globbie vuelve solo a la pantalla del paso 5 y lee otra vez el móvil (no hace falta tocar la barra lateral, que no se puede pulsar). Verás otra vez «Cambios que se van a hacer»: pulsa **Aplicar los cambios**. Debe volver a salir «Hecho».
 5. Abre otra vez **Restaurar e historial** y pulsa **Deshacer este lote** de nuevo. Debe restaurar al mismo valor de la copia original, no a un valor intermedio. Si algo no cuadra, anótalo y exporta los registros.
 6. Vuelve a **Aplicar los cambios** para dejarlo aplicado y sigue.
 
@@ -94,19 +96,19 @@ Tienes 21 apps que Android no deja ni desactivar (el móvil responde "Cannot dis
 
 ### 5.3 Desinstalar en el móvil (las apps chinas de /data/preload)
 
-Las 43 apps chinas que siguen **desactivadas** no se pueden quitar desde el PC (OriginOS 7 lo rechaza). Globbie abre en el móvil la ventana de Android para desinstalarlas y **tú pulsas «Aceptar»** en cada una. Un app desactivada no es el final: este bloque debe ofrecer las 43.
+Las 43 apps chinas que siguen **desactivadas** no se pueden quitar desde el PC (OriginOS 7 lo rechaza). Globbie abre en el móvil la ventana de Android para desinstalarlas y **tú pulsas «Aceptar»** en cada una. Una app desactivada no es el final: este bloque debe ofrecer las 43.
 
 1. Debajo de los resultados aparece el bloque **Desinstalar en el móvil (N apps)**. **Comprueba que N es 43** (o muy cerca; iQiyi ya está desinstalada). Anota el número real.
 2. Lee el aviso: «Estas apps chinas de fábrica no se dejan quitar desde el PC. Globbie abre en el móvil la ventana de Android para desinstalarlas y tú solo pulsas «Aceptar» en cada una. Si no la aceptas, la app se queda desactivada.».
 
 **Antes del lote completo, prueba con UNA sola app y comprueba que vuelve:**
 
-3. Pulsa **Empezar**. Globbie abre la primera app en el móvil y muestra «Pulsa «Aceptar» en el móvil para desinstalar {nombre}». Acepta **solo la primera**. Debe pasar a «Desinstalada en el móvil». Para las demás, pulsa **Saltar esta app** (se quedan desactivadas) o espera 60 segundos («Si no la aceptas en 60 segundos, Globbie sigue con la siguiente y deja esta desactivada.»). Si el móvil tarda en reflejarlo, pulsa «Ya lo he aceptado».
-4. Termina este ciclo con una sola desinstalada. Verás el resumen («1 desinstalada en el móvil», «N desactivadas»).
+3. Pulsa **Empezar**. Globbie abre la primera app en el móvil y muestra «Pulsa «Aceptar» en el móvil para desinstalar {nombre}». Acepta **solo la primera**. Si el móvil tarda en reflejarlo, pulsa «Ya lo he aceptado». Globbie pasa a la segunda app.
+4. En la segunda, **no** pulses nada en el móvil: pulsa **Parar aquí** en Globbie. Esa app se queda desactivada, Globbie comprueba que el móvil sigue bien y termina. Las demás ni se abren. Verás el resumen («1 desinstalada en el móvil», «1 desactivada») y debajo «Siguen instaladas N apps. Puedes volver a intentarlo:» con la lista y el botón **Empezar**. (Otras formas de no aceptar una app: **Saltar esta app**, que sigue con la siguiente, o esperar 60 segundos: «Si no la aceptas en 60 segundos, Globbie sigue con la siguiente y deja esta desactivada.».)
 5. Ve a **Restaurar e historial** y deshaz **solo esa app** con el botón **Deshacer** de su fila. Después **comprueba en el móvil** (Ajustes › Aplicaciones, o la V-Appstore) si la app ha vuelto.
 6. **Si NO vuelve:** es posible, porque Android a veces ya no conserva su instalador. Entonces Globbie lo dice y hay que **instalarla desde la V-Appstore** del propio móvil. Anota qué app era y si la V-Appstore la tenía. Con esto sabrás qué esperar del lote completo.
-7. Si la prueba de una sola app ha ido bien (o has entendido qué pasa si no vuelve), vuelve al paso 6 y repite **Empezar**, esta vez aceptando **«Aceptar» en todas** las ventanas. Son muchas: ve despacio.
-8. Al final verás el resumen con las desinstaladas, desactivadas y con error. Después «Comprobando que el móvil sigue bien…». Debe pasar sin alerta.
+7. Si la prueba de una sola app ha ido bien (o has entendido qué pasa si no vuelve), pulsa **Cerrar el historial**. Globbie vuelve solo al paso 6 y lee el móvil otra vez. Pulsa **Empezar**, esta vez pulsando **«Aceptar» en todas** las ventanas del móvil. Son muchas: ve despacio. Globbie comprueba el móvil cada 8 apps («Comprobando que el móvil sigue bien…»); si quieres descansar, pulsa **Parar aquí** y, cuando quieras, **Empezar** en la lista de las que siguen instaladas.
+8. Al final verás el resumen con las desinstaladas, desactivadas y con error. Después «Comprobando que el móvil sigue bien…». Debe pasar sin alerta. Si alguna sigue instalada, sale en «Siguen instaladas…» con el botón **Empezar** para volver a intentarlo solo con esas.
 9. **Comprueba en el móvil** que sigue funcionando normal: llamadas, cámara, teclado, notificaciones de WhatsApp. **No reinicies.**
 
 Cuando todo esté bien, pulsa **Continuar con las notificaciones**.
