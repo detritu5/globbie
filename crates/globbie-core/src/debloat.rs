@@ -128,7 +128,9 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
             } else if !lists.all.contains(pkg)
                 || (*action == Action::Disable && lists.disabled.contains(pkg))
                 // Desactivado ya antes de Globbie: se deja así, aunque la acción sea quitar.
-                || ctx.original.is_some_and(|o| o.packages.disabled.contains(pkg))
+                // Las de `/data/preload` no: se quieren desinstaladas, esté como esté.
+                || (*action != Action::UninstallOnPhone
+                    && ctx.original.is_some_and(|o| o.packages.disabled.contains(pkg)))
             {
                 ItemStatus::AlreadyDone
             } else {
@@ -1976,6 +1978,33 @@ pub(crate) mod tests {
         assert_eq!(it.status, ItemStatus::Proposed { selected: true });
         assert!(it.command.contains("android.intent.action.DELETE"));
         assert!(it.undo.contains("install-existing"));
+    }
+
+    #[test]
+    fn preload_app_disabled_in_the_original_is_still_offered() {
+        let mut env = VivoEnv::new();
+        // La copia original ya la tiene desactivada, y en el móvil sigue instalada y desactivada.
+        env.snap.packages.disabled.insert(TAOBAO.into());
+        env.sim.set_state(TAOBAO, disabled());
+        let plan = plan_debloat(&env.ctx(), Level::Novato);
+        assert_eq!(
+            item(&plan, TAOBAO).status,
+            ItemStatus::Proposed { selected: true }
+        );
+        let out = env.apply(&[TAOBAO]);
+        assert_eq!(result(&out, TAOBAO), &ItemResult::WaitingOnPhone);
+        // Lo que ya no está instalado sí cuenta como quitado.
+        env.sim.set_state(
+            TAOBAO,
+            PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        env.snap.packages.all.remove(TAOBAO);
+        env.snap.packages.uninstalled_user0.insert(TAOBAO.into());
+        let plan = plan_debloat(&env.ctx(), Level::Novato);
+        assert_eq!(item(&plan, TAOBAO).status, ItemStatus::AlreadyDone);
     }
 
     #[test]
