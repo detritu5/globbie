@@ -925,7 +925,7 @@ pub fn start_phone_uninstall(
         package: package.to_string(),
     };
     let detail = match adb.shell_write(&prompt) {
-        Ok(out) if out.exit_code == Some(0) && !out.stdout.contains("Error") => return Ok(()),
+        Ok(out) if Adb::am_start_ok(&out) => return Ok(()),
         Ok(out) => format!(
             "No se pudo abrir la ventana de desinstalar: {}",
             detail_of(&[out.stdout, out.stderr])
@@ -2175,6 +2175,23 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(env.sim.state_of(TAOBAO), Some(disabled()));
+        assert!(matches!(
+            env.journal().changes()[0].status,
+            ChangeStatus::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_prompt_error_on_stderr_with_exit_code_0_is_a_failure() {
+        let env = VivoEnv::new();
+        let prompt = format!("am start -a android.intent.action.DELETE -d package:{TAOBAO}");
+        let mut out = CommandOutput::ok("Starting: Intent { act=android.intent.action.DELETE }\n");
+        out.stderr = "Error: Activity not started, unable to resolve Intent\n".into();
+        env.sim.answer_write(&prompt, out);
+        let Err(DebloatError::Failed(detail)) = env.start(TAOBAO) else {
+            panic!("se esperaba un fallo");
+        };
+        assert!(detail.contains("No se pudo abrir la ventana"), "{detail}");
         assert!(matches!(
             env.journal().changes()[0].status,
             ChangeStatus::Failed { .. }

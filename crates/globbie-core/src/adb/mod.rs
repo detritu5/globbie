@@ -152,6 +152,12 @@ impl<'a> Adb<'a> {
         })
     }
 
+    /// ¿Abrió `am start` la pantalla? Android sale con código 0 aunque no encuentre la
+    /// actividad, y lo dice con «Error» en la salida normal o en la de errores.
+    pub(crate) fn am_start_ok(out: &CommandOutput) -> bool {
+        out.exit_code == Some(0) && !out.stdout.contains("Error") && !out.stderr.contains("Error")
+    }
+
     /// Única vía de escritura a `adb shell`: una orden tipada de `WriteCommand`, ya validada.
     /// Devuelve la salida aunque el código no sea 0: quien llama decide leyendo el estado real.
     pub(crate) fn shell_write(&self, cmd: &WriteCommand) -> Result<CommandOutput, AdbError> {

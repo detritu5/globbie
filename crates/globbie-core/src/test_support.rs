@@ -208,6 +208,8 @@ pub(crate) struct PhoneSim {
     accepted_prompts: Mutex<BTreeSet<String>>,
     /// Apps cuya ventana de desinstalar no llega a abrirse (`am start` falla).
     failing_prompts: Mutex<BTreeSet<String>>,
+    /// Escrituras con respuesta fija (no cambian nada en el móvil).
+    answers: Mutex<BTreeMap<String, CommandOutput>>,
 }
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
@@ -264,6 +266,7 @@ impl PhoneSim {
             third_party_added: Mutex::new(BTreeSet::new()),
             accepted_prompts: Mutex::new(BTreeSet::new()),
             failing_prompts: Mutex::new(BTreeSet::new()),
+            answers: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -313,6 +316,14 @@ impl PhoneSim {
     /// La orden de escritura `shell_args` sale bien pero no cambia nada.
     pub(crate) fn swallow_write(&self, shell_args: &str) {
         self.swallow.lock().unwrap().insert(shell_args.to_string());
+    }
+
+    /// La escritura `shell_args` responde siempre `out` y no cambia nada.
+    pub(crate) fn answer_write(&self, shell_args: &str, out: CommandOutput) {
+        self.answers
+            .lock()
+            .unwrap()
+            .insert(shell_args.to_string(), out);
     }
 
     /// Pone a mano el valor de un ajuste (`None` = sin valor).
@@ -515,6 +526,11 @@ impl CommandRunner for PhoneSim {
         }
         if is_write && self.swallow.lock().unwrap().contains(shell) {
             return Ok(CommandOutput::ok(""));
+        }
+        if is_write {
+            if let Some(out) = self.answers.lock().unwrap().get(shell) {
+                return Ok(out.clone());
+            }
         }
         let out = match argv.as_slice() {
             ["settings", "get", ns, key]

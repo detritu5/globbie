@@ -94,10 +94,10 @@ pub fn open_on_phone(adb: &Adb, o: &OpenOnPhone) -> Result<(), String> {
         package: o.package.clone(),
     };
     match adb.shell_write(&cmd) {
-        Ok(out) if out.exit_code == Some(0) => Ok(()),
+        Ok(out) if Adb::am_start_ok(&out) => Ok(()),
         Ok(out) => Err(format!(
             "No se pudo abrir la pantalla en el móvil: {}",
-            out.stderr.trim()
+            crate::debloat::detail_of(&[out.stdout, out.stderr])
         )),
         Err(e) => Err(e.to_string()),
     }
@@ -259,5 +259,33 @@ mod tests {
         };
         assert!(open_on_phone(&a, &bad).is_err());
         assert_eq!(sim.calls().len(), before, "no debe llegar nada a adb");
+    }
+
+    #[test]
+    fn an_error_printed_by_am_start_is_a_failure_even_with_exit_code_0() {
+        let open = OpenOnPhone {
+            action: "android.settings.TTS_SETTINGS".into(),
+            package: None,
+        };
+        let cmd = "am start -a android.settings.TTS_SETTINGS";
+        for (stdout, stderr) in [
+            (
+                "Starting: Intent { act=android.settings.TTS_SETTINGS }\n",
+                "Error: Activity not started, unable to resolve Intent\n",
+            ),
+            (
+                "Error: Activity not started, unable to resolve Intent\n",
+                "",
+            ),
+        ] {
+            let sim = sim();
+            let a = adb(&sim);
+            let mut out = crate::runner::CommandOutput::ok(stdout);
+            out.stderr = stderr.into();
+            sim.answer_write(cmd, out);
+            let err = open_on_phone(&a, &open).unwrap_err();
+            assert!(err.contains("No se pudo abrir la pantalla"), "{err}");
+            assert!(err.contains("unable to resolve Intent"), "{err}");
+        }
     }
 }

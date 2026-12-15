@@ -148,6 +148,17 @@ test("play_store_button_polls_until_installed", async () => {
   expect(api.packageInstalled).toHaveBeenCalledTimes(2);
 });
 
+test("play_store_that_does_not_open_says_so_and_does_not_wait", async () => {
+  vi.mocked(api.openPlayStore).mockRejectedValue(
+    "No se pudo abrir Play Store en el móvil: Error: Activity not started, unable to resolve Intent",
+  );
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir en Play Store" }));
+  expect(await screen.findByText(/No se pudo abrir Play Store en el móvil/)).toBeInTheDocument();
+  expect(screen.queryByText("Esperando a que se instale…")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Abrir en Play Store" })).toBeInTheDocument();
+});
+
 test("play_store_polling_gives_up_after_five_minutes_and_can_retry", async () => {
   vi.mocked(api.openPlayStore).mockResolvedValue();
   vi.mocked(api.packageInstalled).mockResolvedValue(false);

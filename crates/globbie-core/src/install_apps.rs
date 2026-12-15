@@ -795,10 +795,10 @@ pub fn open_in_play_store(
         package: package.to_string(),
     };
     match adb.shell_write(&cmd) {
-        Ok(out) if out.exit_code == Some(0) => Ok(()),
+        Ok(out) if Adb::am_start_ok(&out) => Ok(()),
         Ok(out) => Err(format!(
             "No se pudo abrir Play Store en el móvil: {}",
-            out.stderr.trim()
+            crate::debloat::detail_of(&[out.stdout, out.stderr])
         )),
         Err(e) => Err(e.to_string()),
     }
@@ -1672,6 +1672,20 @@ mod tests {
             open_in_play_store(&adb, &catalog, &snapshot, "com.android.chrome"),
             Err("Falta Play Store: instálala desde la V-Appstore".to_string())
         );
+    }
+
+    #[test]
+    fn play_store_that_does_not_open_is_a_failure_even_with_exit_code_0() {
+        let (sim, mut snapshot) = google_sim();
+        let catalog = parse_catalog(&vivo_profile().apps).unwrap();
+        let adb = Adb::new(&sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        snapshot.packages.disabled.remove("com.google.android.gms");
+        let mut out = CommandOutput::ok("Starting: Intent { act=android.intent.action.VIEW }\n");
+        out.stderr = "Error: Activity not started, unable to resolve Intent\n".into();
+        sim.answer_write(MARKET_CHROME, out);
+        let err = open_in_play_store(&adb, &catalog, &snapshot, "com.android.chrome").unwrap_err();
+        assert!(err.contains("No se pudo abrir Play Store"), "{err}");
+        assert!(err.contains("unable to resolve Intent"), "{err}");
     }
 
     #[test]
