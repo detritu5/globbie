@@ -847,6 +847,9 @@ pub fn start_phone_uninstall(
     if ctx.original.is_some_and(|o| o.serial != serial) {
         return Err(DebloatError::WrongDevice);
     }
+    // La interfaz cierra cada app antes de abrir la siguiente: lo que siga en `Pending` es de
+    // una tanda que se cortó, y se cierra antes de empezar.
+    reconcile_phone_uninstalls(adb, ctx, journal)?;
     // El verificador mira el estado real del móvil, no la copia.
     let fresh = ctx.current.refreshed(adb).map_err(read_error)?;
     let ctx = &WriteContext {
@@ -982,20 +985,77 @@ pub fn finish_phone_uninstall(
     package: &str,
     gave_up: bool,
 ) -> Result<ItemResult, DebloatError> {
-    let mut entry = journal
+    let mut pending: Vec<ChangeEntry> = pending_phone_uninstalls(journal)
+        .into_iter()
+        .filter(|c| c.package == package)
+        .collect();
+    let mut entry = pending.pop().ok_or_else(|| {
+        DebloatError::Failed(format!(
+            "No hay ninguna desinstalación empezada de {package}."
+        ))
+    })?;
+    let result = finish_entry(adb, ctx, journal, &mut entry, gave_up);
+    // Las que quedaron de antes (se perdió el móvil con la ventana abierta) se cierran igual:
+    // el estado del móvil es uno solo.
+    if entry.status != ChangeStatus::Pending {
+        for mut old in pending {
+            old.status = entry.status.clone();
+            journal
+                .record_change(&old)
+                .map_err(|e| DebloatError::JournalFailed(e.to_string()))?;
+        }
+    }
+    result
+}
+
+/// Desinstalaciones en el móvil que siguen en `Pending`, de la más antigua a la más nueva.
+fn pending_phone_uninstalls(journal: &Journal) -> Vec<ChangeEntry> {
+    let mut v: Vec<ChangeEntry> = journal
         .changes()
         .into_iter()
-        .filter(|c| {
-            c.package == package
-                && c.action == Action::UninstallOnPhone
-                && c.status == ChangeStatus::Pending
-        })
-        .max_by_key(|c| c.id)
-        .ok_or_else(|| {
-            DebloatError::Failed(format!(
-                "No hay ninguna desinstalación empezada de {package}."
-            ))
-        })?;
+        .filter(|c| c.action == Action::UninstallOnPhone && c.status == ChangeStatus::Pending)
+        .collect();
+    v.sort_by_key(|c| c.id);
+    v
+}
+
+/// Cierra, con el estado real del móvil, las desinstalaciones en el móvil que quedaron en
+/// `Pending` (se perdió el móvil o se cerró Globbie con la ventana abierta): si la app ya no está,
+/// hecha; si sigue, se vuelve a desactivar como al saltarla (verificador, orden y lectura del
+/// estado real). Devuelve lo que pasó con cada app; una que no se pudo cerrar queda anotada
+/// como fallida en el historial y no frena a las demás. Sin móvil o sin historial, error.
+pub fn reconcile_phone_uninstalls(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+) -> Result<Vec<(String, ItemResult)>, DebloatError> {
+    let mut packages: Vec<String> = Vec::new();
+    for c in pending_phone_uninstalls(journal) {
+        if !packages.contains(&c.package) {
+            packages.push(c.package);
+        }
+    }
+    let mut out = Vec::new();
+    for package in packages {
+        match finish_phone_uninstall(adb, ctx, journal, &package, true) {
+            Ok(r) => out.push((package, r)),
+            Err(e @ (DebloatError::DeviceLost | DebloatError::JournalFailed(_))) => return Err(e),
+            Err(e) => out.push((package, ItemResult::Failed(e.message_es()))),
+        }
+    }
+    Ok(out)
+}
+
+/// `finish_phone_uninstall` para una entrada concreta.
+fn finish_entry(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    entry: &mut ChangeEntry,
+    gave_up: bool,
+) -> Result<ItemResult, DebloatError> {
+    let package = entry.package.clone();
+    let package = package.as_str();
     let state = adb.package_state(package).map_err(read_error)?;
     let record = |journal: &mut Journal, entry: &mut ChangeEntry, status: ChangeStatus| {
         entry.status = status;
@@ -1007,7 +1067,7 @@ pub fn finish_phone_uninstall(
     if !state.installed {
         record(
             journal,
-            &mut entry,
+            entry,
             ChangeStatus::Done {
                 after: state,
                 fallback: false,
@@ -1025,7 +1085,7 @@ pub fn finish_phone_uninstall(
     if state.disabled {
         record(
             journal,
-            &mut entry,
+            entry,
             ChangeStatus::Done {
                 after: state,
                 fallback: true,
@@ -1047,7 +1107,7 @@ pub fn finish_phone_uninstall(
         let detail = r.message_es().to_string();
         return Err(fail_entry(
             journal,
-            &mut entry,
+            entry,
             detail,
             DebloatError::Rejected(r),
         ));
@@ -1060,12 +1120,12 @@ pub fn finish_phone_uninstall(
         Attempt::Lost => Err(DebloatError::DeviceLost),
         Attempt::Unreadable(e) => {
             let err = DebloatError::Failed(e.clone());
-            Err(fail_entry(journal, &mut entry, e, err))
+            Err(fail_entry(journal, entry, e, err))
         }
         Attempt::State(after) if after.installed && after.disabled => {
             record(
                 journal,
-                &mut entry,
+                entry,
                 ChangeStatus::Done {
                     after,
                     fallback: true,
@@ -1082,7 +1142,7 @@ pub fn finish_phone_uninstall(
             };
             record(
                 journal,
-                &mut entry,
+                entry,
                 ChangeStatus::Failed {
                     detail: detail.clone(),
                 },
@@ -2334,6 +2394,87 @@ pub(crate) mod tests {
         ));
         assert_eq!(env.start(TAOBAO), Err(DebloatError::DeviceLost));
         assert_eq!(env.journal().changes()[0].status, ChangeStatus::Pending);
+    }
+
+    #[test]
+    fn a_pending_phone_uninstall_left_by_a_lost_phone_is_closed_from_the_real_state() {
+        let env = VivoEnv::new();
+        // Dos `Pending` de una tanda cortada (el segundo escrito a mano: `start` ya cierra los
+        // viejos).
+        env.sim.set_state(TAOBAO, disabled());
+        env.start(TAOBAO).unwrap();
+        let mut journal = env.journal();
+        let mut vhome = journal.changes()[0].clone();
+        vhome.id = journal.next_id();
+        vhome.package = VHOME.into();
+        journal.record_change(&vhome).unwrap();
+        // Mientras, el usuario aceptó la de Taobao; la de Vivo Smart Remote sigue instalada.
+        env.sim.set_state(
+            TAOBAO,
+            PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        let closed = reconcile_phone_uninstalls(&env.adb(), &env.ctx(), &mut journal).unwrap();
+        assert_eq!(
+            closed,
+            [
+                (TAOBAO.to_string(), ItemResult::UninstalledOnPhone),
+                (VHOME.to_string(), ItemResult::SkippedOnPhone),
+            ]
+        );
+        // La que sigue se ha vuelto a desactivar por el camino de siempre.
+        assert_eq!(env.sim.state_of(VHOME), Some(disabled()));
+        let changes = env.journal().changes();
+        assert!(changes.iter().all(|c| c.status != ChangeStatus::Pending));
+        assert!(debloat_gate(&env.journal()).open);
+        // Sin nada pendiente no hace nada.
+        let before = env.sim.writes().len();
+        let again = reconcile_phone_uninstalls(&env.adb(), &env.ctx(), &mut env.journal()).unwrap();
+        assert!(again.is_empty());
+        assert_eq!(env.sim.writes().len(), before);
+    }
+
+    #[test]
+    fn finishing_closes_every_pending_entry_of_the_app() {
+        let env = VivoEnv::new();
+        env.sim.lose_on(&format!(
+            "am start -a android.intent.action.DELETE -d package:{TAOBAO}"
+        ));
+        assert_eq!(env.start(TAOBAO), Err(DebloatError::DeviceLost));
+        env.sim.set_state(
+            TAOBAO,
+            PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        // Un `Pending` viejo y uno de ahora (escritos a mano: el simulador sigue «perdido»).
+        let mut journal = env.journal();
+        let mut second = journal.changes()[0].clone();
+        second.id = journal.next_id();
+        journal.record_change(&second).unwrap();
+        assert_eq!(
+            env.finish(TAOBAO, false),
+            Ok(ItemResult::UninstalledOnPhone)
+        );
+        let changes = env.journal().changes();
+        assert_eq!(changes.len(), 2);
+        assert!(changes.iter().all(|c| c.status != ChangeStatus::Pending));
+    }
+
+    #[test]
+    fn starting_a_round_first_closes_what_an_earlier_one_left_pending() {
+        let env = VivoEnv::new();
+        env.start(VHOME).unwrap();
+        // Se perdió el móvil y luego se empieza otra tanda con otra app.
+        env.start(TAOBAO).unwrap();
+        let changes = env.journal().changes();
+        let vhome: Vec<_> = changes.iter().filter(|c| c.package == VHOME).collect();
+        assert_eq!(vhome.len(), 1);
+        assert!(matches!(vhome[0].status, ChangeStatus::Done { .. }));
+        assert_eq!(env.sim.state_of(VHOME), Some(disabled()));
     }
 
     #[test]

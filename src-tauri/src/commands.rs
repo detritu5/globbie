@@ -653,13 +653,16 @@ fn remember_postcheck(st: &AppState, stopped: Option<&StopReason>, checked: Opti
 }
 
 /// Plan de limpieza del paso 6 para el nivel guardado en los ajustes, con el estado real del
-/// móvil (solo lecturas): tras aplicar, lo ya quitado sale como «Ya estaba quitado».
+/// móvil: tras aplicar, lo ya quitado sale como «Ya estaba quitado». Solo lee, salvo una cosa:
+/// antes cierra las desinstalaciones en el móvil que quedaron a medias (ver
+/// `close_stale_phone_uninstalls`).
 #[tauri::command]
 pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
     blocking(&app, |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Debloat);
         let d = debloat_inputs(&st)?;
+        close_stale_phone_uninstalls(&st, &d);
         let current = refresh_current(&st, &d.current)?;
         let ctx = WriteContext {
             profile: profile_of(&st, &current)?,
@@ -669,6 +672,51 @@ pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
         Ok(plan_debloat(&ctx, level(&st)))
     })
     .await
+}
+
+/// Una desinstalación en el móvil que quedó en `Pending` (se perdió el móvil con la ventana
+/// abierta) frena la puerta del paso 6 y el informe: al preparar el plan se cierra con el estado
+/// real del móvil, y si cambió algo se comprueba el móvil después (una alerta roja queda en el
+/// historial). Solo si no hay ninguna tanda en marcha ni otra escritura, y nunca con una alerta
+/// roja sin resolver (entonces solo se restaura). Lo que falle se queda para la próxima vez (o
+/// para restaurar desde el historial).
+fn close_stale_phone_uninstalls(st: &AppState, d: &Debloat) {
+    if st.phone_baseline.lock().unwrap().is_some() {
+        return;
+    }
+    let Ok(_turn) = take_write_lock(&st.write_lock) else {
+        return;
+    };
+    let Ok(mut journal) = journal_for_writing(&st.store, &d.current.serial) else {
+        return;
+    };
+    let (Ok(profile), Ok(adb)) = (profile_of(st, &d.current), adb_for(st, &d.current.serial))
+    else {
+        return;
+    };
+    let ctx = WriteContext {
+        profile,
+        current: &d.current,
+        original: Some(&d.original),
+    };
+    // Volver a desactivar es escribir: después se comprueba el móvil, como tras una tanda.
+    let Ok(baseline) = debloat::crash_baseline_now(&adb) else {
+        return;
+    };
+    match debloat::reconcile_phone_uninstalls(&adb, &ctx, &mut journal) {
+        Ok(closed) if closed.is_empty() => {}
+        Ok(_) => {
+            let (pc, stopped) = debloat::postcheck_phone_uninstalls(
+                &adb,
+                profile,
+                &d.original,
+                &mut journal,
+                &baseline,
+            );
+            remember_postcheck(st, stopped.as_ref(), Some(&pc));
+        }
+        Err(e) => eprintln!("{}", phone_error_es(e)),
+    }
 }
 
 /// Aplica la selección (solo paquetes del plan del nivel guardado). Emite `debloat-progress`.
