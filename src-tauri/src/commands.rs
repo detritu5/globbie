@@ -2554,7 +2554,8 @@ mod tests {
     /// `journal_for_writing`, que se niega con una alerta roja sin resolver.
     #[test]
     fn every_write_command_checks_for_an_unresolved_alert() {
-        let src = include_str!("commands.rs");
+        // En Windows el checkout puede traer CRLF.
+        let src = include_str!("commands.rs").replace("\r\n", "\n");
         for command in [
             "apply_blocking",
             "phone_uninstall_start",
