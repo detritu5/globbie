@@ -72,6 +72,14 @@ fn download_prefix(repo: &str) -> String {
     format!("https://github.com/{repo}/releases/download/")
 }
 
+/// GitHub no distingue mayúsculas en el dueño ni en el repo, y sus enlaces usan
+/// la forma canónica, que puede no coincidir con la del perfil.
+fn is_repo_download(url: &str, prefix: &str) -> bool {
+    url.len() >= prefix.len()
+        && url.is_char_boundary(prefix.len())
+        && url[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
+
 fn map_http(e: HttpError) -> DownloadError {
     match e {
         HttpError::Status(403) | HttpError::Status(429) => DownloadError::RateLimited,
@@ -107,7 +115,7 @@ pub fn latest_release(http: &dyn Http, repo: &str) -> Result<Release, DownloadEr
         .filter_map(|a| {
             let name = a.get("name")?.as_str()?.to_string();
             let url = a.get("browser_download_url")?.as_str()?.to_string();
-            if !url.starts_with(&prefix) {
+            if !is_repo_download(&url, &prefix) {
                 return None;
             }
             let size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
@@ -224,7 +232,7 @@ pub fn fetch_app(
     std::fs::create_dir_all(&dir).map_err(|e| DownloadError::Network(e.to_string()))?;
     let mut out = Vec::new();
     for asset in assets {
-        if !asset.url.starts_with(&prefix) {
+        if !is_repo_download(&asset.url, &prefix) {
             return Err(DownloadError::NoMatchingAsset);
         }
         let dest = dir.join(safe_component(&asset.name));
@@ -395,6 +403,29 @@ mod tests {
             );
         }
         assert!(h.requests().is_empty());
+    }
+
+    #[test]
+    fn repo_casing_that_differs_from_github_still_downloads() {
+        // El perfil escribe el repo con otras mayúsculas que GitHub en sus enlaces.
+        let api = "https://api.github.com/repos/Acme/App/releases/latest";
+        let dir = tempfile::tempdir().unwrap();
+        let h = FakeHttp::new()
+            .text(api, &release_json("v1", &["a-arm64.apk"]))
+            .bytes(&dl("a-arm64.apk"), fake_zip(150 * 1024));
+        let got = fetch_app(
+            &h,
+            dir.path(),
+            "app",
+            "Acme/App",
+            "",
+            "",
+            AssetMode::SingleReleaseApk,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(h.requests(), vec![api.to_string(), dl("a-arm64.apk")]);
     }
 
     #[test]
