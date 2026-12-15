@@ -140,6 +140,28 @@ describe("cuenta atrás", () => {
     expect(screen.queryByRole("timer")).not.toBeInTheDocument();
   });
 
+  test("los puntos no saltan por encima de una espera sin terminar", () => {
+    const g: GuideDto = {
+      id: "w3",
+      title: "Espera en medio",
+      slides: [slide("Antes"), slide("Espera", { wait_minutes: 1 }), slide("Fin")],
+    };
+    render(<SlideViewer guide={g} level="intermedio" onFinish={vi.fn()} />);
+    const dot = (n: number) => screen.getByRole("button", { name: `Ir a la diapositiva ${n}` });
+    // Desde antes de la espera se puede llegar a ella, pero no pasarla.
+    expect(dot(2)).toBeEnabled();
+    expect(dot(3)).toBeDisabled();
+    fireEvent.click(dot(3));
+    expect(screen.getByRole("heading", { name: "Antes" })).toBeInTheDocument();
+    fireEvent.click(dot(2));
+    expect(dot(3)).toBeDisabled();
+    expect(dot(1)).toBeEnabled();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(dot(3)).toBeEnabled();
+    fireEvent.click(dot(3));
+    expect(screen.getByRole("heading", { name: "Fin" })).toBeInTheDocument();
+  });
+
   test("la cuenta atrás se para al desmontar y no vuelve a empezar al repasar la diapositiva", () => {
     const clear = vi.spyOn(globalThis, "clearInterval");
     const { unmount } = render(<SlideViewer guide={waitGuide} level="novato" onFinish={vi.fn()} />);

@@ -121,6 +121,12 @@ export default function SlideViewer({ guide, level, onFinish, pkg }: Props) {
   const remaining = waitSecs === null ? 0 : Math.max(left[key] ?? waitSecs, 0);
   const last = current === slides.length - 1;
   const h = slide.highlight;
+  // Los puntos no pueden saltar por encima de una espera sin terminar (la de esta diapositiva
+  // o la de una que aún no se ha visto).
+  const waitLeft = (s: SlideDto) =>
+    s.wait_minutes ? Math.max(left[at(s)] ?? Math.round(s.wait_minutes * 60), 0) : 0;
+  const blocking = slides.findIndex((s, i) => i >= current && waitLeft(s) > 0);
+  const reachable = (i: number) => blocking === -1 || i <= blocking;
 
   return (
     <section className="slides" aria-label={guide.title}>
@@ -165,7 +171,8 @@ export default function SlideViewer({ guide, level, onFinish, pkg }: Props) {
               className={i === current ? "dot on" : "dot"}
               aria-label={t("guide.go_to", { n: i + 1 })}
               aria-current={i === current ? "step" : undefined}
-              onClick={() => setIndex(i)}
+              disabled={!reachable(i)}
+              onClick={() => reachable(i) && setIndex(i)}
             />
           ))}
         </div>

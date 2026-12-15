@@ -41,16 +41,14 @@ pub fn load_progress(store: &SessionStore, serial: &str) -> DeviceProgress {
 }
 
 /// Escritura atómica: archivo temporal al lado y `rename`, así un corte no deja medio archivo.
-/// Guarda `updated` con la hora actual si viene vacío.
+/// Guarda siempre `updated` con la hora actual.
 pub fn save_progress(store: &SessionStore, serial: &str, p: &DeviceProgress) -> io::Result<()> {
     let path = store.progress_path(serial);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut p = p.clone();
-    if p.updated.is_empty() {
-        p.updated = now_rfc3339();
-    }
+    p.updated = now_rfc3339();
     let tmp = path.with_extension("json.tmp");
     std::fs::write(
         &tmp,
@@ -136,13 +134,24 @@ mod tests {
         p.steps.insert(StepId::InstallerBypass, StepMark::Skipped);
         p.guides_done.insert("tts-voz-google".into());
         p.keyboard_chosen = true;
+        // La hora de guardado la pone siempre save_progress, aunque venga una vieja.
         p.updated = "2026-12-14T10:00:00Z".into();
         save_progress(&store, SERIAL, &p).unwrap();
-        assert_eq!(load_progress(&store, SERIAL), p);
+        let got = load_progress(&store, SERIAL);
+        assert!(
+            !got.updated.is_empty() && got.updated != p.updated,
+            "{}",
+            got.updated
+        );
+        let same = |mut a: DeviceProgress, b: &DeviceProgress| {
+            a.updated = b.updated.clone();
+            a == *b
+        };
+        assert!(same(got, &p));
         // Guardar otra vez sustituye el archivo.
         p.guides_done.insert("launcher".into());
         save_progress(&store, SERIAL, &p).unwrap();
-        assert_eq!(load_progress(&store, SERIAL), p);
+        assert!(same(load_progress(&store, SERIAL), &p));
 
         std::fs::write(store.progress_path(SERIAL), "esto no es json {").unwrap();
         assert_eq!(load_progress(&store, SERIAL), DeviceProgress::default());

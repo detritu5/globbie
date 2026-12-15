@@ -1369,7 +1369,6 @@ fn update_progress_in(
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
     let mut progress = load_progress(store, serial);
     change(&mut progress);
-    progress.updated = String::new();
     save_progress(store, serial, &progress)
         .map_err(|e| format!("No se pudo guardar el progreso: {e}"))?;
     Ok(load_progress(store, serial))
