@@ -325,7 +325,8 @@ pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(),
             if step != StepId::InstallApps || !pkg.ends_with(GBOARD_SUFFIX) {
                 return Err(Rejection::NotAllowedHere);
             }
-            if ctx.current.packages.all.contains(pkg) {
+            // Instalado y activo: un Gboard desactivado no puede hacer de teclado.
+            if usable_now(ctx.current, pkg) {
                 Ok(())
             } else {
                 Err(Rejection::NotInstalled)
@@ -996,6 +997,19 @@ mod tests {
             .all
             .insert("com.google.android.inputmethod.latin".into());
         assert_eq!(precheck_tweak(&f.ctx(), &t, StepId::InstallApps), Ok(()));
+        // Instalado pero desactivado no vale: no se puede usar de teclado.
+        f.current
+            .packages
+            .disabled
+            .insert("com.google.android.inputmethod.latin".into());
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &t, StepId::InstallApps),
+            Err(Rejection::NotInstalled)
+        );
+        f.current
+            .packages
+            .disabled
+            .remove("com.google.android.inputmethod.latin");
         assert_eq!(
             precheck_tweak(&f.ctx(), &t, StepId::Notifications),
             Err(Rejection::NotAllowedHere)

@@ -583,6 +583,18 @@ impl CommandRunner for PhoneSim {
                 }
             }
             ["cmd", "appops", "get", pkg, op] => {
+                let gone = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .get(*pkg)
+                    .is_some_and(|st| !st.installed);
+                if gone {
+                    return Ok(CommandOutput::fail(
+                        255,
+                        &format!("Error: Unknown package: {pkg}\n"),
+                    ));
+                }
                 let mode = self
                     .appops
                     .lock()

@@ -172,9 +172,16 @@ pub fn manual_rules(journal: &Journal) -> Vec<ManualRules> {
 pub fn notifications_gate(adb: &Adb, journal: &Journal) -> Result<Gate, AdbError> {
     let mut reasons = Vec::new();
     for package in notif_entries(journal).into_keys() {
+        // Una app que se quitó después del paso 7 ya no tiene nada que comprobar.
+        if !adb.package_state(&package)?.installed {
+            continue;
+        }
         for t in notif_tweaks(&package) {
-            if read_state(adb, &t)? != t.target() {
-                reasons.push(format!("Falta por aplicar: {}.", t.label_es()));
+            match read_state(adb, &t) {
+                Ok(state) if state == t.target() => {}
+                Ok(_) => reasons.push(format!("Falta por aplicar: {}.", t.label_es())),
+                Err(AdbError::DeviceLost(m)) => return Err(AdbError::DeviceLost(m)),
+                Err(e) => reasons.push(format!("No se pudo comprobar: {}. {}", t.label_es(), e)),
             }
         }
     }
@@ -367,6 +374,32 @@ mod tests {
         let gate = notifications_gate(&env.adb(), &journal).unwrap();
         assert!(!gate.open);
         assert_eq!(gate.reasons.len(), 1);
+    }
+
+    #[test]
+    fn an_app_uninstalled_after_step_7_does_not_break_the_gate() {
+        let env = Env::x500();
+        let shevery = "com.hamondev.shevery".to_string();
+        let mut journal = env.journal();
+        apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut journal,
+            "20261214-170000",
+            std::slice::from_ref(&shevery),
+            &mut |_| {},
+        )
+        .unwrap();
+        // El usuario quita Shevery después: ya no hay nada que comprobar de ella.
+        env.sim.set_state(
+            &shevery,
+            crate::adb::PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        let gate = notifications_gate(&env.adb(), &journal).unwrap();
+        assert!(gate.open, "{:?}", gate.reasons);
     }
 
     #[test]
