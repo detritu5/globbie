@@ -228,6 +228,8 @@ export interface HistoryView {
   tweaks: TweakItem[];
   /** Líneas dañadas del historial que no se pudieron leer: si no es 0, hay que avisar. */
   skipped_lines: number;
+  /** Lote de una alerta roja sin resolver (sobrevive a cerrar la app): hay que restaurar. */
+  alert: number | null;
 }
 
 export type RestoreTarget =
@@ -367,7 +369,7 @@ export interface AppInstallResult {
   message: string;
 }
 
-/** Evento `install-progress` del paso 4 (no confundir con `InstallProgress` del paso 1). */
+/** Evento `app-install-progress` del paso 4 (el `install-progress` es el de adb del paso 1). */
 export interface AppInstallProgress {
   id: string;
   phase: string;
@@ -483,6 +485,8 @@ export const NOTHING_TO_RESTORE_ERROR = "No hay cambios que restaurar";
 export const EXCLUSIVE_ERROR = "Solo se puede instalar una de las apps que se excluyen entre sí (por ejemplo, una sola grabadora de llamadas)";
 export const STEP_NOT_READY_ERROR = "Todavía no se puede dar este paso por hecho: queda algo por resolver";
 export const SKIP_NOT_ALLOWED_ERROR = "Este paso hace falta en este móvil: no se puede omitir";
+/** Cualquier orden que escribe (o marca un paso) con una alerta roja sin resolver en el historial. */
+export const ALERT_UNRESOLVED_ERROR = "Hubo una alerta roja sin resolver: no reinicies el móvil y restaura los cambios en «Restaurar e historial» antes de seguir";
 
 /** Plan del nivel guardado en los ajustes (el nivel lo decide el PC, no la interfaz). */
 export const debloatPlan = () => invoke<DebloatPlan>("debloat_plan");
@@ -507,7 +511,7 @@ export const finalReport = () => invoke<FinalReport>("final_report");
 
 /** Paso 4: apps que se pueden instalar. */
 export const installPlan = () => invoke<InstallPlan>("install_plan");
-/** Descarga e instala; emite `install-progress` (`onAppInstallProgress`). */
+/** Descarga e instala; emite `app-install-progress` (`onAppInstallProgress`). */
 export const installApps = (ids: string[]) =>
   invoke<[string, AppInstallResult][]>("install_apps", { ids });
 /** Instala un `.apk`, `.apkm` o `.apks` arrastrado; devuelve el paquete nuevo, si se detecta. */
@@ -535,7 +539,7 @@ export interface GuideRef {
   title: string;
 }
 export const phoneSettingsGuides = () => invoke<GuideRef[]>("phone_settings_guides");
-/** Puerta de los pasos `install_apps`, `installer_bypass`, `notifications` y `phone_settings`. */
+/** Puerta de los pasos 4 a 8 (`install_apps` … `phone_settings`). */
 export const stepGate = (step: StepId) => invoke<Gate>("step_gate", { step });
 export const getProgress = () => invoke<DeviceProgress>("get_progress");
 /** «Hecho» solo con la puerta abierta; «Omitido» solo si el paso no hace falta. */
@@ -559,7 +563,7 @@ export async function onInstallProgress(cb: (p: InstallProgress) => void): Promi
 export async function onAppInstallProgress(
   cb: (p: AppInstallProgress) => void,
 ): Promise<() => void> {
-  return listen<AppInstallProgress>("install-progress", (e) => cb(e.payload));
+  return listen<AppInstallProgress>("app-install-progress", (e) => cb(e.payload));
 }
 /** Archivos que el usuario suelta sobre la ventana (rutas completas). Devuelve cómo cancelar. */
 export async function onFileDrop(cb: (paths: string[]) => void): Promise<() => void> {

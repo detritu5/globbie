@@ -191,3 +191,27 @@ test("si no se puede leer el progreso se ve el error y se empieza por el paso 4"
   expect(useStore.getState().error).toContain("disco ilegible");
   expect(useStore.getState().step).toBe("install_apps");
 });
+
+test("una alerta roja sin resolver del historial vuelve a mostrarse al reanudar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 3 });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toMatchObject({
+    serial: summary.serial,
+    stop: { kind: "red_alert" },
+    lastBatch: 3,
+  });
+});
+
+test("sin alerta en el historial no se inventa ninguna parada", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toBeNull();
+});

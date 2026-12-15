@@ -127,6 +127,11 @@ interface Actions {
   applyProgress: (p: DeviceProgress) => void;
   /** Vuelve al paso 4 (p. ej. falta InstallerX Revived): el paso 5 vuelve a quedar pendiente. */
   backToInstallApps: () => void;
+  /**
+   * Tras un «Restaurar todo» limpio (el PC ya olvidó los pasos marcados): se empieza otra vez por
+   * el paso 4. Antes de la copia no cambia nada.
+   */
+  startOver: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
   backToConnect: () => void;
 }
@@ -260,6 +265,15 @@ export const useStore = create<State & Actions>((set) => ({
       step: "install_apps",
       stepStatus: { ...s.stepStatus, install_apps: "active", installer_bypass: "todo" },
     })),
+  startOver: () =>
+    set((s) => {
+      if (s.stepStatus.install_apps === "locked") return {};
+      const status = { ...s.stepStatus };
+      for (const id of RESUMABLE) if (status[id] !== "skipped") status[id] = "todo";
+      status.install_apps = "active";
+      status.report = "todo";
+      return { step: "install_apps", stepStatus: status, progress: null };
+    }),
   backToConnect: () =>
     set((s) => {
       // Lo que va después de la copia se vuelve a abrir al repetirla.

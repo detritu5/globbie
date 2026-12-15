@@ -4,8 +4,11 @@ import {
   BUSY_ERROR,
   debloatPlan,
   DEVICE_LOST_PREFIX,
+  markStep,
   NOT_IN_PLAN_ERROR,
   onDebloatProgress,
+  STEP_NOT_READY_ERROR,
+  stepGate,
   type ApplyOutcome,
   type DebloatPlan,
   type DebloatProgress,
@@ -285,6 +288,8 @@ export default function Debloat() {
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [phoneResults, setPhoneResults] = useState<Map<string, ItemResult>>(new Map());
   const [phoneRunning, setPhoneRunning] = useState(false);
+  /** Por qué el PC no deja dar la limpieza por hecha (motivos de la puerta o el error). */
+  const [notReady, setNotReady] = useState<string[]>([]);
   /** Cierra el paso a una segunda orden mientras corre la primera (doble clic). */
   const busy = useRef(false);
   const loadId = useRef(0);
@@ -387,6 +392,53 @@ export default function Debloat() {
     }
   };
 
+  /** El PC guarda la limpieza como hecha (para reanudar) y solo entonces se pasa al paso 7. */
+  const proceed = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setNotReady([]);
+    try {
+      await markStep("debloat", "done");
+      useStore.getState().completeDebloat();
+    } catch (e) {
+      const msg = detail(e);
+      if (msg.startsWith(DEVICE_LOST_PREFIX)) {
+        setPhase({ kind: "lost", message: t("debloat.lost") });
+        return;
+      }
+      let reasons = [t("bypass.mark_failed", { detail: msg })];
+      if (msg === STEP_NOT_READY_ERROR) {
+        try {
+          const gate = await stepGate("debloat");
+          if (gate.reasons.length > 0) reasons = gate.reasons;
+        } catch {
+          // Sin motivos detallados queda el error general.
+        }
+      }
+      setNotReady(reasons);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const continueButton = (disabled = false) => (
+    <>
+      {notReady.length > 0 && (
+        <div role="alert" className="blocked-msg">
+          <p>{t("bypass.gate_closed")}</p>
+          <ul>
+            {notReady.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button type="button" className="primary" disabled={disabled} onClick={() => void proceed()}>
+        {t("debloat.report")}
+      </button>
+    </>
+  );
+
   const stopped = phase.kind === "done" ? phase.outcome.stopped : null;
   // Apps de /data/preload que esperan a que el usuario las desinstale en el móvil. Los nombres
   // salen del plan por paquete (el orden de los resultados no es el del plan).
@@ -438,14 +490,18 @@ export default function Debloat() {
           <div className="debloat-actions">
             {chosen(phase.plan).length === 0 && <p className="muted">{t("debloat.nothing")}</p>}
             {phase.kind === "review" ? (
-              <button
-                type="button"
-                className="primary"
-                disabled={chosen(phase.plan).length === 0}
-                onClick={() => setPhase({ kind: "confirm", plan: phase.plan })}
-              >
-                {plural("debloat.apply", chosen(phase.plan).length)}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={chosen(phase.plan).length === 0}
+                  onClick={() => setPhase({ kind: "confirm", plan: phase.plan })}
+                >
+                  {plural("debloat.apply", chosen(phase.plan).length)}
+                </button>
+                {/* Nada que aplicar: el paso se puede dar por hecho sin tocar el móvil. */}
+                {chosen(phase.plan).length === 0 && lastStop === null && continueButton()}
+              </>
             ) : (
               <div role="dialog" aria-modal="false" className="confirm">
                 <p>{plural("debloat.confirm", chosen(phase.plan).length)}</p>
@@ -478,11 +534,7 @@ export default function Debloat() {
       {phase.kind === "stopped" && (
         <>
           <RestoreResult restore={restore} alerted={showStop} />
-          {restoreLeftPhoneOk(restore) && (
-            <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
-              {t("debloat.report")}
-            </button>
-          )}
+          {restoreLeftPhoneOk(restore) && continueButton()}
         </>
       )}
 
@@ -498,16 +550,7 @@ export default function Debloat() {
               onResult={(pkg, r) => setPhoneResults((m) => new Map(m).set(pkg, r))}
             />
           )}
-          {((stopped === null && lastStop === null) || restoreLeftPhoneOk(restore)) && (
-            <button
-              type="button"
-              className="primary"
-              disabled={phoneRunning}
-              onClick={() => useStore.getState().completeDebloat()}
-            >
-              {t("debloat.report")}
-            </button>
-          )}
+          {((stopped === null && lastStop === null) || restoreLeftPhoneOk(restore)) && continueButton(phoneRunning)}
         </>
       )}
     </div>

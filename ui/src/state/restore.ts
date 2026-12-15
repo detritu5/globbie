@@ -44,8 +44,11 @@ export async function runRestore(
   try {
     const outcome = uninstallInstalled ? await restoreChanges(target, true) : await restoreChanges(target);
     const st = useStore.getState();
-    if (restoreClean(outcome)) st.setLastStop(null);
-    else if (isAlertStop(outcome.stopped)) st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? fallbackBatch);
+    if (restoreClean(outcome)) {
+      st.setLastStop(null);
+      // Todo volvió como en la copia (teclado e instalador incluidos): se empieza por el paso 4.
+      if (target.kind === "all") st.startOver();
+    } else if (isAlertStop(outcome.stopped)) st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? fallbackBatch);
     const lost = lostMessage(outcome.stopped, texts.lostStopped);
     return lost ? { kind: "lost", message: lost } : { kind: "done", outcome };
   } catch (e) {

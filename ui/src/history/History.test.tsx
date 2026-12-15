@@ -57,7 +57,7 @@ const view: api.HistoryView = {
     }),
     change(8, 3, "com.samsung.android.arzone", "AR Zone", done(), true),
   ],
-  tweaks: [], skipped_lines: 0,
+  tweaks: [], skipped_lines: 0, alert: null,
 };
 
 const okOutcome = (restored: string[]): api.RestoreOutcome => ({
@@ -143,7 +143,7 @@ test("restaurar todo pide confirmación", async () => {
 });
 
 test("avisa de las líneas dañadas del historial", async () => {
-  vi.mocked(api.history).mockResolvedValue({ ...view, tweaks: [], skipped_lines: 3 });
+  vi.mocked(api.history).mockResolvedValue({ ...view, tweaks: [], skipped_lines: 3, alert: null });
   setup();
   expect(
     await screen.findByText(
@@ -299,6 +299,7 @@ const tweakView = (): api.HistoryView => ({
       "com.tuya.smart: fuera del ahorro de batería (Doze)", { kind: "done" }, true),
   ],
   skipped_lines: 0,
+  alert: null,
 });
 
 test("history_shows_tweaks_and_uninstall_checkbox", async () => {
@@ -345,7 +346,7 @@ test("sin marcar la casilla, restaurar todo no pide desinstalar", async () => {
 });
 
 test("un historial solo con ajustes no sale vacío", async () => {
-  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: tweakView().tweaks, skipped_lines: 0 });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: tweakView().tweaks, skipped_lines: 0, alert: null });
   setup();
   expect(await screen.findByText("Ajuste global/package_verifier_enable = 0")).toBeInTheDocument();
   expect(screen.queryByText("Todavía no hay cambios en este móvil.")).not.toBeInTheDocument();
@@ -359,6 +360,7 @@ test("una app desinstalada en el móvil se ve como tal en el historial", async (
     ],
     tweaks: [],
     skipped_lines: 0,
+    alert: null,
   });
   setup();
   expect(await within(await screen.findByText("Taobao").then((e) => e.closest("li")!)).findByText("Desinstalado en el móvil")).toBeInTheDocument();

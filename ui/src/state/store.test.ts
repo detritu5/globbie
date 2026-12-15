@@ -1,5 +1,7 @@
 import type { DeviceProgress, RestoreOutcome, SnapshotSummary, StepMarks } from "../api";
 import { initialState, restoreClean, useStore, type AlertStop } from "./store";
+// El progreso que deja de verdad `mark_step(debloat, done)` (lo comprueba commands.rs).
+import debloatDone from "./fixtures/progress-debloat-done.json";
 
 const clean: RestoreOutcome = {
   restored: ["com.facebook.appmanager"],
@@ -172,4 +174,37 @@ test("completePhoneSettings pasa al informe", () => {
   expect(s.stepStatus.report).toBe("active");
   useStore.getState().completePhoneSettings("skipped");
   expect(useStore.getState().stepStatus.phone_settings).toBe("skipped");
+});
+
+test("resume con la limpieza marcada por el PC sigue en las notificaciones", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(debloatDone as DeviceProgress);
+  const s = useStore.getState();
+  expect(s.stepStatus.debloat).toBe("done");
+  expect(s.step).toBe("notifications");
+  expect(s.stepStatus.notifications).toBe("active");
+});
+
+test("tras «Restaurar todo» limpio se empieza otra vez por el paso 4", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: false, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done", debloat: "done" }, { keyboard_chosen: true }));
+  expect(useStore.getState().step).toBe("notifications");
+  useStore.getState().startOver();
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  // Lo que el perfil no necesita sigue igual.
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+  expect(s.stepStatus.debloat).toBe("todo");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.stepStatus.report).toBe("todo");
+  expect(s.progress).toBeNull();
+});
+
+test("antes de la copia «empezar de nuevo» no abre ningún paso", () => {
+  useStore.setState(initialState());
+  useStore.getState().startOver();
+  expect(useStore.getState()).toMatchObject({ step: "prepare_pc", stepStatus: initialState().stepStatus });
 });

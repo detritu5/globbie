@@ -319,10 +319,42 @@ test("muestra el progreso por lote y, sin alerta, lleva a las notificaciones", a
   expect(within(results).getByText("Desinstalada")).toBeInTheDocument();
   expect(within(results).getByText("Protegida por el sistema")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Continuar con las notificaciones" }));
+  // El PC guarda el paso como hecho (para reanudar) antes de pasar al siguiente.
+  await waitFor(() => expect(api.markStep).toHaveBeenCalledWith("debloat", "done"));
+  await waitFor(() => expect(useStore.getState().step).toBe("notifications"));
   const s = useStore.getState();
   expect(s.stepStatus.debloat).toBe("done");
   expect(s.stepStatus.notifications).toBe("active");
-  expect(s.step).toBe("notifications");
+});
+
+test("sin nada que quitar en la revisión se puede continuar: marca el paso y pasa al siguiente", async () => {
+  const nothing: api.DebloatPlan = {
+    ...plan,
+    items: plan.items.filter((it) => it.status.kind !== "proposed"),
+  };
+  vi.mocked(api.debloatPlan).mockResolvedValue(nothing);
+  setup("novato");
+  expect(await screen.findByText("No hay nada que quitar en tu móvil con este nivel.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Continuar con las notificaciones" }));
+  await waitFor(() => expect(useStore.getState().step).toBe("notifications"));
+  expect(api.markStep).toHaveBeenCalledWith("debloat", "done");
+  expect(api.applyDebloat).not.toHaveBeenCalled();
+});
+
+test("si el PC no deja dar la limpieza por hecha, enseña por qué y no avanza", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(ok(["com.facebook.appmanager"]));
+  vi.mocked(api.markStep).mockRejectedValue(api.STEP_NOT_READY_ERROR);
+  vi.mocked(api.stepGate).mockResolvedValue({
+    open: false,
+    reasons: ["Hay cambios sin confirmar: Consejos. Restáuralos en «Restaurar e historial» o vuelve a intentarlo."],
+  });
+  setup("novato");
+  await applyAndConfirm(3);
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar con las notificaciones" }));
+  expect(await screen.findByText(/Hay cambios sin confirmar: Consejos/)).toBeInTheDocument();
+  expect(api.stepGate).toHaveBeenCalledWith("debloat");
+  expect(useStore.getState().step).not.toBe("notifications");
+  expect(useStore.getState().stepStatus.debloat).not.toBe("done");
 });
 
 function layer3Outcome(layer3: api.TweakOutcome | null): api.ApplyOutcome {
@@ -744,4 +776,16 @@ test("con el móvil perdido no se puede continuar a las notificaciones", async (
   await tickPoll();
   expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continuar con las notificaciones" })).toBeDisabled();
+});
+
+test("una alerta roja que viene del historial (sin problemas guardados) lo explica y ofrece restaurar", async () => {
+  useStore.setState({ ...initialState(), level: "novato" });
+  useStore.getState().setLastStop({ serial: "R5CT123", stop: { kind: "red_alert", detail: { problems: [] } }, lastBatch: 3 });
+  render(<Debloat />);
+  expect(screen.getByText("Algo no va bien.")).toBeInTheDocument();
+  expect(
+    screen.getByText("La última vez hubo una alerta roja con este móvil y todavía no se ha restaurado todo lo que cambió."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  expect(api.debloatPlan).not.toHaveBeenCalled();
 });

@@ -12,8 +12,8 @@ type Phase =
   | { kind: "lost" }
   | { kind: "ready"; report: FinalReport };
 
-/** Pasos que se marcan como hechos u omitidos (los que tienen puerta). */
-const MARKED_STEPS: StepId[] = ["install_apps", "installer_bypass", "notifications", "phone_settings"];
+/** Pasos que se marcan como hechos u omitidos (los que tienen puerta: del 4 al 8). */
+const MARKED_STEPS: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
 
 /**
  * Paso 9. Es el único sitio de la app que dice que se puede reiniciar, y solo con el

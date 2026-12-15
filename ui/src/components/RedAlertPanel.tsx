@@ -81,7 +81,7 @@ export default function RedAlertPanel({
       <p>
         <strong>{t("debloat.alert_no_reboot")}</strong>
       </p>
-      <Problems problems={problems} />
+      {problems.length > 0 ? <Problems problems={problems} /> : <p>{t("debloat.alert_resumed")}</p>}
       <p>{t("debloat.alert_hint")}</p>
       <RestoreButtons lastBatch={lastBatch} working={working} onRestore={onRestore} />
       <ExportLogsButton />

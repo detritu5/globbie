@@ -214,6 +214,7 @@
   "debloat.alert_title": "Algo no va bien.",
   "debloat.alert_no_reboot": "No reinicies el móvil.",
   "debloat.alert_hint": "Globbie ha parado los cambios. Restaura ahora para dejar el móvil como estaba.",
+  "debloat.alert_resumed": "La última vez hubo una alerta roja con este móvil y todavía no se ha restaurado todo lo que cambió.",
   "debloat.journal_failed": "No se pudo guardar el historial de cambios. No reinicies el móvil: restaura todo y exporta los registros.",
   "debloat.restore_batch": "Restaurar el último lote",
   "debloat.restore_all": "Restaurar todo",

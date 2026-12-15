@@ -75,6 +75,20 @@ fn push_unique(list: &mut Vec<String>, pkg: &str) {
     }
 }
 
+/// Lote de la última alerta roja si sigue sin resolver: queda algo por restaurar de los lotes
+/// hasta el suyo. Mientras, no se escribe nada más en el móvil (solo restaurar) y el informe no
+/// da el `PASS`.
+pub fn unresolved_alert(journal: &Journal) -> Option<u64> {
+    let batch = journal.alert_batch()?;
+    let unresolved = restorable(journal, RestoreTarget::All)
+        .iter()
+        .any(|c| c.batch <= batch)
+        || restorable_tweaks(journal, RestoreTarget::All)
+            .iter()
+            .any(|t| t.batch <= batch);
+    unresolved.then_some(batch)
+}
+
 /// Informe final. Solo da `PassReadyToReboot` si hay cambios en el historial, la última
 /// comprobación existe y salió limpia, no queda ningún cambio `Pending` ni `Failed` sin
 /// restaurar (los dos se pueden quitar de en medio restaurándolos), ninguna restauración
@@ -152,18 +166,10 @@ pub fn final_report(
             Some(_) => {}
         }
     }
-    if let Some(batch) = journal.alert_batch() {
-        let unresolved = restorable(journal, RestoreTarget::All)
-            .iter()
-            .any(|c| c.batch <= batch)
-            || restorable_tweaks(journal, RestoreTarget::All)
-                .iter()
-                .any(|t| t.batch <= batch);
-        if unresolved {
-            reasons.push(format!(
-                "Hubo una alerta roja: restaura todos los cambios hasta el lote {batch} antes de reiniciar."
-            ));
-        }
+    if let Some(batch) = unresolved_alert(journal) {
+        reasons.push(format!(
+            "Hubo una alerta roja: restaura todos los cambios hasta el lote {batch} antes de reiniciar."
+        ));
     }
     if !pending.is_empty() {
         reasons.push(format!(
@@ -481,6 +487,24 @@ mod tests {
         h.change_in(3, 4, "d.lote3", done(GONE, false));
         let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn an_alert_is_unresolved_while_something_up_to_its_batch_is_left_to_restore() {
+        let h = Hist::new();
+        assert_eq!(unresolved_alert(&h.journal()), None);
+        h.change_in(1, 1, "a.lote1", done(GONE, false));
+        h.change_in(2, 2, "b.lote2", done(OFF, false));
+        h.journal()
+            .record_alert(&AlertEntry {
+                batch: 1,
+                ts: "2026-12-13T12:30:00Z".into(),
+            })
+            .unwrap();
+        assert_eq!(unresolved_alert(&h.journal()), Some(1));
+        // Lo del lote 2 (posterior a la alerta) no la mantiene abierta.
+        h.restore(1, true);
+        assert_eq!(unresolved_alert(&h.journal()), None);
     }
 
     #[test]

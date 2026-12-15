@@ -455,6 +455,8 @@ pub struct HistoryView {
     pub items: Vec<HistoryItem>,
     pub tweaks: Vec<TweakItem>,
     pub skipped_lines: usize,
+    /// Lote de una alerta roja sin resolver: la interfaz vuelve a mostrar la parada al reanudar.
+    pub alert: Option<u64>,
 }
 
 pub fn history_view(journal: &Journal) -> HistoryView {
@@ -477,6 +479,7 @@ pub fn history_view(journal: &Journal) -> HistoryView {
             })
             .collect(),
         skipped_lines: journal.skipped_lines(),
+        alert: report::unresolved_alert(journal),
     }
 }
 
@@ -554,8 +557,23 @@ fn profile_of<'a>(st: &'a AppState, snap: &Snapshot) -> Result<&'a Profile, Stri
 }
 
 fn open_journal(st: &AppState, serial: &str) -> Result<Journal, String> {
-    Journal::open(&st.store, serial)
+    open_journal_in(&st.store, serial)
+}
+
+fn open_journal_in(store: &SessionStore, serial: &str) -> Result<Journal, String> {
+    Journal::open(store, serial)
         .map_err(|e| format!("No se pudo abrir el historial de cambios: {e}"))
+}
+
+/// El historial para una orden que escribe en el móvil (o que da un paso por hecho). Con una
+/// alerta roja sin resolver se niega: lo único que se puede hacer es restaurar. Lo dice el
+/// historial en disco, así que vale también tras cerrar y abrir la app.
+pub fn journal_for_writing(store: &SessionStore, serial: &str) -> Result<Journal, String> {
+    let journal = open_journal_in(store, serial)?;
+    if report::unresolved_alert(&journal).is_some() {
+        return Err(ALERT_UNRESOLVED_ERROR.into());
+    }
+    Ok(journal)
 }
 
 fn adb_for<'a>(st: &'a AppState, serial: &str) -> Result<Adb<'a>, String> {
@@ -672,7 +690,7 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
         original: Some(&d.original),
     };
     check_selection(&plan_debloat(&ctx, level(&st)), packages)?;
-    let mut journal = open_journal(&st, &current.serial)?;
+    let mut journal = journal_for_writing(&st.store, &current.serial)?;
     let adb = adb_for(&st, &current.serial)?;
     let mut progress = |p: &Progress| {
         let _ = app.emit("debloat-progress", p);
@@ -762,7 +780,7 @@ pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<()
             original: Some(&d.original),
         };
         check_phone_selection(&plan_debloat(&ctx, level(&st)), &package)?;
-        let mut journal = open_journal(&st, &current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &current.serial)?;
         let adb = adb_for(&st, &current.serial)?;
         // Al empezar la tanda se anotan los crashes de ahora: los anteriores no cuentan.
         ensure_phone_baseline(&st.phone_baseline, || debloat::crash_baseline_now(&adb))
@@ -900,6 +918,35 @@ pub fn restore_with(
     .map_err(|e| format!("No se pudo restaurar: {e}"))
 }
 
+/// ¿Dejó la restauración el móvil como estaba? Terminó sin pararse, todo volvió y la comprobación
+/// posterior salió limpia (lo mismo que `restoreClean` en la interfaz).
+fn restore_clean(o: &RestoreOutcome) -> bool {
+    o.stopped.is_none() && o.failed.is_empty() && o.postcheck.as_ref().is_some_and(|pc| pc.ok())
+}
+
+/// Tras un «Restaurar todo» limpio se empieza de nuevo por el paso 4: se olvidan los pasos
+/// marcados, el teclado elegido y las guías confirmadas. Si no se puede guardar, el resultado de
+/// la restauración no se pierde: el error va a la consola.
+pub fn forget_steps_after_restore(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    target: RestoreTarget,
+    outcome: &RestoreOutcome,
+) {
+    if target != RestoreTarget::All || !restore_clean(outcome) {
+        return;
+    }
+    let forget = |p: &mut DeviceProgress| {
+        p.steps.clear();
+        p.keyboard_chosen = false;
+        p.guides_done.clear();
+    };
+    if let Err(e) = update_progress_in(store, lock, serial, forget) {
+        eprintln!("{e}");
+    }
+}
+
 /// Devuelve al estado de la copia original un cambio, un lote o todo. Con
 /// `uninstall_installed`, «todo» también desinstala las apps que instaló Globbie (si no, se
 /// quedan).
@@ -928,6 +975,7 @@ pub async fn restore_changes(
             uninstall_installed,
         )?;
         remember_postcheck(&st, outcome.stopped.as_ref(), outcome.postcheck.as_ref());
+        forget_steps_after_restore(&st.store, &st.progress_lock, &serial, target, &outcome);
         Ok(outcome)
     })
     .await
@@ -1003,6 +1051,8 @@ pub const EXCLUSIVE_ERROR: &str =
 pub const STEP_NOT_READY_ERROR: &str =
     "Todavía no se puede dar este paso por hecho: queda algo por resolver";
 pub const SKIP_NOT_ALLOWED_ERROR: &str = "Este paso hace falta en este móvil: no se puede omitir";
+pub const ALERT_UNRESOLVED_ERROR: &str =
+    "Hubo una alerta roja sin resolver: no reinicies el móvil y restaura los cambios en «Restaurar e historial» antes de seguir";
 
 const NO_GATE_ERROR: &str = "Este paso no tiene puerta";
 const APP_DETAILS_ACTION: &str = "android.settings.APPLICATION_DETAILS_SETTINGS";
@@ -1016,12 +1066,13 @@ pub struct StepState {
     pub not_needed: bool,
 }
 
-/// Los cuatro pasos con puerta: 4, 5, 7 y 8.
+/// Los pasos con puerta: del 4 al 8.
 pub fn has_gate(step: StepId) -> bool {
     matches!(
         step,
         StepId::InstallApps
             | StepId::InstallerBypass
+            | StepId::Debloat
             | StepId::Notifications
             | StepId::PhoneSettings
     )
@@ -1320,7 +1371,7 @@ pub async fn install_plan(app: AppHandle) -> Result<InstallPlan, String> {
 }
 
 /// Descarga e instala las apps elegidas (solo del plan del nivel guardado, como mucho una por
-/// grupo excluyente). Emite `install-progress` y se queda con el último resultado de cada app.
+/// grupo excluyente). Emite `app-install-progress` y se queda con el último resultado de cada app.
 #[tauri::command]
 pub async fn install_apps(
     app: AppHandle,
@@ -1337,11 +1388,11 @@ pub async fn install_apps(
             &plan_install(&catalog, &w.current, level(&st)),
             &ids,
         )?;
-        let mut journal = open_journal(&st, &w.current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
         let adb = adb_for(&st, &w.current.serial)?;
         let cache = st.store.work_dir().join("apks");
         let mut progress = |p: &AppInstallProgress| {
-            let _ = app.emit("install-progress", p);
+            let _ = app.emit("app-install-progress", p);
         };
         let results = inst::install_github(
             &adb,
@@ -1380,7 +1431,7 @@ pub async fn install_dropped(
         st.runner.set_step(StepId::InstallApps);
         let _turn = take_write_lock(&st.write_lock)?;
         let d = debloat_inputs(&st)?;
-        let mut journal = open_journal(&st, &d.current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &d.current.serial)?;
         let adb = adb_for(&st, &d.current.serial)?;
         let out = inst::install_dropped(
             &adb,
@@ -1462,7 +1513,7 @@ pub async fn set_keyboard(app: AppHandle, id: String) -> Result<TweakOutcome, St
             current: &w.current,
             original: Some(&w.original),
         };
-        let mut journal = open_journal(&st, &w.current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
         let mut progress = emit_tweak_progress(app);
         let outcome = inst::set_keyboard(&adb, &ctx, &mut journal, &w.session, &id, &mut progress)
             .map_err(|e| format!("No se pudo guardar el historial de ajustes: {e}"))?;
@@ -1512,7 +1563,7 @@ pub async fn apply_bypass(app: AppHandle) -> Result<BypassOutcome, String> {
             current: &w.current,
             original: Some(&w.original),
         };
-        let mut journal = open_journal(&st, &w.current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
         let adb = adb_for(&st, &w.current.serial)?;
         let mut progress = emit_tweak_progress(app);
         let outcome = byp::apply_bypass(&adb, &ctx, &mut journal, &w.session, &mut progress)
@@ -1571,7 +1622,7 @@ pub async fn apply_notifications(
             current: &w.current,
             original: Some(&w.original),
         };
-        let mut journal = open_journal(&st, &w.current.serial)?;
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
         let mut progress = emit_tweak_progress(app);
         let outcome = notif::apply_notifications(
             &adb,
@@ -1653,6 +1704,13 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
     let original = original_of(st, &serial)?;
     let profile = profile_of(st, &original)?;
     let progress = load_progress(&st.store, &serial);
+    if step == StepId::Debloat {
+        // Lo dice el historial: no hace falta leer el móvil.
+        return Ok(StepState {
+            gate: debloat::debloat_gate(&open_journal(st, &serial)?),
+            not_needed: false,
+        });
+    }
     if step == StepId::PhoneSettings {
         let guides = guide_titles(st, profile);
         return Ok(StepState {
@@ -1748,9 +1806,11 @@ pub async fn mark_step(
         let st = app.state::<AppState>();
         st.runner.set_step(step);
         let _turn = take_write_lock(&st.write_lock)?;
+        let serial = phone_serial(&st)?;
+        // Con una alerta roja sin resolver ningún paso se da por hecho (ni se omite).
+        journal_for_writing(&st.store, &serial)?;
         let state = step_state(&st, step)?;
         check_mark(mark, &state)?;
-        let serial = phone_serial(&st)?;
         update_progress(&st, &serial, |p| {
             p.steps.insert(step, mark);
         })
@@ -2415,6 +2475,126 @@ mod tests {
         assert_eq!(view.items[0].entry.status, done());
     }
 
+    fn alert(journal: &mut Journal, batch: u64) {
+        journal
+            .record_alert(&globbie_core::journal::AlertEntry {
+                batch,
+                ts: "2026-12-13T10:30:00Z".into(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn writes_are_refused_while_a_red_alert_is_unresolved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut j = Journal::open(&store, SERIAL).unwrap();
+        j.record_change(&change(1, 1, done())).unwrap();
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        alert(&mut j, 1);
+        // Tras cerrar y volver a abrir la app sigue igual: lo dice el historial, no la memoria.
+        assert_eq!(
+            journal_for_writing(&store, SERIAL).err(),
+            Some(ALERT_UNRESOLVED_ERROR.to_string())
+        );
+        assert_eq!(history_view(&j).alert, Some(1));
+        // Restaurar sigue permitido; con lo del lote restaurado ya se puede escribir.
+        restore_ok(&mut j, 1);
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        assert_eq!(history_view(&j).alert, None);
+    }
+
+    /// Cada orden que escribe en el móvil (o marca un paso) abre el historial con
+    /// `journal_for_writing`, que se niega con una alerta roja sin resolver.
+    #[test]
+    fn every_write_command_checks_for_an_unresolved_alert() {
+        let src = include_str!("commands.rs");
+        for command in [
+            "apply_blocking",
+            "phone_uninstall_start",
+            "install_apps",
+            "install_dropped",
+            "set_keyboard",
+            "apply_bypass",
+            "apply_notifications",
+            "mark_step",
+        ] {
+            let start = src
+                .find(&format!("fn {command}("))
+                .unwrap_or_else(|| panic!("{command}"));
+            let body = &src[start..];
+            let end = body.find("\n}\n").unwrap();
+            assert!(
+                body[..end].contains("journal_for_writing("),
+                "{command} no mira la alerta roja"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clean_restore_all_forgets_the_step_marks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let marked = || {
+            update_progress_in(&store, &lock, SERIAL, |p| {
+                p.steps.insert(StepId::InstallApps, StepMark::Done);
+                p.steps.insert(StepId::Debloat, StepMark::Done);
+                p.keyboard_chosen = true;
+                p.guides_done.insert("tts-voz-google".into());
+            })
+            .unwrap();
+        };
+        let clean = RestoreOutcome {
+            restored: vec!["a".into()],
+            failed: vec![],
+            postcheck: Some(PostCheck { problems: vec![] }),
+            stopped: None,
+        };
+        let dirty = RestoreOutcome {
+            failed: vec![("b".into(), "no volvió".into())],
+            ..clean.clone()
+        };
+        marked();
+        // Solo un lote, o «todo» con algo que no volvió: se queda como estaba.
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::Batch(1), &clean);
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::All, &dirty);
+        let p = load_progress(&store, SERIAL);
+        assert_eq!(p.steps.len(), 2);
+        assert!(p.keyboard_chosen);
+        // «Todo» limpio: se empieza de nuevo por el paso 4.
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::All, &clean);
+        let p = load_progress(&store, SERIAL);
+        assert!(p.steps.is_empty() && p.guides_done.is_empty() && !p.keyboard_chosen);
+    }
+
+    /// El progreso que deja `mark_step(debloat, done)` es el que la interfaz usa para reanudar
+    /// (ui/src/state/fixtures/progress-debloat-done.json, en store.test.ts).
+    #[test]
+    fn the_cleanup_step_can_be_marked_done_and_resumed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let j = Journal::open(&store, SERIAL).unwrap();
+        let state = StepState {
+            gate: debloat::debloat_gate(&j),
+            not_needed: false,
+        };
+        assert_eq!(check_mark(StepMark::Done, &state), Ok(()));
+        let mut got = update_progress_in(&store, &lock, SERIAL, |p| {
+            p.steps.insert(StepId::InstallApps, StepMark::Done);
+            p.steps.insert(StepId::InstallerBypass, StepMark::Done);
+            p.steps.insert(StepId::Debloat, StepMark::Done);
+        })
+        .unwrap();
+        got.updated = String::new();
+        let fixture: DeviceProgress = serde_json::from_str(include_str!(
+            "../../ui/src/state/fixtures/progress-debloat-done.json"
+        ))
+        .unwrap();
+        assert_eq!(got, fixture);
+    }
+
     #[test]
     fn a_second_write_is_refused_while_one_runs() {
         let lock = std::sync::Mutex::new(());
@@ -2735,10 +2915,11 @@ mod tests {
     }
 
     #[test]
-    fn only_steps_4_5_7_and_8_have_a_gate() {
+    fn only_steps_4_to_8_have_a_gate() {
         for step in [
             StepId::InstallApps,
             StepId::InstallerBypass,
+            StepId::Debloat,
             StepId::Notifications,
             StepId::PhoneSettings,
         ] {
@@ -2748,7 +2929,6 @@ mod tests {
             StepId::PreparePc,
             StepId::Connect,
             StepId::Backup,
-            StepId::Debloat,
             StepId::Report,
         ] {
             assert!(!has_gate(step), "{step:?}");
@@ -3181,12 +3361,16 @@ mod tests {
             ("EXCLUSIVE_ERROR", EXCLUSIVE_ERROR),
             ("STEP_NOT_READY_ERROR", STEP_NOT_READY_ERROR),
             ("SKIP_NOT_ALLOWED_ERROR", SKIP_NOT_ALLOWED_ERROR),
+            ("ALERT_UNRESOLVED_ERROR", ALERT_UNRESOLVED_ERROR),
         ] {
             assert!(
                 api_ts.contains(&format!(r#"export const {name} = "{text}";"#)),
                 "{name}"
             );
         }
+        // El avance de instalar apps (paso 4) tiene su propio evento: el de adb (paso 1) es otro.
+        assert!(api_ts.contains(r#"listen<AppInstallProgress>("app-install-progress""#));
+        assert!(include_str!("commands.rs").contains(r#"emit("app-install-progress", p)"#));
     }
 
     #[test]

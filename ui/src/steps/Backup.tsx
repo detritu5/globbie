@@ -3,6 +3,7 @@ import {
   captureBackup,
   DEVICE_LOST_PREFIX,
   getProgress,
+  history,
   NOT_READY_ERROR,
   type DeviceProgress,
   type MatchResult,
@@ -57,6 +58,16 @@ export default function Backup() {
         progress = await getProgress();
       } catch (e) {
         st.setError(t("error.progress", { detail: detail(e) }));
+      }
+      // Una alerta roja sin resolver de otra vez (el historial la guarda): vuelve la parada y
+      // hasta restaurar no se ofrece nada que escriba. Si no se puede leer, el PC igualmente se
+      // niega a escribir.
+      try {
+        const h = await history();
+        if (h.alert !== null && !useStore.getState().lastStop)
+          st.raiseStop({ kind: "red_alert", detail: { problems: [] } }, h.alert);
+      } catch {
+        // El PC lo comprueba en cada orden que escribe.
       }
       setPhase({ kind: "done", summary, progress });
     } catch (e) {

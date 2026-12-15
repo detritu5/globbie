@@ -8,9 +8,11 @@ use std::io;
 use serde::Serialize;
 
 use crate::adb::{parse_package_list, Adb, AdbError, AppOp, AppOpMode, PackageState, WriteCommand};
+use crate::bypass::Gate;
 use crate::device::{connection_state, ConnectionState};
-use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal};
+use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal, TweakStatus};
 use crate::profiles::{DebloatPackage, Profile};
+use crate::report::unresolved_alert;
 use crate::safety::{
     policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
     WriteContext,
@@ -1118,6 +1120,64 @@ pub fn last_phone_batch(journal: &Journal) -> Option<u64> {
         .filter(|c| c.action == Action::UninstallOnPhone)
         .map(|c| c.batch)
         .max()
+}
+
+/// Mensaje común de los motivos de la puerta del paso 6: qué hacer con lo que quedó a medias.
+const GATE_FIX_ES: &str = "Restáuralos en «Restaurar e historial» o vuelve a intentarlo.";
+
+/// Puerta del paso 6 «Limpieza»: abierta si no queda nada a medias. Cierran la puerta una
+/// alerta roja sin resolver y los cambios (o ajustes del paso 6) sin confirmar o fallidos que
+/// no se han restaurado. Sin cambios también está abierta: puede no haber nada que quitar.
+pub fn debloat_gate(journal: &Journal) -> Gate {
+    let mut reasons = Vec::new();
+    if let Some(batch) = unresolved_alert(journal) {
+        reasons.push(format!(
+            "Hubo una alerta roja: restaura en «Restaurar e historial» todos los cambios hasta el lote {batch}."
+        ));
+    }
+    let (mut pending, mut failed) = (Vec::new(), Vec::new());
+    let add = |list: &mut Vec<String>, name: String| {
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    };
+    for c in journal.changes() {
+        if journal.restored(c.id) {
+            continue;
+        }
+        let name = c.name.clone().unwrap_or_else(|| c.package.clone());
+        match c.status {
+            ChangeStatus::Pending => add(&mut pending, name),
+            ChangeStatus::Failed { .. } => add(&mut failed, name),
+            _ => {}
+        }
+    }
+    for t in journal.tweaks() {
+        if t.step != StepId::Debloat || journal.restored(t.id) {
+            continue;
+        }
+        match t.status {
+            TweakStatus::Pending => add(&mut pending, t.tweak.label_es()),
+            TweakStatus::Failed { .. } => add(&mut failed, t.tweak.label_es()),
+            TweakStatus::Done => {}
+        }
+    }
+    if !pending.is_empty() {
+        reasons.push(format!(
+            "Hay cambios sin confirmar: {}. {GATE_FIX_ES}",
+            pending.join(", ")
+        ));
+    }
+    if !failed.is_empty() {
+        reasons.push(format!(
+            "Hay cambios que fallaron: {}. {GATE_FIX_ES}",
+            failed.join(", ")
+        ));
+    }
+    Gate {
+        open: reasons.is_empty(),
+        reasons,
+    }
 }
 
 fn package_name(ctx: &WriteContext, pkg: &str) -> Option<String> {
@@ -2397,6 +2457,87 @@ pub(crate) mod tests {
         assert_eq!(
             serde_json::to_value(ItemStatus::Blocked(Rejection::Untouchable)).unwrap(),
             serde_json::json!({"kind": "blocked", "detail": "untouchable"})
+        );
+    }
+
+    // --- puerta del paso 6 ---
+
+    fn record(env: &Env, id: u64, pkg: &str, status: ChangeStatus) {
+        env.journal()
+            .record_change(&ChangeEntry {
+                id,
+                batch: id,
+                ts: "2026-12-13T12:00:00Z".into(),
+                session: SESSION.into(),
+                package: pkg.into(),
+                name: None,
+                action: Action::Uninstall,
+                original: PackageState {
+                    installed: true,
+                    disabled: false,
+                },
+                status,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn the_cleanup_gate_opens_with_nothing_left_half_done() {
+        let env = Env::a57();
+        // Sin cambios (nada que quitar en este nivel): se puede seguir.
+        assert!(debloat_gate(&env.journal()).open);
+        // Una limpieza que salió bien tampoco frena.
+        env.apply(&TEN[..2]);
+        assert!(debloat_gate(&env.journal()).open);
+
+        // Un cambio sin confirmar y otro fallido, sin restaurar: cerrada, con sus motivos.
+        record(&env, 50, "a.pendiente", ChangeStatus::Pending);
+        record(
+            &env,
+            51,
+            "b.fallido",
+            ChangeStatus::Failed {
+                detail: "sin respuesta".into(),
+            },
+        );
+        let g = debloat_gate(&env.journal());
+        assert!(!g.open);
+        assert_eq!(g.reasons.len(), 2, "{:?}", g.reasons);
+        assert!(g.reasons[0].contains("a.pendiente"), "{:?}", g.reasons);
+        assert!(g.reasons[1].contains("b.fallido"), "{:?}", g.reasons);
+        assert!(g
+            .reasons
+            .iter()
+            .all(|r| r.contains("Restaurar e historial")));
+
+        // Restaurados, ya no cuentan.
+        for of in [50, 51] {
+            env.journal()
+                .record_restore(&crate::journal::RestoreEntry {
+                    of,
+                    ts: "2026-12-13T13:00:00Z".into(),
+                    ok: true,
+                    detail: String::new(),
+                })
+                .unwrap();
+        }
+        assert!(debloat_gate(&env.journal()).open);
+    }
+
+    #[test]
+    fn an_unresolved_red_alert_closes_the_cleanup_gate() {
+        let env = Env::a57();
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&fx_in("crash", "systemui_java.txt")),
+        );
+        env.apply(&TEN);
+        let g = debloat_gate(&env.journal());
+        assert!(!g.open);
+        assert!(
+            g.reasons.iter().any(|r| r.contains("alerta roja")),
+            "{:?}",
+            g.reasons
         );
     }
 }
