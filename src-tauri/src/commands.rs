@@ -31,9 +31,7 @@ use globbie_core::progress::{
     load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
 };
 use globbie_core::report::{self, FinalReport};
-use globbie_core::restore::{
-    self, restorable, restorable_installs, restorable_tweaks, RestoreOutcome, RestoreTarget,
-};
+use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome, RestoreTarget};
 use globbie_core::safety::{Action, PostCheck, WriteContext};
 use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
@@ -947,23 +945,13 @@ pub fn restore_with(
     target: RestoreTarget,
     uninstall_installed: bool,
 ) -> Result<RestoreOutcome, String> {
-    let installs = if uninstall_installed && target == RestoreTarget::All {
-        restorable_installs(journal, profile, original).len()
-    } else {
-        0
+    let opts = restore::RestoreOptions {
+        uninstall_installed,
     };
+    let installs = restore::installs_to_restore(journal, profile, original, target, opts).len();
     check_restore_target(journal, target, installs)?;
-    restore::restore(
-        adb,
-        profile,
-        original,
-        journal,
-        target,
-        restore::RestoreOptions {
-            uninstall_installed,
-        },
-    )
-    .map_err(|e| format!("No se pudo restaurar: {e}"))
+    restore::restore(adb, profile, original, journal, target, opts)
+        .map_err(|e| format!("No se pudo restaurar: {e}"))
 }
 
 /// ¿Dejó la restauración el móvil como estaba? Terminó sin pararse, todo volvió y la comprobación
@@ -3287,6 +3275,7 @@ mod tests {
             package: package.into(),
             source: "github:herrkaizer/SolCube".into(),
             version: Some("v1".into()),
+            batch: None,
         }
     }
 
@@ -3310,6 +3299,51 @@ mod tests {
         r.on_ok(&key(&format!("pm list packages {pkg}")), "");
         r.on_ok(&key(&format!("pm list packages -d {pkg}")), "");
         r.on_ok(&key(&format!("pm uninstall --user 0 {pkg}")), "Success\n");
+    }
+
+    #[test]
+    fn an_install_only_red_alert_blocks_writes_until_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut journal = Journal::open(&store, SERIAL).unwrap();
+        let pkg = "com.herrkaizer.solcube";
+        journal
+            .record_install(&InstallEntry {
+                batch: Some(1),
+                ..install_entry(1, pkg)
+            })
+            .unwrap();
+        alert(&mut journal, 1);
+        // Lo dice el historial en disco: también tras cerrar y abrir la app (y para mark_step,
+        // que pasa por aquí).
+        assert_eq!(
+            journal_for_writing(&store, SERIAL).err(),
+            Some(ALERT_UNRESOLVED_ERROR.to_string())
+        );
+        assert_eq!(
+            history_view(&Journal::open(&store, SERIAL).unwrap()).alert,
+            Some(1)
+        );
+
+        // «Restaurar todo» desde la parada, sin la casilla, quita esa app y resuelve la alerta.
+        let profile = vivo();
+        let original = snapshot(&[]);
+        let runner = globbie_core::runner::FakeRunner::new();
+        let adb = Adb::new(&runner, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        script_restore_phone(&runner, pkg);
+        let out = restore_with(
+            &adb,
+            &profile,
+            &original,
+            &mut journal,
+            RestoreTarget::All,
+            false,
+        )
+        .unwrap();
+        assert_eq!(out.restored, [pkg]);
+        assert!(runner.calls().iter().any(|c| c == &uninstall_call(pkg)));
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        assert_eq!(history_view(&journal).alert, None);
     }
 
     #[test]

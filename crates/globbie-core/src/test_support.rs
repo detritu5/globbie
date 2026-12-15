@@ -668,6 +668,9 @@ impl CommandRunner for PhoneSim {
             ),
             ["pm", "list", "packages", "-3"] => {
                 let base = self.base.run(program, args, timeout)?;
+                if base.exit_code != Some(0) {
+                    return Ok(base);
+                }
                 let mut text = base.stdout;
                 for p in self.third_party_added.lock().unwrap().iter() {
                     text.push_str(&format!("package:{p}\n"));

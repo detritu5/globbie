@@ -81,6 +81,11 @@ pub struct InstallEntry {
     pub package: String,
     pub source: String,
     pub version: Option<String>,
+    /// Lote de la tanda que la instaló, solo si «Restaurar» la quitaría (no estaba en la copia
+    /// original y no es intocable): una alerta roja de ese lote no se resuelve mientras siga.
+    /// Las líneas antiguas no lo tienen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +199,7 @@ impl Journal {
             .map(|c| c.batch)
             .chain(self.tweak_entries().map(|t| t.batch))
             .chain(self.alerts().iter().map(|a| a.batch))
+            .chain(self.install_entries().filter_map(|i| i.batch))
             .max()
             .unwrap_or(0)
             .max(self.floor_batch)
@@ -625,6 +631,7 @@ mod tests {
             package: "com.rosan.installer.x.revived".into(),
             source: "github:wxxsfxyzm/InstallerX-Revived".into(),
             version: Some("v2.0.1".into()),
+            batch: None,
         }
     }
 

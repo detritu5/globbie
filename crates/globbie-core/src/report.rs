@@ -9,7 +9,7 @@ use crate::debloat::{check_device, StopReason};
 use crate::journal::{ChangeStatus, Journal, TweakStatus};
 use crate::profiles::Profile;
 use crate::progress::StepMark;
-use crate::restore::{restorable, restorable_tweaks, RestoreTarget};
+use crate::restore::{batch_installs, restorable, restorable_tweaks, RestoreTarget};
 use crate::safety::Action;
 use crate::safety::{postcheck, PostCheck, Problem};
 use crate::session::StepId;
@@ -86,7 +86,12 @@ pub fn unresolved_alert(journal: &Journal) -> Option<u64> {
         || restorable_tweaks(journal, RestoreTarget::All)
             .iter()
             .any(|t| t.batch <= batch);
-    unresolved.then_some(batch)
+    // Una alerta de una tanda de instalaciones (lote sin cambios ni ajustes) sigue abierta
+    // mientras quede alguna de sus apps por quitar.
+    let only_installs = !journal.changes().iter().any(|c| c.batch == batch)
+        && !journal.tweaks().iter().any(|t| t.batch == batch);
+    let installs = only_installs && !batch_installs(journal, batch).is_empty();
+    (unresolved || installs).then_some(batch)
 }
 
 /// Informe final. Solo da `PassReadyToReboot` si hay cambios en el historial, la última

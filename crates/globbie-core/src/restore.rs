@@ -2,6 +2,7 @@
 //! (`original_snapshot.json`), leyendo antes y después el estado real del móvil. Mismas
 //! reglas que la limpieza: móvil correcto, lotes de `BATCH_SIZE` y post-check tras cada lote.
 
+use std::collections::BTreeMap;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -229,6 +230,54 @@ pub fn restorable_installs(
         .filter(|i| !untouchable.contains(i.package.as_str()))
         .filter(|i| seen.insert(i.package.clone()))
         .collect()
+}
+
+/// Apps que instaló Globbie en el lote `batch` y que «Restaurar» quitaría (las que se anotaron
+/// con lote) sin restaurar todavía. Cuenta la última línea de cada paquete.
+pub fn batch_installs(journal: &Journal, batch: u64) -> Vec<InstallEntry> {
+    let mut last: BTreeMap<String, InstallEntry> = BTreeMap::new();
+    for i in journal.installs() {
+        last.insert(i.package.clone(), i);
+    }
+    last.into_values()
+        .filter(|i| i.batch == Some(batch) && !journal.restored(i.id))
+        .collect()
+}
+
+/// Apps que se desinstalan al restaurar `target`: con `uninstall_installed`, en «todo», todas
+/// las que instaló Globbie; además, siempre, las del lote restaurado (o, en «todo», las del lote
+/// de la última alerta roja), para que esa alerta se pueda resolver. Nunca una que estaba en la
+/// copia original ni una intocable.
+pub fn installs_to_restore(
+    journal: &Journal,
+    profile: &Profile,
+    original: &Snapshot,
+    target: RestoreTarget,
+    opts: RestoreOptions,
+) -> Vec<InstallEntry> {
+    let mut out = if opts.uninstall_installed && target == RestoreTarget::All {
+        restorable_installs(journal, profile, original)
+    } else {
+        Vec::new()
+    };
+    let batch = match target {
+        RestoreTarget::Batch(b) => Some(b),
+        RestoreTarget::All => journal.alert_batch(),
+        RestoreTarget::Change(_) => None,
+    };
+    if let Some(b) = batch {
+        let untouchable = profile.all_untouchable();
+        for i in batch_installs(journal, b).into_iter().rev() {
+            let in_original = PackageState::from_lists(&original.packages, &i.package).is_some();
+            if !in_original
+                && !untouchable.contains(i.package.as_str())
+                && !out.iter().any(|o| o.package == i.package)
+            {
+                out.push(i);
+            }
+        }
+    }
+    out
 }
 
 /// Las órdenes que devuelven un ajuste a su estado original.
@@ -467,19 +516,18 @@ pub fn restore(
             .rev()
             .map(Item::Tweak),
     );
-    if opts.uninstall_installed && target == RestoreTarget::All {
-        todo.extend(
-            restorable_installs(journal, profile, original)
-                .into_iter()
-                .map(Item::Install),
-        );
-    }
+    todo.extend(
+        installs_to_restore(journal, profile, original, target, opts)
+            .into_iter()
+            .map(Item::Install),
+    );
     // Una alerta roja al restaurar cubre todo el historial: hay que restaurarlo entero.
     let alert_batch = journal
         .changes()
         .iter()
         .map(|c| c.batch)
         .chain(journal.tweaks().iter().map(|t| t.batch))
+        .chain(journal.installs().iter().filter_map(|i| i.batch))
         .max()
         .unwrap_or(0);
 
@@ -1165,6 +1213,7 @@ mod tests {
                     package: pkg.into(),
                     source: "github:test/test".into(),
                     version: None,
+                    batch: None,
                 })
                 .unwrap();
         }

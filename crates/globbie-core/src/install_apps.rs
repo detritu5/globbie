@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::adb::{parse_package_list, Adb, AdbError, WriteCommand};
+use crate::adb::{parse_package_list, Adb, AdbError, PackageState, WriteCommand};
 use crate::bypass::{Gate, INSTALLERX};
 use crate::catalog::{AssetMode, Catalog};
 use crate::debloat::{check_batch, Progress, StopReason, BATCH_SIZE};
@@ -373,13 +373,20 @@ fn install_checked(
     })
 }
 
+/// Anota una app que instaló Globbie. `batch` es el lote de la tanda; solo se guarda si
+/// «Restaurar» la quitaría (no estaba en la copia original y no es intocable), porque solo
+/// entonces una alerta roja de ese lote queda pendiente de esa app.
 fn record(
     journal: &mut Journal,
     session: &str,
+    check: &InstallCheck,
+    batch: u64,
     package: &str,
     source: &str,
     version: Option<&str>,
 ) -> io::Result<()> {
+    let undoable = PackageState::from_lists(&check.original.packages, package).is_none()
+        && !check.profile.all_untouchable().contains(package);
     let id = journal.next_id();
     journal.record_install(&InstallEntry {
         id,
@@ -388,6 +395,7 @@ fn record(
         package: package.to_string(),
         source: source.to_string(),
         version: version.map(str::to_string),
+        batch: undoable.then_some(batch),
     })
 }
 
@@ -436,6 +444,8 @@ pub struct InstallOutcome {
     pub results: Vec<(String, InstallResult)>,
     pub stopped: Option<StopReason>,
     pub last_postcheck: Option<PostCheck>,
+    /// Lote de la alerta roja, si la hubo: lo que se restaura desde la parada.
+    pub batch: Option<u64>,
 }
 
 /// Resultado de instalar un archivo arrastrado: el paquete nuevo (si se detecta), el resultado,
@@ -446,6 +456,8 @@ pub struct DroppedOutcome {
     pub result: InstallResult,
     pub stopped: Option<StopReason>,
     pub last_postcheck: Option<PostCheck>,
+    /// Lote de la alerta roja, si la hubo.
+    pub batch: Option<u64>,
 }
 
 /// Crashes de antes de instalar, para que el post-check solo cuente los nuevos.
@@ -474,6 +486,7 @@ pub fn install_github(
         results: Vec::new(),
         stopped: None,
         last_postcheck: None,
+        batch: None,
     };
     let Some(baseline) = crash_baseline(adb) else {
         out.results = ids.iter().map(|id| (id.clone(), lost())).collect();
@@ -546,7 +559,15 @@ pub fn install_github(
                 .map(|t| t.to_string_lossy().into_owned());
             let source = format!("github:{}", job.repo);
             for p in &new_packages {
-                record(journal, session, p, &source, tag.as_deref())?;
+                record(
+                    journal,
+                    session,
+                    check,
+                    alert_batch,
+                    p,
+                    &source,
+                    tag.as_deref(),
+                )?;
             }
             out.results.push((id.clone(), result));
         }
@@ -566,6 +587,9 @@ pub fn install_github(
             );
             out.last_postcheck = Some(pc);
             if stop.is_some() {
+                if matches!(stop, Some(StopReason::RedAlert(_))) {
+                    out.batch = Some(alert_batch);
+                }
                 out.stopped = stop;
                 break;
             }
@@ -686,6 +710,7 @@ pub fn install_dropped(
         result,
         stopped: None,
         last_postcheck: None,
+        batch: None,
     };
     let failed = |m: &str| Ok(no_write(None, InstallResult::Failed(m.to_string())));
     let lost_now = || {
@@ -694,6 +719,7 @@ pub fn install_dropped(
             result: lost(),
             stopped: Some(StopReason::DeviceLost),
             last_postcheck: None,
+            batch: None,
         })
     };
     let ext = file
@@ -739,21 +765,24 @@ pub fn install_dropped(
         Err(AdbError::DeviceLost(_)) => return lost_now(),
         Err(e) => InstallResult::Failed(e.to_string()),
     };
-    let mut package = None;
-    if result == InstallResult::Installed {
-        let after = match third_party(adb) {
-            Ok(a) => a,
-            Err(AdbError::DeviceLost(_)) => return lost_now(),
-            Err(e) => return failed(&e.to_string()),
-        };
-        package = after.difference(&before).next().cloned();
-        if let Some(p) = &package {
-            record(journal, session, p, "archivo", None)?;
-        }
-    }
     // Un archivo es un lote: se comprueba el móvil después de mandarlo, haya salido como haya
     // salido.
     let alert_batch = journal.next_batch();
+    let mut package = None;
+    let mut result = result;
+    if result == InstallResult::Installed {
+        match third_party(adb) {
+            Ok(after) => {
+                package = after.difference(&before).next().cloned();
+                if let Some(p) = &package {
+                    record(journal, session, check, alert_batch, p, "archivo", None)?;
+                }
+            }
+            Err(AdbError::DeviceLost(_)) => return lost_now(),
+            // Lo mandado ya llegó al móvil: sin saber qué paquete es, se comprueba igual.
+            Err(e) => result = InstallResult::Failed(e.to_string()),
+        }
+    }
     let (pc, stopped) = check_batch(
         adb,
         check.profile,
@@ -766,6 +795,7 @@ pub fn install_dropped(
         package,
         last_postcheck: (stopped != Some(StopReason::DeviceLost)).then_some(pc),
         result,
+        batch: matches!(stopped, Some(StopReason::RedAlert(_))).then_some(alert_batch),
         stopped,
     })
 }
@@ -1061,6 +1091,14 @@ mod tests {
         plan.rows.iter().find(|r| r.id == id)
     }
 
+    fn shevery_http() -> FakeHttp {
+        with_release(
+            FakeHttp::new(),
+            "HmnDev-Tech/shevery",
+            "shevery-release.apk",
+        )
+    }
+
     fn solcube_http() -> FakeHttp {
         with_release(FakeHttp::new(), "HerrKaizer/SolCube", "SolCube.apk")
     }
@@ -1273,6 +1311,107 @@ mod tests {
     }
 
     #[test]
+    fn an_install_only_red_alert_stays_unresolved_until_its_installs_are_restored() {
+        use crate::report::{final_report, unresolved_alert};
+        use crate::restore::{restore, RestoreOptions, RestoreTarget};
+        let env = Env::new();
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&crate::test_support::fx_in("crash", "systemui_java.txt")),
+        );
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[SOLCUBE]);
+        let out = env.github_outcome(&solcube_http(), &mut env.journal(), &["solcube"]);
+        assert!(
+            matches!(out.stopped, Some(StopReason::RedAlert(_))),
+            "{:?}",
+            out.stopped
+        );
+        let batch = out.batch.expect("la parada dice su lote");
+        // Tras cerrar y abrir la app, el historial en disco sigue diciendo que hay alerta.
+        let journal = env.journal();
+        assert_eq!(journal.changes().len() + journal.tweaks().len(), 0);
+        assert_eq!(unresolved_alert(&journal), Some(batch));
+        let report = final_report(
+            &env.snapshot,
+            &journal,
+            Some(&PostCheck { problems: vec![] }),
+            &Default::default(),
+        );
+        assert_ne!(report.verdict, crate::report::Verdict::PassReadyToReboot);
+        // Restaurar ese lote (sin marcar «desinstalar las apps») quita lo que instaló Globbie.
+        let n = env.sim.writes().len();
+        let r = restore(
+            &env.adb(),
+            &env.profile,
+            &env.snapshot,
+            &mut env.journal(),
+            RestoreTarget::Batch(batch),
+            RestoreOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(r.restored, [SOLCUBE]);
+        assert_eq!(r.stopped, None);
+        assert_eq!(
+            env.sim.writes()[n..],
+            [format!("pm uninstall --user 0 {SOLCUBE}")]
+        );
+        assert_eq!(unresolved_alert(&env.journal()), None);
+    }
+
+    #[test]
+    fn restoring_everything_also_clears_an_install_only_alert() {
+        use crate::report::unresolved_alert;
+        use crate::restore::{restore, RestoreOptions, RestoreTarget};
+        let env = Env::new();
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&crate::test_support::fx_in("crash", "systemui_java.txt")),
+        );
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[SOLCUBE]);
+        env.github_outcome(&solcube_http(), &mut env.journal(), &["solcube"]);
+        assert!(unresolved_alert(&env.journal()).is_some());
+        let r = restore(
+            &env.adb(),
+            &env.profile,
+            &env.snapshot,
+            &mut env.journal(),
+            RestoreTarget::All,
+            RestoreOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(r.restored, [SOLCUBE]);
+        assert_eq!(unresolved_alert(&env.journal()), None);
+    }
+
+    #[test]
+    fn an_app_that_was_in_the_backup_is_never_uninstalled_by_an_alert_restore() {
+        use crate::report::unresolved_alert;
+        let env = Env::new();
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&crate::test_support::fx_in("crash", "systemui_java.txt")),
+        );
+        // Shevery estaba en la copia original; el usuario la quitó y Globbie la vuelve a poner.
+        const SHEVERY: &str = "com.hamondev.shevery";
+        assert!(env.snapshot.packages.all.contains(SHEVERY));
+        env.sim.set_state(
+            SHEVERY,
+            crate::adb::PackageState {
+                installed: false,
+                disabled: false,
+            },
+        );
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &[SHEVERY]);
+        let out = env.github_outcome(&shevery_http(), &mut env.journal(), &["shevery"]);
+        assert!(matches!(out.stopped, Some(StopReason::RedAlert(_))));
+        // No hay nada que Globbie deba quitar: la alerta no bloquea por esa app.
+        assert_eq!(unresolved_alert(&env.journal()), None);
+    }
+
+    #[test]
     fn losing_the_phone_while_installing_is_a_stop() {
         let env = Env::new();
         env.sim
@@ -1303,6 +1442,30 @@ mod tests {
         std::fs::write(&txt, b"x").unwrap();
         let out = env.dropped(&mut env.journal(), &txt, &work);
         assert_eq!((out.last_postcheck, env.postchecks()), (None, 1));
+    }
+
+    #[test]
+    fn a_dropped_file_is_still_checked_when_the_read_after_installing_fails() {
+        let env = Env::new();
+        // La lectura de antes sale bien (la de la copia); la de después, no.
+        env.sim.base.on(
+            &key("pm list packages -3"),
+            CommandOutput::fail(1, "Error: cmd package falló\n"),
+        );
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &["com.example.one"]);
+        let apk = env.dir.path().join("uno.apk");
+        std::fs::write(&apk, b"PK\x03\x04").unwrap();
+        let work = env.dir.path().join("work");
+        let out = env.dropped(&mut env.journal(), &apk, &work);
+        assert!(
+            matches!(out.result, InstallResult::Failed(_)),
+            "{:?}",
+            out.result
+        );
+        // Lo instalado ya llegó al móvil: se comprueba igual.
+        assert_eq!(env.postchecks(), 1);
+        assert_eq!(out.last_postcheck, Some(PostCheck { problems: vec![] }));
     }
 
     #[test]
