@@ -31,8 +31,12 @@ type Phase =
   | { kind: "starting"; index: number }
   | { kind: "waiting"; index: number; notice?: string; pollError?: string }
   | { kind: "checking" }
-  /** `again`: apps que siguen instaladas, para «Empezar» otra vez (leídas del móvil). */
-  | { kind: "done"; rows: Row[]; checkError?: string; again: PhoneApp[] }
+  /**
+   * `again`: apps que siguen instaladas, para «Empezar» otra vez (leídas del móvil). Con
+   * `checkError` no se ofrece: primero tiene que salir bien una comprobación (`round` es la tanda,
+   * para volver a leerlas entonces).
+   */
+  | { kind: "done"; rows: Row[]; checkError?: string; again: PhoneApp[]; round: PhoneApp[] }
   | { kind: "lost"; message: string };
 
 /** `stop`: el usuario pulsó «Parar aquí». */
@@ -227,11 +231,11 @@ export default function PhoneUninstall({
       }
     };
     const finishRound = async () => {
-      // Con una parada no se ofrece volver a empezar.
-      const again = useStore.getState().lastStop ? [] : await stillInstalled(round, rows);
+      // Con una parada, o sin haber podido comprobar el móvil, no se ofrece volver a empezar.
+      const again = useStore.getState().lastStop || checkError ? [] : await stillInstalled(round, rows);
       if (dead.current) return;
       if (again === "lost") return lose();
-      setPhase({ kind: "done", rows, checkError, again });
+      setPhase({ kind: "done", rows, checkError, again, round });
     };
     try {
       let sinceCheck = 0;
@@ -290,6 +294,33 @@ export default function PhoneUninstall({
       running.current = false;
       useStore.getState().setWriting(false);
       if (!dead.current) onBlocking(lostRef.current);
+    }
+  };
+
+  /** «Comprobar otra vez» tras una comprobación fallida: solo si sale bien se ofrece seguir. */
+  const recheck = async (rows: Row[], round: PhoneApp[]) => {
+    if (running.current) return;
+    running.current = true;
+    setPhase({ kind: "checking" });
+    try {
+      let checkError: string | undefined;
+      try {
+        const c = await phoneUninstallPostcheck();
+        if (dead.current) return;
+        if (isAlertStop(c.stopped)) useStore.getState().raiseStop(c.stopped, c.batch ?? undefined);
+        else if (c.stopped?.kind === "device_lost" || c.stopped?.kind === "wrong_device") return lose();
+      } catch (e) {
+        const msg = detail(e);
+        if (dead.current) return;
+        if (msg.startsWith(DEVICE_LOST_PREFIX)) return lose();
+        checkError = t("phone.check_failed", { detail: msg });
+      }
+      const again = useStore.getState().lastStop || checkError ? [] : await stillInstalled(round, rows);
+      if (dead.current) return;
+      if (again === "lost") return lose();
+      setPhase({ kind: "done", rows, checkError, again, round });
+    } finally {
+      running.current = false;
     }
   };
 
@@ -359,9 +390,14 @@ export default function PhoneUninstall({
         <>
           <Summary rows={phase.rows} />
           {phase.checkError && (
-            <p role="alert" className="phone-error">
-              {phase.checkError}
-            </p>
+            <div role="alert" className="phone-error">
+              <p>{phase.checkError}</p>
+              {lastStop === null && (
+                <button type="button" onClick={() => void recheck(phase.rows, phase.round)}>
+                  {t("phone.recheck")}
+                </button>
+              )}
+            </div>
           )}
           {phase.again.length > 0 && lastStop === null && (
             <>

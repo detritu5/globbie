@@ -378,6 +378,7 @@
   "phone.poll_error": "No se puede comprobar el móvil ahora: {detail}",
   "phone.checking": "Comprobando que el móvil sigue bien…",
   "phone.check_failed": "No se pudo comprobar el móvil: {detail}",
+  "phone.recheck": "Comprobar otra vez",
   "phone.error": "No se pudo desinstalar {name}: {detail}",
   "phone.summary_uninstalled_one": "{n} desinstalada en el móvil",
   "phone.summary_uninstalled_other": "{n} desinstaladas en el móvil",

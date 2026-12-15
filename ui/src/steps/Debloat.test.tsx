@@ -845,6 +845,32 @@ test("una alerta roja tras las primeras 8 para la tanda: la novena ni se abre", 
   expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
 });
 
+test("si falla la comprobación a mitad de tanda no se ofrece «Empezar» hasta que una salga bien", async () => {
+  await applyManyPhoneApps();
+  vi.mocked(api.phoneUninstallPostcheck).mockRejectedValue("adb no responde");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  // Las 8 primeras no se aceptan: siguen instaladas.
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  for (let i = 0; i < 8; i++) {
+    await screen.findByText(`Pulsa «Aceptar» en el móvil para desinstalar ${many[i]}`);
+    fireEvent.click(screen.getByRole("button", { name: "Saltar esta app" }));
+  }
+  expect(await screen.findByText("No se pudo comprobar el móvil: adb no responde")).toBeInTheDocument();
+  expect(api.phoneUninstallStart).toHaveBeenCalledTimes(8);
+  expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
+  // Comprobar otra vez: si sigue fallando, tampoco.
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar otra vez" }));
+  await waitFor(() => expect(api.phoneUninstallPostcheck).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText("No se pudo comprobar el móvil: adb no responde")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
+  // Cuando sale bien, vuelve a ofrecer las que siguen instaladas.
+  vi.mocked(api.phoneUninstallPostcheck).mockResolvedValue(postcheckOk);
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar otra vez" }));
+  expect(await screen.findByRole("button", { name: "Empezar" })).toBeInTheDocument();
+  expect(screen.queryByText(/No se pudo comprobar el móvil/)).not.toBeInTheDocument();
+  expect(screen.getByText("Siguen instaladas 10 apps. Puedes volver a intentarlo:")).toBeInTheDocument();
+});
+
 test("«Parar aquí» desactiva la app de ahora, comprueba el móvil y deja empezar otra vez con las que siguen", async () => {
   await applyPhoneApps();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
