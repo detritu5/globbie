@@ -687,6 +687,36 @@
         "soc": "all",
         "notes": "Asistente de IA chino de Vivo (BlueLM). En el X500 real se quita con la ventana de desinstalar de Android (/system/custom, probado el 15 dic). Si la restauras, puede que tengas que volver a instalarla desde la tienda de Vivo.",
         "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.ai.base.copilot",
+        "name": "Base del asistente de IA de Vivo (CN)",
+        "soc": "all",
+        "notes": "Servicio base del asistente de IA chino de Vivo. Detri la quitó para su usuario con Canta (permisos de Shevery) el 15 dic sin problemas."
+      },
+      {
+        "package": "com.vivo.ai.copilot.shortcut.component",
+        "name": "Atajos del asistente de IA de Vivo (CN)",
+        "soc": "all",
+        "notes": "Atajos del asistente de IA chino de Vivo. Detri la quitó para su usuario con Canta (permisos de Shevery) el 15 dic sin problemas."
+      },
+      {
+        "package": "com.vivo.ai.gptagent",
+        "name": "Agente GPT de Vivo (CN)",
+        "soc": "all",
+        "notes": "Agente de IA chino de Vivo. Detri la quitó para su usuario con Canta (permisos de Shevery) el 15 dic sin problemas."
+      },
+      {
+        "package": "com.vivo.bdsmsservice",
+        "name": "Servicio de SMS de Baidu (CN)",
+        "soc": "all",
+        "notes": "Servicio chino de mensajes de Baidu para Vivo. Detri la quitó para su usuario con Canta (permisos de Shevery) el 15 dic sin problemas."
+      },
+      {
+        "package": "com.vivo.pie",
+        "name": "Vivo PIE (CN)",
+        "soc": "all",
+        "notes": "Servicio chino de Vivo sin equivalente global. Detri la quitó para su usuario con Canta (permisos de Shevery) el 15 dic sin problemas."
       }
     ]
   },
