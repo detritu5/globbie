@@ -18,6 +18,8 @@ use crate::tweaks::Tweak;
 pub enum Action {
     Uninstall,
     Disable,
+    /// La desinstala el usuario en una ventana de Android (apps de `/data/preload`).
+    UninstallOnPhone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,18 +111,25 @@ const KNOWN_BROWSERS: &[&str] = &[
 const APPFILTER: &str = "com.vivo.appfilter";
 
 /// Nivel (1 a 3) y acción de un paquete según el perfil. `None` si es Tier 4, `KEEP*` o
-/// no está en ninguna lista. Sin `policy` se quita; con `"DISABLE"` solo se desactiva.
+/// no está en ninguna lista. Sin `policy` se quita; con `"DISABLE"` solo se desactiva; con
+/// `"UNINSTALL_ON_PHONE"` la desinstala el usuario en el móvil.
 pub fn policy_action(profile: &Profile, pkg: &str) -> Option<(u8, Action)> {
     for (idx, (tier, _)) in profile.debloat.tiers().iter().enumerate().take(3) {
         if let Some(p) = tier.packages.iter().find(|p| p.package == pkg) {
             return match p.policy.as_deref() {
                 None => Some((idx as u8 + 1, Action::Uninstall)),
                 Some("DISABLE") => Some((idx as u8 + 1, Action::Disable)),
+                Some("UNINSTALL_ON_PHONE") => Some((idx as u8 + 1, Action::UninstallOnPhone)),
                 Some(_) => None,
             };
         }
     }
     None
+}
+
+/// Quitar el paquete del móvil, por ADB o con la ventana de Android.
+fn is_removal(action: Action) -> bool {
+    matches!(action, Action::Uninstall | Action::UninstallOnPhone)
 }
 
 fn in_tier4(profile: &Profile, pkg: &str) -> bool {
@@ -190,7 +199,7 @@ pub fn precheck(
         .as_ref()
         .is_some_and(|f| f.package == pkg)
     {
-        if req.action == Action::Uninstall {
+        if is_removal(req.action) {
             return Err(Rejection::AppfilterOnlyDisable);
         }
         if PackageState::from_lists(&original.packages, pkg).is_none() {
@@ -204,10 +213,14 @@ pub fn precheck(
     let Some((_, allowed)) = policy_action(ctx.profile, pkg) else {
         return Err(Rejection::NotInProfile);
     };
-    if req.action == Action::Uninstall && allowed == Action::Disable {
+    // Quitar por ADB solo vale si el perfil lo dice; la ventana del móvil, igual. Desactivar
+    // siempre se puede (es lo que pasa si el usuario no acepta la ventana).
+    if (req.action == Action::Uninstall && allowed != Action::Uninstall)
+        || (req.action == Action::UninstallOnPhone && allowed != Action::UninstallOnPhone)
+    {
         return Err(Rejection::WrongAction);
     }
-    if pkg == APPFILTER && req.action == Action::Uninstall {
+    if pkg == APPFILTER && is_removal(req.action) {
         return Err(Rejection::AppfilterOnlyDisable);
     }
     if PackageState::from_lists(&original.packages, pkg).is_none() {
@@ -573,7 +586,7 @@ mod tests {
     use crate::snapshot::SettingSnapshot;
     use crate::test_support::{a57_snapshot, bundled_profile, vivo_profile, x500_snapshot};
 
-    use Action::{Disable, Uninstall};
+    use Action::{Disable, Uninstall, UninstallOnPhone};
 
     const RUBIN: &str = "com.samsung.android.rubin.app";
 
@@ -1018,14 +1031,99 @@ mod tests {
     }
 
     #[test]
+    fn policy_uninstall_on_phone() {
+        let f = Fixture::x500();
+        assert_eq!(
+            policy_action(&f.profile, "com.taobao.taobao"),
+            Some((2, UninstallOnPhone))
+        );
+        // Desinstalar por ADB no vale para ellas: OriginOS 7 lo rechaza.
+        assert_eq!(
+            f.check(&req("com.taobao.taobao", Uninstall), &[]),
+            Err(Rejection::WrongAction)
+        );
+        // Desactivarla (lo que pasa si el usuario no acepta) sí está permitido.
+        assert_eq!(f.check(&req("com.taobao.taobao", Disable), &[]), Ok(()));
+        assert_eq!(
+            f.check(&req("com.taobao.taobao", UninstallOnPhone), &[]),
+            Ok(())
+        );
+        // Mismas reglas que Uninstall: un intocable nunca.
+        assert_eq!(
+            f.check(&req("com.vivo.pem", UninstallOnPhone), &[]),
+            Err(Rejection::Untouchable)
+        );
+        // Una app que no es de /data/preload no admite esta acción.
+        assert_eq!(
+            f.check(&req("com.vivo.epm", UninstallOnPhone), &[]),
+            Err(Rejection::WrongAction)
+        );
+        assert_eq!(
+            serde_json::to_string(&UninstallOnPhone).unwrap(),
+            "\"uninstall_on_phone\""
+        );
+    }
+
+    #[test]
+    fn vivo_preload_apps_are_all_uninstalled_on_the_phone() {
+        let f = Fixture::x500();
+        let n = f
+            .profile
+            .debloat
+            .tiers()
+            .iter()
+            .flat_map(|(t, _)| &t.packages)
+            .filter(|p| {
+                p.notes
+                    .as_deref()
+                    .is_some_and(|n| n.contains("/data/preload"))
+            })
+            .inspect(|p| {
+                assert_eq!(
+                    policy_action(&f.profile, &p.package).map(|(_, a)| a),
+                    Some(UninstallOnPhone),
+                    "{}",
+                    p.package
+                )
+            })
+            .count();
+        assert_eq!(n, 44);
+    }
+
+    #[test]
+    fn uninstall_on_phone_keeps_browser_and_keyboard_rules() {
+        let mut f = Fixture::a57();
+        f.add_to_tier1("com.example.chinabrowser", Some("UNINSTALL_ON_PHONE"));
+        // El A57 trae Chrome: se quita para probar el caso del único navegador.
+        f.current.packages.all.remove("com.android.chrome");
+        assert_eq!(
+            f.check(&req("com.example.chinabrowser", UninstallOnPhone), &[]),
+            Err(Rejection::NoOtherBrowser)
+        );
+        f.add_to_tier1("com.sohu.inputmethod.sogou", Some("UNINSTALL_ON_PHONE"));
+        f.install("com.sohu.inputmethod.sogou");
+        f.set_default_keyboard("com.sohu.inputmethod.sogou/.SogouIME");
+        assert_eq!(
+            f.check(&req("com.sohu.inputmethod.sogou", UninstallOnPhone), &[]),
+            Err(Rejection::NoOtherKeyboard)
+        );
+    }
+
+    #[test]
     fn x500_real_phone_accepts_its_lists() {
         let f = Fixture::x500();
         assert_eq!(f.check(&req("com.vivo.epm", Uninstall), &[]), Ok(()));
         // Iceraven cuenta como otro navegador.
         assert_eq!(f.check(&req("com.vivo.browser", Uninstall), &[]), Ok(()));
-        // Las apps chinas preinstaladas (/data/preload) se desinstalan.
-        assert_eq!(f.check(&req("com.taobao.taobao", Uninstall), &[]), Ok(()));
-        assert_eq!(f.check(&req("com.vivo.vhome", Uninstall), &[]), Ok(()));
+        // Las apps chinas preinstaladas (/data/preload) las desinstala el usuario en el móvil.
+        assert_eq!(
+            f.check(&req("com.taobao.taobao", UninstallOnPhone), &[]),
+            Ok(())
+        );
+        assert_eq!(
+            f.check(&req("com.vivo.vhome", UninstallOnPhone), &[]),
+            Ok(())
+        );
         // Teclado predeterminado de Vivo y paquetes sin clasificar: nunca.
         assert_eq!(
             f.check(&req("com.vivo.ai.ime.nex", Disable), &[]),

@@ -14,7 +14,8 @@ use globbie_core::bypass::{
 };
 use globbie_core::catalog::{parse_catalog, Catalog};
 use globbie_core::debloat::{
-    self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress, StopReason,
+    self, plan_debloat, ApplyOutcome, DebloatError, DebloatPlan, ItemResult, ItemStatus, Progress,
+    PromptState, StopReason,
 };
 use globbie_core::device::{connection_state, ConnectionState};
 use globbie_core::install_apps::{
@@ -33,7 +34,7 @@ use globbie_core::report::{self, FinalReport};
 use globbie_core::restore::{
     self, restorable, restorable_installs, restorable_tweaks, RestoreOutcome, RestoreTarget,
 };
-use globbie_core::safety::{PostCheck, WriteContext};
+use globbie_core::safety::{Action, PostCheck, WriteContext};
 use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
@@ -691,6 +692,135 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
         outcome.last_postcheck.as_ref(),
     );
     Ok(outcome)
+}
+
+/// Error de las desinstalaciones en el móvil, con los textos que reconoce la interfaz.
+fn phone_error_es(e: DebloatError) -> String {
+    match e {
+        DebloatError::DeviceLost => {
+            format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+        }
+        DebloatError::WrongDevice => format!(
+            "{DEVICE_LOST_PREFIX} de la copia: el conectado es otro. Conecta el de la copia y repite."
+        ),
+        other => other.message_es(),
+    }
+}
+
+/// Solo se desinstala en el móvil lo que el plan del nivel guardado ofrece con esa acción.
+pub fn check_phone_selection(plan: &DebloatPlan, package: &str) -> Result<(), String> {
+    let offered = plan.items.iter().any(|i| {
+        i.package == package
+            && i.action == Action::UninstallOnPhone
+            && matches!(i.status, ItemStatus::Proposed { .. })
+    });
+    if offered {
+        Ok(())
+    } else {
+        Err(NOT_IN_PLAN_ERROR.into())
+    }
+}
+
+/// Abre en el móvil la ventana de Android para desinstalar `package` (app de `/data/preload`).
+/// Si estaba desactivada, la activa antes. El usuario la acepta en el móvil.
+#[tauri::command]
+pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<(), String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &current)?,
+            current: &current,
+            original: Some(&d.original),
+        };
+        check_phone_selection(&plan_debloat(&ctx, level(&st)), &package)?;
+        let mut journal = open_journal(&st, &current.serial)?;
+        let adb = adb_for(&st, &current.serial)?;
+        debloat::start_phone_uninstall(&adb, &ctx, &mut journal, &d.session, &package)
+            .map_err(phone_error_es)
+    })
+    .await
+}
+
+/// Solo lectura: ¿sigue instalada la app cuya ventana de desinstalar está abierta?
+#[tauri::command]
+pub async fn phone_uninstall_poll(app: AppHandle, package: String) -> Result<PromptState, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
+        let adb = adb_for(&st, &serial)?;
+        debloat::poll_phone_uninstall(&adb, &package).map_err(|e| match e {
+            AdbError::DeviceLost(_) => {
+                format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+            }
+            other => format!("No se pudo leer el móvil: {other}"),
+        })
+    })
+    .await
+}
+
+/// Cierra la desinstalación de `package`: si la app se fue, hecha; si el usuario desiste
+/// (`gave_up`), se vuelve a desactivar. El resultado sale de leer el móvil.
+#[tauri::command]
+pub async fn phone_uninstall_finish(
+    app: AppHandle,
+    package: String,
+    gave_up: bool,
+) -> Result<ItemResult, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &d.current)?,
+            current: &d.current,
+            original: Some(&d.original),
+        };
+        let mut journal = open_journal(&st, &d.current.serial)?;
+        let adb = adb_for(&st, &d.current.serial)?;
+        debloat::finish_phone_uninstall(&adb, &ctx, &mut journal, &package, gave_up)
+            .map_err(phone_error_es)
+    })
+    .await
+}
+
+/// Resultado del post-check tras la tanda de desinstalaciones en el móvil.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PhoneCheck {
+    pub postcheck: PostCheck,
+    pub stopped: Option<StopReason>,
+    /// Lote de la tanda, para ofrecer restaurar hasta él si hay alerta roja.
+    pub batch: Option<u64>,
+}
+
+/// Post-check al terminar la tanda (lo pide la interfaz tras la última app, haya salido como
+/// haya salido). Con alerta roja la anota en el historial y se para todo.
+#[tauri::command]
+pub async fn phone_uninstall_postcheck(app: AppHandle) -> Result<PhoneCheck, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let profile = profile_of(&st, &d.current)?;
+        let mut journal = open_journal(&st, &d.current.serial)?;
+        let adb = adb_for(&st, &d.current.serial)?;
+        let baseline = crash_baseline(Some(&d.current), &d.original);
+        let (postcheck, stopped) =
+            debloat::postcheck_phone_uninstalls(&adb, profile, &d.original, &mut journal, baseline);
+        remember_postcheck(&st, stopped.as_ref(), Some(&postcheck));
+        Ok(PhoneCheck {
+            postcheck,
+            stopped,
+            batch: debloat::last_phone_batch(&journal),
+        })
+    })
+    .await
 }
 
 /// Historial de cambios del móvil de la sesión, con los deshechos marcados.
@@ -2315,6 +2445,52 @@ mod tests {
         }
     }
 
+    // ---- Desinstalar en el móvil (apps de /data/preload) --------------------------------
+
+    #[test]
+    fn only_the_plan_can_start_a_phone_uninstall() {
+        let profile = profile("vivo-originos7");
+        let mut snap = snapshot(&["com.taobao.taobao", "com.vivo.epm", "com.vivo.pem"]);
+        snap.profile_match = MatchResult::Supported {
+            profile_id: "vivo-originos7".into(),
+            tested: false,
+        };
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &snap,
+            original: Some(&snap),
+        };
+        let plan = plan_debloat(&ctx, Level::Novato);
+        assert_eq!(check_phone_selection(&plan, "com.taobao.taobao"), Ok(()));
+        // Se quita por ADB, es intocable, no está en el perfil o no está instalada.
+        for pkg in [
+            "com.vivo.epm",
+            "com.vivo.pem",
+            "com.example.cualquiera",
+            "com.vivo.vhome",
+        ] {
+            assert_eq!(
+                check_phone_selection(&plan, pkg),
+                Err(NOT_IN_PLAN_ERROR.to_string()),
+                "{pkg}"
+            );
+        }
+    }
+
+    #[test]
+    fn phone_errors_use_the_texts_the_ui_knows() {
+        assert!(phone_error_es(DebloatError::DeviceLost).starts_with(DEVICE_LOST_PREFIX));
+        assert!(phone_error_es(DebloatError::WrongDevice).starts_with(DEVICE_LOST_PREFIX));
+        assert_eq!(
+            phone_error_es(DebloatError::Failed("sin ventana".into())),
+            "sin ventana"
+        );
+        assert!(phone_error_es(DebloatError::Rejected(
+            globbie_core::safety::Rejection::Untouchable
+        ))
+        .contains("vital"));
+    }
+
     // ---- Pasos 4, 5, 7 y 8 ------------------------------------------------------------
 
     use globbie_core::bypass::{BypassOutcome, Gate};
@@ -2926,6 +3102,10 @@ mod tests {
             "run_slide_check",
             "open_slide",
             "restore_changes",
+            "phone_uninstall_start",
+            "phone_uninstall_poll",
+            "phone_uninstall_finish",
+            "phone_uninstall_postcheck",
         ] {
             assert!(api_ts.contains(&format!("\"{command}\"")), "{command}");
         }

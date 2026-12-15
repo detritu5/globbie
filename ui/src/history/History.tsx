@@ -40,6 +40,7 @@ function statusText(it: HistoryItem): string {
       return t(`history.status.${s.kind}`);
     case "done":
       if (s.detail.fallback) return t("history.status.disabled_fallback");
+      if (it.entry.action === "uninstall_on_phone") return t("history.status.uninstalled_on_phone");
       return t(it.entry.action === "uninstall" ? "history.status.uninstalled" : "history.status.disabled");
   }
 }

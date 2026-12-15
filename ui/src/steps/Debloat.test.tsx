@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
-import { beforeEach, vi } from "vitest";
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
 import Debloat from "./Debloat";
 import LevelPicker from "../components/LevelPicker";
 import * as api from "../api";
@@ -17,10 +17,13 @@ function item(
   action: api.Action = "uninstall",
   notes: string | null = null,
 ): api.PlanItem {
-  const command =
-    action === "uninstall" ? `pm uninstall -k --user 0 ${pkg}` : `pm disable-user --user 0 ${pkg}`;
+  const command = {
+    uninstall: `pm uninstall -k --user 0 ${pkg}`,
+    disable: `pm disable-user --user 0 ${pkg}`,
+    uninstall_on_phone: `am start -a android.intent.action.DELETE -d package:${pkg}`,
+  }[action];
   const undo =
-    action === "uninstall" ? `cmd package install-existing --user 0 ${pkg}` : `pm enable --user 0 ${pkg}`;
+    action === "disable" ? `pm enable --user 0 ${pkg}` : `cmd package install-existing --user 0 ${pkg}`;
   return { package: pkg, name, notes, tier, action, status, command, undo };
 }
 
@@ -68,6 +71,10 @@ async function applyAndConfirm(n: number) {
   fireEvent.click(await screen.findByRole("button", { name: `Aplicar ${n} cambios` }));
   fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -438,4 +445,260 @@ test("mientras se aplica, el historial no se puede abrir (writing)", async () =>
   await act(async () => finish(ok(["com.facebook.appmanager"])));
   expect(useStore.getState().writing).toBe(false);
   expect(useStore.getState().lastStop).toBeNull();
+});
+
+// ---- Desinstalar en el móvil (apps de /data/preload) ---------------------------------------
+
+const TAOBAO = "com.taobao.taobao";
+const VHOME = "com.vivo.vhome";
+
+const phoneOutcome = (pkgs: string[], extra: Partial<api.ApplyOutcome> = {}): api.ApplyOutcome => ({
+  results: pkgs.map((p) => [p, { kind: "waiting_on_phone" }] as [string, api.ItemResult]),
+  batches: [],
+  stopped: null,
+  last_postcheck: null,
+  layer3: null,
+  ...extra,
+});
+
+const phonePlan: api.DebloatPlan = {
+  items: [
+    item(TAOBAO, "Taobao", 2, on, "uninstall_on_phone"),
+    item(VHOME, "Vivo Smart Remote", 2, on, "uninstall_on_phone"),
+  ],
+  kept: [],
+  protected_count: 10,
+};
+
+const postcheckOk: api.PhoneCheck = { postcheck: { problems: [] }, stopped: null, batch: 7 };
+
+/** Aplica las dos apps de /data/preload y deja la pantalla en el resultado. */
+async function applyPhoneApps(
+  level: Level = "novato",
+  outcome: api.ApplyOutcome = phoneOutcome([TAOBAO, VHOME]),
+) {
+  vi.mocked(api.debloatPlan).mockResolvedValue(phonePlan);
+  vi.mocked(api.applyDebloat).mockResolvedValue(outcome);
+  setup(level);
+  await applyAndConfirm(2);
+}
+
+const tickPoll = (ms = 2000) =>
+  act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+
+beforeEach(() => {
+  vi.mocked(api.phoneUninstallStart).mockResolvedValue();
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("still_installed");
+  vi.mocked(api.phoneUninstallFinish).mockImplementation(async (_pkg, gaveUp) => ({
+    kind: gaveUp ? "skipped_on_phone" : "uninstalled_on_phone",
+  }));
+  vi.mocked(api.phoneUninstallPostcheck).mockResolvedValue(postcheckOk);
+});
+
+test("la limpieza no toca las apps de /data/preload: salen en un bloque aparte con Empezar", async () => {
+  await applyPhoneApps();
+  expect(await screen.findByText("Desinstalar en el móvil (2 apps)")).toBeInTheDocument();
+  // Una vez en la lista de resultados y otra en el bloque.
+  expect(screen.getAllByText("Taobao")).toHaveLength(2);
+  expect(screen.getAllByText("Falta desinstalarla en el móvil")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Empezar" })).toBeInTheDocument();
+  // Hasta que el usuario empieza, no se abre ninguna ventana en el móvil.
+  expect(api.phoneUninstallStart).not.toHaveBeenCalled();
+});
+
+test("el bloque de desinstalar en el móvil también lo ve Novato y avisa de Aceptar con el nombre", async () => {
+  await applyPhoneApps("novato");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao")).toBeInTheDocument();
+  expect(api.phoneUninstallStart).toHaveBeenCalledWith(TAOBAO);
+  expect(screen.getByRole("button", { name: "Ya lo he aceptado" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Saltar esta app" })).toBeInTheDocument();
+  // Mientras se espera, el historial y el resto de pasos no se pueden abrir.
+  expect(useStore.getState().writing).toBe(true);
+  expect(screen.getByRole("button", { name: "Continuar con las notificaciones" })).toBeDisabled();
+});
+
+test("sondea cada 2 s, pasa a la siguiente app cuando se va y resume al final", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  await tickPoll();
+  expect(api.phoneUninstallPoll).toHaveBeenCalledTimes(1);
+  expect(api.phoneUninstallPoll).toHaveBeenCalledWith(TAOBAO);
+  await tickPoll();
+  expect(api.phoneUninstallPoll).toHaveBeenCalledTimes(2);
+  expect(api.phoneUninstallFinish).not.toHaveBeenCalled();
+
+  // El usuario acepta: la app ya no está.
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  expect(api.phoneUninstallFinish).toHaveBeenCalledWith(TAOBAO, false);
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Vivo Smart Remote")).toBeInTheDocument();
+  expect(api.phoneUninstallStart).toHaveBeenLastCalledWith(VHOME);
+
+  // La segunda no se acepta: «Saltar esta app».
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("still_installed");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Saltar esta app" }));
+  });
+  expect(api.phoneUninstallFinish).toHaveBeenLastCalledWith(VHOME, true);
+  expect(await screen.findByText("1 desinstalada en el móvil, 1 desactivada")).toBeInTheDocument();
+  // El post-check llega una sola vez, después de la última app.
+  expect(api.phoneUninstallPostcheck).toHaveBeenCalledTimes(1);
+  expect(useStore.getState().writing).toBe(false);
+  // La lista de resultados refleja lo que pasó con cada app.
+  expect(screen.getByText("Desinstalada en el móvil")).toBeInTheDocument();
+  expect(screen.getByText("Desactivada (no la desinstalaste)")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar con las notificaciones" })).toBeEnabled();
+  // Ya no se sigue sondeando.
+  const polls = vi.mocked(api.phoneUninstallPoll).mock.calls.length;
+  await tickPoll(30_000);
+  expect(api.phoneUninstallPoll).toHaveBeenCalledTimes(polls);
+});
+
+test("«Ya lo he aceptado» comprueba al momento, sin esperar a los 2 s", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  expect(api.phoneUninstallPoll).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ya lo he aceptado" }));
+  });
+  expect(api.phoneUninstallPoll).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Todavía no se ha desinstalado. Pulsa «Aceptar» en el móvil.")).toBeInTheDocument();
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ya lo he aceptado" }));
+  });
+  expect(api.phoneUninstallFinish).toHaveBeenCalledWith(TAOBAO, false);
+});
+
+test("a los 60 s sin respuesta se da por saltada y se sigue con la siguiente", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  await tickPoll(58_000);
+  expect(api.phoneUninstallFinish).not.toHaveBeenCalled();
+  await tickPoll(2000);
+  expect(api.phoneUninstallFinish).toHaveBeenCalledWith(TAOBAO, true);
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Vivo Smart Remote")).toBeInTheDocument();
+});
+
+test("un error al abrir la ventana se ve y no frena a las demás", async () => {
+  await applyPhoneApps();
+  vi.mocked(api.phoneUninstallStart).mockRejectedValueOnce("No se pudo abrir la ventana de desinstalar: error");
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Vivo Smart Remote")).toBeInTheDocument();
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  expect(await screen.findByText(/No se pudo desinstalar Taobao: No se pudo abrir la ventana/)).toBeInTheDocument();
+  expect(screen.getByText("1 desinstalada en el móvil, 1 con error")).toBeInTheDocument();
+});
+
+test("los resultados se emparejan por paquete, no por posición", async () => {
+  // El orden de los resultados no es el del plan y uno no está en el plan.
+  await applyPhoneApps("novato", phoneOutcome([VHOME, "com.otra.app", TAOBAO]));
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  expect(await screen.findByText("Desinstalar en el móvil (3 apps)")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Empezar" }));
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Vivo Smart Remote")).toBeInTheDocument();
+  expect(api.phoneUninstallStart).toHaveBeenLastCalledWith(VHOME);
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar com.otra.app")).toBeInTheDocument();
+  await tickPoll();
+  expect(await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao")).toBeInTheDocument();
+  expect(api.phoneUninstallStart).toHaveBeenLastCalledWith(TAOBAO);
+});
+
+test("sin móvil durante la espera para y vuelve a Conectar", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  vi.mocked(api.phoneUninstallPoll).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`);
+  await tickPoll();
+  expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+  expect(screen.getByText(/Se ha perdido la conexión con el móvil a mitad de las desinstalaciones/)).toBeInTheDocument();
+  expect(api.phoneUninstallFinish).not.toHaveBeenCalled();
+  expect(api.phoneUninstallPostcheck).not.toHaveBeenCalled();
+  expect(useStore.getState().writing).toBe(false);
+});
+
+test("un error de lectura al sondear se ve y se sigue intentando", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  vi.mocked(api.phoneUninstallPoll).mockRejectedValueOnce("No se pudo leer el móvil: tiempo agotado");
+  await tickPoll();
+  expect(screen.getByText("No se puede comprobar el móvil ahora: No se pudo leer el móvil: tiempo agotado")).toBeInTheDocument();
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  expect(api.phoneUninstallFinish).toHaveBeenCalledWith(TAOBAO, false);
+});
+
+test("al salir de la pantalla se limpian los temporizadores", async () => {
+  await applyPhoneApps();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  await tickPoll();
+  const polls = vi.mocked(api.phoneUninstallPoll).mock.calls.length;
+  cleanup();
+  await tickPoll(10_000);
+  expect(api.phoneUninstallPoll).toHaveBeenCalledTimes(polls);
+  expect(api.phoneUninstallFinish).not.toHaveBeenCalled();
+  expect(useStore.getState().writing).toBe(false);
+});
+
+test("una alerta roja del post-check para todo y no lleva al informe", async () => {
+  await applyPhoneApps();
+  const alert: api.StopReason = { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } };
+  vi.mocked(api.phoneUninstallPostcheck).mockResolvedValue({
+    postcheck: { problems: [{ kind: "system_ui_down" }] },
+    stopped: alert,
+    batch: 7,
+  });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Empezar" }));
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  await tickPoll();
+  await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Vivo Smart Remote");
+  await tickPoll();
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toMatchObject({ lastBatch: 7 });
+  expect(screen.getByRole("button", { name: "Restaurar el último lote" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar con las notificaciones" })).not.toBeInTheDocument();
+});
+
+test("si la limpieza se paró, no se ofrece desinstalar en el móvil", async () => {
+  const stopped: api.StopReason = { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } };
+  await applyPhoneApps("novato", phoneOutcome([TAOBAO], { stopped, batches: [3] }));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.queryByText(/Desinstalar en el móvil/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
+});
+
+test("sin apps de /data/preload no hay bloque", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(ok(["com.facebook.appmanager"]));
+  setup("novato");
+  await applyAndConfirm(3);
+  await screen.findByRole("button", { name: "Continuar con las notificaciones" });
+  expect(screen.queryByText(/Desinstalar en el móvil/)).not.toBeInTheDocument();
+});
+
+test("Intermedio ve en el plan que se desinstala en el móvil", async () => {
+  vi.mocked(api.debloatPlan).mockResolvedValue(phonePlan);
+  setup("intermedio");
+  expect((await screen.findAllByText("Se desinstala en el móvil")).length).toBe(2);
+  expect(screen.getAllByText("am start -a android.intent.action.DELETE -d package:com.taobao.taobao")).toHaveLength(1);
 });

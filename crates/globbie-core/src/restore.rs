@@ -12,7 +12,7 @@ use crate::debloat::{
 };
 use crate::journal::{ChangeEntry, ChangeStatus, InstallEntry, Journal, RestoreEntry, TweakEntry};
 use crate::profiles::{Namespace, Profile};
-use crate::safety::PostCheck;
+use crate::safety::{Action, PostCheck};
 use crate::session::now_rfc3339;
 use crate::snapshot::{SettingValue, Snapshot};
 use crate::tweaks::{original_state, read_setting, read_state, Tweak, TweakState};
@@ -78,6 +78,10 @@ fn finished(ok: bool, detail: impl Into<String>, wrote: bool) -> Step {
 fn matches(state: PackageState, target: PackageState) -> bool {
     state.installed == target.installed && (!target.installed || state.disabled == target.disabled)
 }
+
+/// Qué decir cuando una app desinstalada en el móvil no vuelve con `install-existing`.
+const NEEDS_STORE_ES: &str =
+    "Hay que volver a instalarla desde una tienda (V-Appstore o Play Store)";
 
 /// Lleva un paquete al estado de la copia original. Solo manda `install-existing` si en la
 /// copia estaba instalado, y `disable-user` si en la copia estaba desactivado: nunca quita nada.
@@ -159,6 +163,9 @@ fn restore_one(adb: &Adb, profile: &Profile, original: &Snapshot, change: &Chang
     }
     let detail = if !target.installed {
         "En la copia original no estaba instalado y al restaurar no se quita nada.".to_string()
+    } else if change.action == Action::UninstallOnPhone && !state.installed {
+        // Android ya no guarda el APK de una app de `/data/preload` que el usuario desinstaló.
+        NEEDS_STORE_ES.to_string()
     } else {
         let said = detail_of(&outputs);
         if said.is_empty() {
@@ -539,7 +546,9 @@ mod tests {
     use crate::journal::{ChangeEntry, ChangeStatus};
     use crate::runner::CommandOutput;
     use crate::safety::{Action, Problem};
-    use crate::test_support::{devices_ready, fx_in, key, SERIAL, VERB_UNINSTALL};
+    use crate::test_support::{
+        devices_ready, fx_in, key, SERIAL, VERB_INSTALL_EXISTING, VERB_UNINSTALL,
+    };
 
     const MAPS: &str = "com.google.android.apps.maps";
     const MAPSAGENT: &str = "com.samsung.android.mapsagent";
@@ -781,6 +790,66 @@ mod tests {
         assert_eq!(env.sim.state_of(RUBIN), Some(ON));
         let journal = env.journal();
         assert!(journal.restored(1) && journal.restored(2));
+    }
+
+    const STORE_TEXT: &str =
+        "Hay que volver a instalarla desde una tienda (V-Appstore o Play Store)";
+
+    fn removed_on_phone(env: &Env) {
+        let done = ChangeStatus::Done {
+            after: GONE,
+            fallback: false,
+        };
+        env.record(1, 1, OMC, Action::UninstallOnPhone, done);
+        env.sim.set_state(OMC, GONE);
+    }
+
+    #[test]
+    fn restore_phone_uninstall_needs_store() {
+        let env = Env::a57();
+        removed_on_phone(&env);
+        // Android ya no tiene el APK: `install-existing` no la trae de vuelta.
+        env.sim.refuse(
+            OMC,
+            VERB_INSTALL_EXISTING,
+            "Failure: package com.samsung.android.app.omcagent not found\n",
+        );
+        let out = env.restore(RestoreTarget::All);
+        assert!(out.restored.is_empty());
+        assert_eq!(out.failed.len(), 1);
+        assert_eq!(out.failed[0].0, OMC);
+        assert_eq!(out.failed[0].1, STORE_TEXT);
+        assert_eq!(
+            env.sim.writes(),
+            [format!("cmd package install-existing --user 0 {OMC}")]
+        );
+        assert!(env.journal().restore_failed(1));
+    }
+
+    #[test]
+    fn restore_phone_uninstall_works_when_android_still_has_the_app() {
+        let env = Env::a57();
+        removed_on_phone(&env);
+        let out = env.restore(RestoreTarget::All);
+        assert_eq!(out.restored, vec![OMC.to_string()]);
+        assert!(out.failed.is_empty());
+        assert_eq!(env.sim.state_of(OMC), Some(ON));
+        assert!(env.journal().restored(1));
+    }
+
+    #[test]
+    fn restore_skipped_phone_uninstall_enables_again() {
+        let env = Env::a57();
+        // El usuario no aceptó: la app se volvió a desactivar (`fallback`).
+        let done = ChangeStatus::Done {
+            after: OFF,
+            fallback: true,
+        };
+        env.record(1, 1, OMC, Action::UninstallOnPhone, done);
+        env.sim.set_state(OMC, OFF);
+        let out = env.restore(RestoreTarget::All);
+        assert_eq!(out.restored, vec![OMC.to_string()]);
+        assert_eq!(env.sim.writes(), [format!("pm enable --user 0 {OMC}")]);
     }
 
     #[test]

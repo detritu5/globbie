@@ -350,3 +350,18 @@ test("un historial solo con ajustes no sale vacío", async () => {
   expect(await screen.findByText("Ajuste global/package_verifier_enable = 0")).toBeInTheDocument();
   expect(screen.queryByText("Todavía no hay cambios en este móvil.")).not.toBeInTheDocument();
 });
+
+test("una app desinstalada en el móvil se ve como tal en el historial", async () => {
+  vi.mocked(api.history).mockResolvedValue({
+    items: [
+      change(1, 1, "com.taobao.taobao", "Taobao", done(), false, "uninstall_on_phone"),
+      change(2, 1, "com.vivo.vhome", "Vivo Smart Remote", done(true), false, "uninstall_on_phone"),
+    ],
+    tweaks: [],
+    skipped_lines: 0,
+  });
+  setup();
+  expect(await within(await screen.findByText("Taobao").then((e) => e.closest("li")!)).findByText("Desinstalado en el móvil")).toBeInTheDocument();
+  // Si el usuario no la aceptó, quedó desactivada.
+  expect(within(row("Vivo Smart Remote")).getByText("Desactivado (no se dejó desinstalar)")).toBeInTheDocument();
+});

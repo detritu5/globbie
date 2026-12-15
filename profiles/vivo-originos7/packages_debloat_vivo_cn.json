@@ -211,7 +211,8 @@
         "package": "com.vivo.vhome",
         "name": "Vivo Smart Remote IoT Hub",
         "soc": "all",
-        "notes": "Hub domotico chino (no afecta al emisor IR fisico). App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "Hub domotico chino (no afecta al emisor IR fisico). App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.floatingball",
@@ -367,259 +368,302 @@
         "package": "ctrip.android.view",
         "name": "Ctrip",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.qiyi.video",
         "name": "iQiyi",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.ss.android.ugc.aweme",
         "name": "Douyin",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.UCMobile",
         "name": "UC Browser",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.baidu.netdisk",
         "name": "Baidu Netdisk",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.dianping.v1",
         "name": "Dianping",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.tongcheng.android",
         "name": "Tongcheng Travel",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.baidu.BaiduMap",
         "name": "Baidu Maps",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.kaixinkan.ugc.video",
         "name": "Kaixinkan",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.kaixinkan.ugc.video.atom",
         "name": "Kaixinkan Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.chaozh.iReader",
         "name": "iReader",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.xingin.xhs",
         "name": "Xiaohongshu",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.xunmeng.pinduoduo",
         "name": "Pinduoduo",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.jingdong.app.mall",
         "name": "JD",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.sina.weibo",
         "name": "Weibo",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.larus.nova",
         "name": "Doubao",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.sdu.didi.psnger",
         "name": "DiDi",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.baidu.carlife.vivo",
         "name": "Baidu CarLife",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.taobao.idlefish",
         "name": "Xianyu",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.tencent.news",
         "name": "Tencent News",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.ss.android.article.news",
         "name": "Toutiao",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.phoenix.read",
         "name": "Fanqie Novel",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.taobao.taobao",
         "name": "Taobao",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "cn.com.omronhealthcare.omronplus.vivo",
         "name": "Omron Connect (CN)",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.sankuai.meituan",
         "name": "Meituan",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.aliyun.tongyi",
         "name": "Tongyi Qianwen",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.baidu.searchbox",
         "name": "Baidu",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.xs.fm",
         "name": "Fanqie FM",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.unionpay.tsmservice",
         "name": "UnionPay TSM",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.smile.gifmaker",
         "name": "Kuaishou",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.xtc.originwidget",
         "name": "XTC Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "tv.danmaku.bili",
         "name": "Bilibili",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.dragon.read",
         "name": "Hongguo / Dragon Read",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.widget.iot",
         "name": "Vivo IoT Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.widget.vhome",
         "name": "VHome Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.browser.novel.widget",
         "name": "Novel Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.minigamecenter",
         "name": "Mini Game Center",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.ese.widget",
         "name": "Vivo ESE Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.healthcode",
         "name": "Health Code (CN)",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.familycare.widget",
         "name": "Family Care Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.sosappwidget",
         "name": "SOS Widget (CN)",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.video.widget",
         "name": "Vivo Video Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.wallet.appwidget",
         "name": "Vivo Wallet Widget",
         "soc": "all",
-        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda."
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       }
     ]
   },

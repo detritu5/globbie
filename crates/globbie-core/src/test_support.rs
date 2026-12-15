@@ -204,6 +204,8 @@ pub(crate) struct PhoneSim {
     installs: Mutex<VecDeque<SimInstall>>,
     /// Paquetes que han llegado con un `adb install` (salen en `pm list packages -3`).
     third_party_added: Mutex<BTreeSet<String>>,
+    /// Apps cuya ventana de desinstalar «acepta» el usuario (el paquete desaparece).
+    accepted_prompts: Mutex<BTreeSet<String>>,
 }
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
@@ -258,7 +260,16 @@ impl PhoneSim {
             swallow: Mutex::new(BTreeSet::new()),
             installs: Mutex::new(VecDeque::new()),
             third_party_added: Mutex::new(BTreeSet::new()),
+            accepted_prompts: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// El usuario pulsará «Aceptar» en la ventana de desinstalar de `pkg`.
+    pub(crate) fn accept_uninstall_prompt(&self, pkg: &str) {
+        self.accepted_prompts
+            .lock()
+            .unwrap()
+            .insert(pkg.to_string());
     }
 
     /// La próxima `adb install` responde `out`; si sale con código 0 deja `adds` instalados.
@@ -399,6 +410,14 @@ impl PhoneSim {
                     .starts_with("install")
                     .then(|| host_cmd.to_string())
             })
+            .collect()
+    }
+
+    /// Escrituras que acaban en el paquete `pkg` o lo nombran como `package:<pkg>`.
+    pub(crate) fn writes_with_pkg(&self, pkg: &str) -> Vec<String> {
+        self.writes()
+            .into_iter()
+            .filter(|w| w.ends_with(&format!(" {pkg}")) || w.ends_with(&format!(":{pkg}")))
             .collect()
     }
 
@@ -582,6 +601,17 @@ impl CommandRunner for PhoneSim {
                 CommandOutput::ok(&out)
             }
             ["am", "force-stop", _] => CommandOutput::ok(""),
+            ["am", "start", "-a", "android.intent.action.DELETE", "-d", target] => {
+                let pkg = target.strip_prefix("package:").unwrap_or(target);
+                if self.accepted_prompts.lock().unwrap().contains(pkg) {
+                    if let Some(st) = self.state.lock().unwrap().get_mut(pkg) {
+                        st.installed = false;
+                    }
+                }
+                CommandOutput::ok(&format!(
+                    "Starting: Intent {{ act=android.intent.action.DELETE dat={target} }}\n"
+                ))
+            }
             ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
             ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
             // Con `-u` salen también los quitados solo para el usuario 0.

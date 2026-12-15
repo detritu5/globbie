@@ -11,6 +11,7 @@ const base: api.FinalReport = {
   verdict: { kind: "PASS_READY_TO_REBOOT" },
   model: "SM-A576B",
   uninstalled: 12,
+  uninstalled_on_phone: 0,
   disabled: 1,
   protected: ["com.samsung.android.app.tips", "com.samsung.android.app.spage"],
   failed: [],

@@ -24,10 +24,15 @@ Acción de cada paquete de limpieza (`policy`):
 - Sin `policy`: `pm uninstall -k --user 0` (se deshace con `cmd package install-existing`).
 - `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`). Para apps que
   conviene dejar instaladas pero apagadas.
-
-Las apps preinstaladas de fábrica que no son del sistema (en Vivo, las de `/data/preload/`)
-se desinstalan como las demás, pero al restaurarlas puede que Android ya no tenga su APK:
-entonces hay que volver a instalarlas desde una tienda.
+- `UNINSTALL_ON_PHONE`: apps preinstaladas de fábrica que no son del sistema (en Vivo, las de
+  `/data/preload/`). OriginOS 7 rechaza `pm uninstall` desde ADB para ellas
+  (`DELETE_FAILED_INTERNAL_ERROR`, con o sin `--user 0`), pero sí abre la ventana de Android
+  para desinstalar con `am start -a android.intent.action.DELETE -d package:<paquete>`. La
+  limpieza no las toca: al terminar los lotes, Globbie las abre una a una en el móvil y el usuario
+  pulsa «Aceptar» (si la app está desactivada, se activa antes). Si no la acepta (o pasan 60 s),
+  la app se vuelve a desactivar. El verificador aplica las mismas reglas que a `Uninstall`
+  (intocables, único navegador, teclado). Se deshace con `cmd package install-existing`; si
+  Android ya no tiene su APK, se dice que hay que volver a instalarla desde una tienda.
 - `KEEP` / `KEEP_AND_RESTRICT`: no se quita (como mucho se limita en segundo plano).
 
 Si One UI 9 rechaza una desinstalación ("only root can delete system app"), la app
@@ -40,6 +45,7 @@ con `--user 0`, sin root):
 | :--- | :--- | :--- |
 | Desinstalar | `pm uninstall -k --user 0` (quita la app del usuario y conserva el APK del sistema) | `cmd package install-existing --user 0` |
 | Desactivar | `pm disable-user --user 0` | `pm enable --user 0` |
+| Desinstalar en el móvil | `am start -a android.intent.action.DELETE -d package:<paquete>` y el usuario pulsa «Aceptar» | `cmd package install-existing --user 0` (si falla, hay que instalarla desde una tienda) |
 | Protegido | One UI rechaza desinstalar y desactivar: no se cambia nada | Nada que deshacer: se queda como estaba |
 
 Restaurar solo devuelve lo que Globbie cambió desde la copia original; lo que ya

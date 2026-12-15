@@ -114,6 +114,11 @@ pub enum WriteCommand {
     ForceStop {
         package: String,
     },
+    /// Abre la ventana de Android para desinstalar una app (intent `DELETE`); el usuario la
+    /// acepta en el móvil. Es el único camino que deja OriginOS 7 para las apps de `/data/preload`.
+    UninstallPrompt {
+        package: String,
+    },
     /// Abre la ficha de Play Store; no cambia nada en el móvil.
     OpenMarket {
         package: String,
@@ -186,6 +191,7 @@ impl WriteCommand {
             | Self::DozeWhitelistRemove { package }
             | Self::AppOpsSet { package, .. }
             | Self::ForceStop { package }
+            | Self::UninstallPrompt { package }
             | Self::OpenMarket { package } => Some(package),
             Self::ImeEnable { id } | Self::ImeDisable { id } | Self::ImeSet { id } => {
                 Some(id.split_once('/').map_or(id.as_str(), |(p, _)| p))
@@ -286,6 +292,10 @@ impl WriteCommand {
             Self::ImeDisable { id } => with(&["ime", "disable"], format!("'{id}'")),
             Self::ImeSet { id } => with(&["ime", "set"], format!("'{id}'")),
             Self::ForceStop { package } => with(&["am", "force-stop"], package.clone()),
+            Self::UninstallPrompt { package } => with(
+                &["am", "start", "-a", "android.intent.action.DELETE", "-d"],
+                format!("package:{package}"),
+            ),
             Self::OpenMarket { package } => with(
                 &["am", "start", "-a", "android.intent.action.VIEW", "-d"],
                 format!("market://details?id={package}"),
@@ -448,6 +458,17 @@ mod tests {
             ])
         );
         assert_eq!(
+            UninstallPrompt { package: p() }.argv(),
+            v(&[
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.DELETE",
+                "-d",
+                "package:com.a.b"
+            ])
+        );
+        assert_eq!(
             UninstallApp { package: p() }.argv(),
             v(&["pm", "uninstall", "--user", "0", "com.a.b"])
         );
@@ -466,6 +487,9 @@ mod tests {
         };
         let bad = [
             Uninstall {
+                package: "x;reboot".into(),
+            },
+            UninstallPrompt {
                 package: "x;reboot".into(),
             },
             put("a b", "1"),

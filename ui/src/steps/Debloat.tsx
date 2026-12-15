@@ -23,6 +23,7 @@ import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
 import { isAlertStop, restoreClean, useStore } from "../state/store";
+import PhoneUninstall from "./PhoneUninstall";
 
 type Phase =
   | { kind: "loading" }
@@ -218,17 +219,31 @@ function Review({
   );
 }
 
-function Results({ plan, outcome, level }: { plan: DebloatPlan; outcome: ApplyOutcome; level: Level }) {
+function Results({
+  plan,
+  outcome,
+  level,
+  phoneResults,
+}: {
+  plan: DebloatPlan;
+  outcome: ApplyOutcome;
+  level: Level;
+  /** Lo que pasó después con las apps que esperaban al móvil, por paquete. */
+  phoneResults: Map<string, ItemResult>;
+}) {
   if (outcome.results.length === 0) return null;
   const names = new Map(plan.items.map((it) => [it.package, nameOf(it)]));
   return (
     <ul className="results" aria-label={t("debloat.results")}>
-      {outcome.results.map(([pkg, r]) => (
-        <li key={pkg} data-result={r.kind}>
-          <span>{names.get(pkg) ?? pkg}</span>
-          <span className="muted">{resultText(r, level)}</span>
-        </li>
-      ))}
+      {outcome.results.map(([pkg, first]) => {
+        const r = phoneResults.get(pkg) ?? first;
+        return (
+          <li key={pkg} data-result={r.kind}>
+            <span>{names.get(pkg) ?? pkg}</span>
+            <span className="muted">{resultText(r, level)}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -268,6 +283,8 @@ export default function Debloat() {
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
+  const [phoneResults, setPhoneResults] = useState<Map<string, ItemResult>>(new Map());
+  const [phoneRunning, setPhoneRunning] = useState(false);
   /** Cierra el paso a una segunda orden mientras corre la primera (doble clic). */
   const busy = useRef(false);
   const loadId = useRef(0);
@@ -324,6 +341,7 @@ export default function Debloat() {
     busy.current = true;
     useStore.getState().setWriting(true);
     const packages = chosen(plan);
+    setPhoneResults(new Map());
     setPhase({ kind: "applying", plan });
     let unlisten: (() => void) | undefined;
     try {
@@ -370,6 +388,17 @@ export default function Debloat() {
   };
 
   const stopped = phase.kind === "done" ? phase.outcome.stopped : null;
+  // Apps de /data/preload que esperan a que el usuario las desinstale en el móvil. Los nombres
+  // salen del plan por paquete (el orden de los resultados no es el del plan).
+  const waiting =
+    phase.kind === "done" && stopped === null
+      ? phase.outcome.results
+          .filter(([, r]) => r.kind === "waiting_on_phone")
+          .map(([pkg]) => ({
+            package: pkg,
+            name: phase.plan.items.find((it) => it.package === pkg)?.name ?? pkg,
+          }))
+      : [];
   // En una parada por alerta roja o por el historial, el aviso fijo deja paso al panel.
   const showNotice = lastStop === null;
   const showStop = lastStop !== null && (phase.kind === "done" || phase.kind === "stopped");
@@ -460,10 +489,22 @@ export default function Debloat() {
       {phase.kind === "done" && (
         <>
           <RestoreResult restore={restore} alerted={showStop} />
-          <Results plan={phase.plan} outcome={phase.outcome} level={level} />
+          <Results plan={phase.plan} outcome={phase.outcome} level={level} phoneResults={phoneResults} />
           <Layer3 outcome={phase.outcome.layer3} />
-          {(stopped === null || restoreLeftPhoneOk(restore)) && (
-            <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
+          {waiting.length > 0 && (
+            <PhoneUninstall
+              apps={waiting}
+              onRunning={setPhoneRunning}
+              onResult={(pkg, r) => setPhoneResults((m) => new Map(m).set(pkg, r))}
+            />
+          )}
+          {((stopped === null && lastStop === null) || restoreLeftPhoneOk(restore)) && (
+            <button
+              type="button"
+              className="primary"
+              disabled={phoneRunning}
+              onClick={() => useStore.getState().completeDebloat()}
+            >
               {t("debloat.report")}
             </button>
           )}

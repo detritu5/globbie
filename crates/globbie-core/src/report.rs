@@ -10,6 +10,7 @@ use crate::journal::{ChangeStatus, Journal, TweakStatus};
 use crate::profiles::Profile;
 use crate::progress::StepMark;
 use crate::restore::{restorable, restorable_tweaks, RestoreTarget};
+use crate::safety::Action;
 use crate::safety::{postcheck, PostCheck, Problem};
 use crate::session::StepId;
 use crate::snapshot::Snapshot;
@@ -29,6 +30,8 @@ pub struct FinalReport {
     pub verdict: Verdict,
     pub model: String,
     pub uninstalled: usize,
+    /// Apps de `/data/preload` que el usuario desinstaló aceptando la ventana del móvil.
+    pub uninstalled_on_phone: usize,
     pub disabled: usize,
     pub protected: Vec<String>,
     pub failed: Vec<String>,
@@ -85,7 +88,7 @@ pub fn final_report(
     steps: &BTreeMap<StepId, StepMark>,
 ) -> FinalReport {
     let changes = journal.changes();
-    let (mut uninstalled, mut disabled, mut restored) = (0, 0, 0);
+    let (mut uninstalled, mut uninstalled_on_phone, mut disabled, mut restored) = (0, 0, 0, 0);
     let (mut protected, mut failed, mut pending) = (Vec::new(), Vec::new(), Vec::new());
     let mut restore_failed = Vec::new();
     for c in &changes {
@@ -98,6 +101,11 @@ pub fn final_report(
             continue;
         }
         match &c.status {
+            ChangeStatus::Done { after, .. }
+                if !after.installed && c.action == Action::UninstallOnPhone =>
+            {
+                uninstalled_on_phone += 1
+            }
             ChangeStatus::Done { after, .. } if !after.installed => uninstalled += 1,
             ChangeStatus::Done { after, .. } if after.disabled => disabled += 1,
             ChangeStatus::Done { .. } => {}
@@ -194,6 +202,7 @@ pub fn final_report(
         verdict,
         model: current.device.model.clone(),
         uninstalled,
+        uninstalled_on_phone,
         disabled,
         protected,
         failed,
@@ -213,7 +222,6 @@ mod tests {
 
     use crate::adb::PackageState;
     use crate::journal::{AlertEntry, ChangeEntry, RestoreEntry};
-    use crate::safety::Action;
     use crate::session::SessionStore;
     use crate::test_support::{a57_snapshot, SERIAL};
 
@@ -249,6 +257,10 @@ mod tests {
         }
 
         fn change_in(&self, batch: u64, id: u64, pkg: &str, status: ChangeStatus) {
+            self.change_as(Action::Uninstall, batch, id, pkg, status);
+        }
+
+        fn change_as(&self, action: Action, batch: u64, id: u64, pkg: &str, status: ChangeStatus) {
             self.journal()
                 .record_change(&ChangeEntry {
                     id,
@@ -257,7 +269,7 @@ mod tests {
                     session: "20261213-120000".into(),
                     package: pkg.into(),
                     name: None,
-                    action: Action::Uninstall,
+                    action,
                     original: PackageState {
                         installed: true,
                         disabled: false,
@@ -292,6 +304,41 @@ mod tests {
             Verdict::NotReady { reasons } => reasons,
             Verdict::PassReadyToReboot => panic!("se esperaba NotReady"),
         }
+    }
+
+    #[test]
+    fn report_counts_phone_uninstalls_apart() {
+        let snap = a57_snapshot();
+        let h = Hist::new();
+        h.change(1, "a.quitado", done(GONE, false));
+        // El usuario aceptó la ventana del móvil.
+        h.change_as(
+            Action::UninstallOnPhone,
+            2,
+            2,
+            "b.taobao",
+            done(GONE, false),
+        );
+        h.change_as(Action::UninstallOnPhone, 2, 3, "c.vhome", done(GONE, false));
+        // No aceptó: la app quedó desactivada otra vez.
+        h.change_as(Action::UninstallOnPhone, 2, 4, "d.saltada", done(OFF, true));
+        // Aceptada pero restaurada después: ya no cuenta.
+        h.change_as(
+            Action::UninstallOnPhone,
+            2,
+            5,
+            "e.vuelta",
+            done(GONE, false),
+        );
+        h.restore(5, true);
+        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert_eq!(r.uninstalled, 1);
+        assert_eq!(r.uninstalled_on_phone, 2);
+        assert_eq!(r.disabled, 1);
+        assert_eq!(r.restored, 1);
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["uninstalled_on_phone"], 2);
     }
 
     #[test]

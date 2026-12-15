@@ -85,6 +85,9 @@ function Ready({ report }: { report: FinalReport }) {
           <p className="muted">{t("report.model", { model: report.model })}</p>
           <ul>
             <li>{plural("report.uninstalled", report.uninstalled)}</li>
+            {report.uninstalled_on_phone > 0 && (
+              <li>{plural("report.uninstalled_on_phone", report.uninstalled_on_phone)}</li>
+            )}
             <li>{plural("report.disabled", report.disabled)}</li>
             <li>{plural("report.restored", report.restored)}</li>
           </ul>

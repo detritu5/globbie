@@ -93,7 +93,7 @@ export interface SnapshotSummary {
 // ---- Limpieza, historial, restaurar e informe (src-tauri/src/commands.rs) ---------------
 // Los enums con dato llegan como `{ kind, detail? }` (serde `tag = "kind", content = "detail"`).
 
-export type Action = "uninstall" | "disable";
+export type Action = "uninstall" | "disable" | "uninstall_on_phone";
 
 export type Rejection =
   | "no_original_snapshot"
@@ -106,7 +106,10 @@ export type Rejection =
   | "appfilter_only_disable"
   | "no_other_browser"
   | "no_other_keyboard"
-  | "qualcomm_on_media_tek";
+  | "qualcomm_on_media_tek"
+  | "setting_not_in_profile"
+  | "not_installed"
+  | "not_allowed_here";
 
 export interface PackageState {
   installed: boolean;
@@ -157,7 +160,11 @@ export type ItemResult =
   | { kind: "already_done" }
   | { kind: "not_present" }
   | { kind: "rejected"; detail: Rejection }
-  | { kind: "failed"; detail: string };
+  | { kind: "failed"; detail: string }
+  /** App de `/data/preload`: la desinstala el usuario en el móvil después de la limpieza. */
+  | { kind: "waiting_on_phone" }
+  | { kind: "uninstalled_on_phone" }
+  | { kind: "skipped_on_phone" };
 
 export type StopReason =
   | { kind: "red_alert"; detail: PostCheck }
@@ -173,6 +180,15 @@ export interface ApplyOutcome {
   last_postcheck: PostCheck | null;
   /** Capa 3: segundo plano restringido a los «Protegidos por el sistema». `null` si no hubo. */
   layer3: TweakOutcome | null;
+}
+
+export type PromptState = "gone" | "still_installed";
+
+export interface PhoneCheck {
+  postcheck: PostCheck;
+  stopped: StopReason | null;
+  /** Lote de la tanda, para «Restaurar el último lote». */
+  batch: number | null;
 }
 
 export interface DebloatProgress {
@@ -235,6 +251,8 @@ export interface FinalReport {
   verdict: Verdict;
   model: string;
   uninstalled: number;
+  /** Apps de `/data/preload` que el usuario desinstaló aceptando la ventana del móvil. */
+  uninstalled_on_phone: number;
   disabled: number;
   protected: string[];
   failed: string[];
@@ -468,6 +486,17 @@ export const SKIP_NOT_ALLOWED_ERROR = "Este paso hace falta en este móvil: no s
 export const debloatPlan = () => invoke<DebloatPlan>("debloat_plan");
 export const applyDebloat = (packages: string[]) =>
   invoke<ApplyOutcome>("apply_debloat", { packages });
+/** Abre en el móvil la ventana de Android para desinstalar una app de `/data/preload`. */
+export const phoneUninstallStart = (pkg: string) =>
+  invoke<void>("phone_uninstall_start", { package: pkg });
+/** Solo lectura: `gone` si el usuario ya aceptó y la app se fue. */
+export const phoneUninstallPoll = (pkg: string) =>
+  invoke<PromptState>("phone_uninstall_poll", { package: pkg });
+/** Cierra la desinstalación: si el usuario desiste (`gaveUp`), la app se vuelve a desactivar. */
+export const phoneUninstallFinish = (pkg: string, gaveUp: boolean) =>
+  invoke<ItemResult>("phone_uninstall_finish", { package: pkg, gaveUp });
+/** Post-check al acabar la tanda; con alerta roja viene `stopped`. */
+export const phoneUninstallPostcheck = () => invoke<PhoneCheck>("phone_uninstall_postcheck");
 export const history = () => invoke<HistoryView>("history");
 /** `uninstallInstalled`: «Restaurar todo» también desinstala las apps que instaló Globbie. */
 export const restoreChanges = (target: RestoreTarget, uninstallInstalled = false) =>

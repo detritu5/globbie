@@ -132,7 +132,7 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
 .plan-tech dd { margin: 0; color: var(--muted); font-size: 12px; }
 .plan-tech code { font-family: var(--font-mono); color: var(--text); word-break: break-all; }
 .tag { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-.tag.uninstall { color: var(--accent); border-color: var(--accent); }
+.tag.uninstall, .tag.uninstall_on_phone { color: var(--accent); border-color: var(--accent); }
 .toggle { flex: none; display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
 .plan-group { margin-top: 10px; color: var(--muted); }
@@ -173,3 +173,7 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
 .report-card.not-ready { border: 2px solid var(--amber); background: rgba(240, 180, 91, 0.08); }
 .report-card.not-ready h3 { color: var(--amber); }
 .tier-card.protected ul { margin: 6px 0 0; padding-left: 18px; }
+
+.phone-uninstall .phone-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.phone-uninstall .phone-current { font-weight: 600; }
+.phone-uninstall .phone-error { color: var(--danger); }
