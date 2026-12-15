@@ -10,13 +10,13 @@ use serde::Serialize;
 use crate::adb::{parse_package_list, Adb, AdbError, WriteCommand};
 use crate::bypass::{Gate, INSTALLERX};
 use crate::catalog::{AssetMode, Catalog};
-use crate::debloat::Progress;
+use crate::debloat::{check_batch, Progress, StopReason, BATCH_SIZE};
 use crate::downloads::{fetch_app, safe_component, DownloadError};
 use crate::http::Http;
 use crate::journal::{InstallEntry, Journal};
-use crate::profiles::Namespace;
+use crate::profiles::{Namespace, Profile};
 use crate::runner::CommandOutput;
-use crate::safety::{is_gboard_ime, WriteContext, GBOARD_SUFFIX};
+use crate::safety::{is_gboard_ime, PostCheck, WriteContext, GBOARD_SUFFIX};
 use crate::session::{now_rfc3339, StepId};
 use crate::settings::Level;
 use crate::snapshot::{SettingValue, Snapshot};
@@ -422,8 +422,41 @@ fn job<'a>(catalog: &'a Catalog, id: &str) -> Option<GithubJob<'a>> {
     })
 }
 
-/// Descarga (verificada) e instala cada app. Una que falla o que nadie confirma en el móvil no
-/// para a las demás; si se pierde el móvil, las que quedan salen como fallidas.
+/// Lo que hace falta para comprobar el móvil después de instalar: el perfil (apps vitales) y la
+/// copia original.
+pub struct InstallCheck<'a> {
+    pub profile: &'a Profile,
+    pub original: &'a Snapshot,
+}
+
+/// Resultado de instalar apps de GitHub: el de cada app, la parada (alerta roja tras un lote o
+/// móvil perdido) y la última comprobación.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InstallOutcome {
+    pub results: Vec<(String, InstallResult)>,
+    pub stopped: Option<StopReason>,
+    pub last_postcheck: Option<PostCheck>,
+}
+
+/// Resultado de instalar un archivo arrastrado: el paquete nuevo (si se detecta), el resultado,
+/// la parada y la comprobación posterior (solo si se mandó algo al móvil).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DroppedOutcome {
+    pub package: Option<String>,
+    pub result: InstallResult,
+    pub stopped: Option<StopReason>,
+    pub last_postcheck: Option<PostCheck>,
+}
+
+/// Crashes de antes de instalar, para que el post-check solo cuente los nuevos.
+fn crash_baseline(adb: &Adb) -> Option<String> {
+    adb.shell_read(&["logcat", "-d", "-b", "crash"]).ok()
+}
+
+/// Descarga (verificada) e instala cada app, en lotes de `BATCH_SIZE` con un post-check después
+/// de cada lote en el que se mandó algo al móvil. Una que falla o que nadie confirma en el móvil
+/// no para a las demás; una alerta roja (anotada en el historial) para las que quedan, y si se
+/// pierde el móvil, las que quedan salen como fallidas.
 #[allow(clippy::too_many_arguments)]
 pub fn install_github(
     adb: &Adb,
@@ -432,77 +465,121 @@ pub fn install_github(
     journal: &mut Journal,
     session: &str,
     catalog: &Catalog,
+    check: &InstallCheck,
     ids: &[String],
     progress: &mut dyn FnMut(&InstallProgress),
-) -> io::Result<Vec<(String, InstallResult)>> {
+) -> io::Result<InstallOutcome> {
     let total = ids.len();
-    let mut results = Vec::new();
-    let mut device_lost = false;
-    for (done, id) in ids.iter().enumerate() {
-        let mut report = |phase: &str, bytes: Option<(u64, Option<u64>)>| {
-            progress(&InstallProgress {
-                id: id.clone(),
-                phase: phase.into(),
-                done,
-                total,
-                bytes,
-            })
-        };
-        if device_lost {
-            results.push((id.clone(), lost()));
-            continue;
-        }
-        let Some(job) = job(catalog, id) else {
-            results.push((
-                id.clone(),
-                InstallResult::Failed(format!("«{id}» no está en el catálogo de apps.")),
-            ));
-            continue;
-        };
-        report("Descargando", None);
-        let files = match fetch_app(
-            http,
-            cache,
-            id,
-            job.repo,
-            job.prefer,
-            job.exclude,
-            job.mode,
-            &mut |d, t| report("Descargando", Some((d, t))),
-        ) {
-            Ok(f) => f,
-            Err(e) => {
-                results.push((id.clone(), InstallResult::Download(e)));
+    let mut out = InstallOutcome {
+        results: Vec::new(),
+        stopped: None,
+        last_postcheck: None,
+    };
+    let Some(baseline) = crash_baseline(adb) else {
+        out.results = ids.iter().map(|id| (id.clone(), lost())).collect();
+        out.stopped = Some(StopReason::DeviceLost);
+        return Ok(out);
+    };
+    // Una tanda de instalaciones es un lote del historial (para la alerta roja).
+    let alert_batch = journal.next_batch();
+    for (b, chunk) in ids.chunks(BATCH_SIZE).enumerate() {
+        let mut sent = false;
+        for (i, id) in chunk.iter().enumerate() {
+            let done = b * BATCH_SIZE + i;
+            let mut report = |phase: &str, bytes: Option<(u64, Option<u64>)>| {
+                progress(&InstallProgress {
+                    id: id.clone(),
+                    phase: phase.into(),
+                    done,
+                    total,
+                    bytes,
+                })
+            };
+            if out.stopped.is_some() {
+                out.results.push((id.clone(), lost()));
                 continue;
             }
-        };
-        report("Instalando en el móvil", None);
-        let pieces = match job.mode {
-            AssetMode::AllMatchingApks => Pieces::OneAppEach,
-            AssetMode::SingleReleaseApk => Pieces::OneApp,
-        };
-        let (result, new_packages) = match install_files(adb, &files, &job.packages, pieces) {
-            Ok(r) => r,
-            Err(()) => {
-                device_lost = true;
-                (lost(), vec![])
+            let Some(job) = job(catalog, id) else {
+                out.results.push((
+                    id.clone(),
+                    InstallResult::Failed(format!("«{id}» no está en el catálogo de apps.")),
+                ));
+                continue;
+            };
+            report("download", None);
+            let files = match fetch_app(
+                http,
+                cache,
+                id,
+                job.repo,
+                job.prefer,
+                job.exclude,
+                job.mode,
+                &mut |d, t| report("download", Some((d, t))),
+            ) {
+                Ok(f) => f,
+                Err(e) => {
+                    out.results.push((id.clone(), InstallResult::Download(e)));
+                    continue;
+                }
+            };
+            report("install", None);
+            sent = true;
+            let pieces = match job.mode {
+                AssetMode::AllMatchingApks => Pieces::OneAppEach,
+                AssetMode::SingleReleaseApk => Pieces::OneApp,
+            };
+            let (result, new_packages) = match install_files(adb, &files, &job.packages, pieces) {
+                Ok(r) => r,
+                Err(()) => {
+                    out.stopped = Some(StopReason::DeviceLost);
+                    (lost(), vec![])
+                }
+            };
+            // Solo se anotan los paquetes que no estaban antes y ahora sí: una actualización
+            // sobre una app del usuario no es de Globbie y «Restaurar todo» no debe quitarla.
+            // La carpeta de la descarga lleva la versión: `<cache>/<app>/<versión>/<apk>`.
+            let tag = files
+                .first()
+                .and_then(|f| f.parent())
+                .and_then(|d| d.file_name())
+                .map(|t| t.to_string_lossy().into_owned());
+            let source = format!("github:{}", job.repo);
+            for p in &new_packages {
+                record(journal, session, p, &source, tag.as_deref())?;
             }
-        };
-        // Solo se anotan los paquetes que no estaban antes: una actualización sobre una app
-        // del usuario no es de Globbie y «Restaurar todo» no debe quitarla.
-        // La carpeta de la descarga lleva la versión: `<cache>/<app>/<versión>/<apk>`.
-        let tag = files
-            .first()
-            .and_then(|f| f.parent())
-            .and_then(|d| d.file_name())
-            .map(|t| t.to_string_lossy().into_owned());
-        let source = format!("github:{}", job.repo);
-        for p in &new_packages {
-            record(journal, session, p, &source, tag.as_deref())?;
+            out.results.push((id.clone(), result));
         }
-        results.push((id.clone(), result));
+        if out.stopped.is_some() {
+            // Sin móvil no hay comprobación que valga: el informe pedirá otra.
+            out.last_postcheck = None;
+            break;
+        }
+        if sent {
+            let (pc, stop) = check_batch(
+                adb,
+                check.profile,
+                check.original,
+                &baseline,
+                journal,
+                alert_batch,
+            );
+            out.last_postcheck = Some(pc);
+            if stop.is_some() {
+                out.stopped = stop;
+                break;
+            }
+        }
     }
-    Ok(results)
+    // Sin móvil, las que quedan salen como fallidas; tras una alerta roja ni se intentan.
+    if out.stopped == Some(StopReason::DeviceLost) {
+        let rest: Vec<_> = ids[out.results.len()..]
+            .iter()
+            .map(|id| (id.clone(), lost()))
+            .collect();
+        out.results.extend(rest);
+    }
+    Ok(out)
 }
 
 /// Tope de bytes que se extraen de un `.apkm`/`.apks` (una bomba ZIP no llena el disco).
@@ -594,15 +671,31 @@ fn third_party(adb: &Adb) -> Result<BTreeSet<String>, AdbError> {
 }
 
 /// Instala un archivo que el usuario ha arrastrado. Devuelve el paquete nuevo, si se detecta
-/// comparando las apps de terceros antes y después.
+/// comparando las apps de terceros antes y después. Si se mandó algo al móvil, después se
+/// comprueba (una alerta roja queda en el historial).
 pub fn install_dropped(
     adb: &Adb,
     journal: &mut Journal,
     session: &str,
+    check: &InstallCheck,
     file: &Path,
     work: &Path,
-) -> io::Result<(Option<String>, InstallResult)> {
-    let failed = |m: &str| Ok((None, InstallResult::Failed(m.to_string())));
+) -> io::Result<DroppedOutcome> {
+    let no_write = |package, result| DroppedOutcome {
+        package,
+        result,
+        stopped: None,
+        last_postcheck: None,
+    };
+    let failed = |m: &str| Ok(no_write(None, InstallResult::Failed(m.to_string())));
+    let lost_now = || {
+        Ok(DroppedOutcome {
+            package: None,
+            result: lost(),
+            stopped: Some(StopReason::DeviceLost),
+            last_postcheck: None,
+        })
+    };
     let ext = file
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -626,9 +719,12 @@ pub fn install_dropped(
         }
         _ => return failed("Solo se pueden instalar archivos .apk, .apkm o .apks."),
     };
+    let Some(baseline) = crash_baseline(adb) else {
+        return lost_now();
+    };
     let before = match third_party(adb) {
         Ok(b) => b,
-        Err(AdbError::DeviceLost(_)) => return Ok((None, lost())),
+        Err(AdbError::DeviceLost(_)) => return lost_now(),
         Err(e) => return failed(&e.to_string()),
     };
     // No hay paquete esperado que comprobar: se fía del mensaje del móvil y de lo que aparezca.
@@ -640,22 +736,38 @@ pub fn install_dropped(
             Verdict::Failure(m) => InstallResult::Failed(m),
         },
         Ok(None) => InstallResult::NotConfirmedOnPhone,
-        Err(AdbError::DeviceLost(_)) => return Ok((None, lost())),
+        Err(AdbError::DeviceLost(_)) => return lost_now(),
         Err(e) => InstallResult::Failed(e.to_string()),
     };
-    if result != InstallResult::Installed {
-        return Ok((None, result));
+    let mut package = None;
+    if result == InstallResult::Installed {
+        let after = match third_party(adb) {
+            Ok(a) => a,
+            Err(AdbError::DeviceLost(_)) => return lost_now(),
+            Err(e) => return failed(&e.to_string()),
+        };
+        package = after.difference(&before).next().cloned();
+        if let Some(p) = &package {
+            record(journal, session, p, "archivo", None)?;
+        }
     }
-    let after = match third_party(adb) {
-        Ok(a) => a,
-        Err(AdbError::DeviceLost(_)) => return Ok((None, lost())),
-        Err(e) => return failed(&e.to_string()),
-    };
-    let package = after.difference(&before).next().cloned();
-    if let Some(p) = &package {
-        record(journal, session, p, "archivo", None)?;
-    }
-    Ok((package, result))
+    // Un archivo es un lote: se comprueba el móvil después de mandarlo, haya salido como haya
+    // salido.
+    let alert_batch = journal.next_batch();
+    let (pc, stopped) = check_batch(
+        adb,
+        check.profile,
+        check.original,
+        &baseline,
+        journal,
+        alert_batch,
+    );
+    Ok(DroppedOutcome {
+        package,
+        last_postcheck: (stopped != Some(StopReason::DeviceLost)).then_some(pc),
+        result,
+        stopped,
+    })
 }
 
 /// Abre la ficha de la app en Play Store del móvil (no cambia nada en él). Solo apps del
@@ -845,6 +957,7 @@ mod tests {
 
     struct Env {
         catalog: Catalog,
+        profile: crate::profiles::Profile,
         snapshot: Snapshot,
         sim: PhoneSim,
         store: SessionStore,
@@ -860,11 +973,13 @@ mod tests {
             );
             base.on_ok(&key("pidof com.android.systemui"), "1234\n");
             let snapshot = x500_snapshot();
-            let catalog = parse_catalog(&vivo_profile().apps).unwrap();
+            let profile = vivo_profile();
+            let catalog = parse_catalog(&profile.apps).unwrap();
             let sim = PhoneSim::new(base, SERIAL, &snapshot.packages);
             let dir = tempfile::tempdir().unwrap();
             Env {
                 catalog,
+                profile,
                 snapshot,
                 sim,
                 store: SessionStore::new(dir.path().join("sessions")),
@@ -890,6 +1005,22 @@ mod tests {
             journal: &mut Journal,
             ids: &[&str],
         ) -> Vec<(String, InstallResult)> {
+            self.github_outcome(http, journal, ids).results
+        }
+
+        fn check(&self) -> InstallCheck<'_> {
+            InstallCheck {
+                profile: &self.profile,
+                original: &self.snapshot,
+            }
+        }
+
+        fn github_outcome(
+            &self,
+            http: &FakeHttp,
+            journal: &mut Journal,
+            ids: &[&str],
+        ) -> InstallOutcome {
             let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
             install_github(
                 &self.adb(),
@@ -898,10 +1029,31 @@ mod tests {
                 journal,
                 "20261214-170000",
                 &self.catalog,
+                &self.check(),
                 &ids,
                 &mut |_| {},
             )
             .unwrap()
+        }
+
+        fn dropped(&self, journal: &mut Journal, file: &Path, work: &Path) -> DroppedOutcome {
+            install_dropped(
+                &self.adb(),
+                journal,
+                "20261214-170000",
+                &self.check(),
+                file,
+                work,
+            )
+            .unwrap()
+        }
+
+        fn postchecks(&self) -> usize {
+            self.sim
+                .calls()
+                .iter()
+                .filter(|c| c.contains("pidof com.android.systemui"))
+                .count()
         }
     }
 
@@ -1071,6 +1223,88 @@ mod tests {
         assert_eq!(journaled, [MICTS]);
     }
 
+    fn pr(o: DroppedOutcome) -> (Option<String>, InstallResult) {
+        (o.package, o.result)
+    }
+
+    #[test]
+    fn installs_are_checked_after_each_batch_of_eight_and_at_the_end() {
+        let env = Env::new();
+        let mut journal = env.journal();
+        // Nueve instalaciones (la misma app nueve veces): dos lotes, dos post-checks.
+        let out = env.github_outcome(&solcube_http(), &mut journal, &["solcube"; 9]);
+        assert_eq!(out.results.len(), 9);
+        assert_eq!(out.stopped, None);
+        assert_eq!(env.postchecks(), 2);
+        assert_eq!(out.last_postcheck, Some(PostCheck { problems: vec![] }));
+    }
+
+    #[test]
+    fn nothing_sent_to_the_phone_needs_no_postcheck() {
+        let env = Env::new();
+        let http = FakeHttp::new().fail(&api("HerrKaizer/SolCube"), HttpError::Status(403));
+        let out = env.github_outcome(&http, &mut env.journal(), &["solcube"]);
+        assert!(matches!(out.results[0].1, InstallResult::Download(_)));
+        assert_eq!((env.postchecks(), out.last_postcheck), (0, None));
+    }
+
+    #[test]
+    fn a_red_alert_after_installing_stops_the_rest_and_is_journaled() {
+        let env = Env::new();
+        // La base de crashes sale limpia; la comprobación después del primer lote, no.
+        env.sim.base.on(
+            &key("logcat -d -b crash"),
+            CommandOutput::ok(&crate::test_support::fx_in("crash", "systemui_java.txt")),
+        );
+        let mut journal = env.journal();
+        let out = env.github_outcome(&solcube_http(), &mut journal, &["solcube"; 9]);
+        let Some(StopReason::RedAlert(pc)) = &out.stopped else {
+            panic!("{:?}", out.stopped);
+        };
+        assert!(!pc.ok());
+        // El noveno no se intenta.
+        assert_eq!(out.results.len(), 8);
+        assert_eq!(env.sim.writes().len(), 8);
+        assert!(journal.alert_batch().is_some());
+        assert!(Journal::open(&env.store, SERIAL)
+            .unwrap()
+            .alert_batch()
+            .is_some());
+    }
+
+    #[test]
+    fn losing_the_phone_while_installing_is_a_stop() {
+        let env = Env::new();
+        env.sim
+            .queue_install(CommandOutput::fail(1, "error: device offline\n"), &[]);
+        let out = env.github_outcome(&solcube_http(), &mut env.journal(), &["solcube"; 10]);
+        assert_eq!(out.stopped, Some(StopReason::DeviceLost));
+        assert_eq!(env.postchecks(), 0);
+        // Las del lote siguiente también salen como fallidas.
+        assert_eq!(out.results.len(), 10);
+        assert!(out.results.iter().all(|(_, r)| *r == lost()));
+    }
+
+    #[test]
+    fn a_dropped_file_is_checked_after_installing() {
+        let env = Env::new();
+        env.sim
+            .queue_install(CommandOutput::ok("Success\n"), &["com.example.one"]);
+        let apk = env.dir.path().join("uno.apk");
+        std::fs::write(&apk, b"PK\x03\x04").unwrap();
+        let work = env.dir.path().join("work");
+        let out = env.dropped(&mut env.journal(), &apk, &work);
+        assert_eq!(out.result, InstallResult::Installed);
+        assert_eq!(env.postchecks(), 1);
+        assert_eq!(out.last_postcheck, Some(PostCheck { problems: vec![] }));
+        assert_eq!(out.stopped, None);
+        // Uno que ni se intenta no se comprueba.
+        let txt = env.dir.path().join("nota.txt");
+        std::fs::write(&txt, b"x").unwrap();
+        let out = env.dropped(&mut env.journal(), &txt, &work);
+        assert_eq!((out.last_postcheck, env.postchecks()), (None, 1));
+    }
+
     #[test]
     fn timeout_is_not_confirmed_and_continues() {
         let env = Env::new();
@@ -1218,8 +1452,11 @@ mod tests {
         make_apkm(&file);
         let work = env.dir.path().join("work");
         let mut journal = env.journal();
-        let (pkg, res) =
-            install_dropped(&env.adb(), &mut journal, "20261214-170000", &file, &work).unwrap();
+        let DroppedOutcome {
+            package: pkg,
+            result: res,
+            ..
+        } = env.dropped(&mut journal, &file, &work);
         assert_eq!(res, InstallResult::Installed);
         assert_eq!(pkg.as_deref(), Some("com.example.dropped"));
         let dir = work.join("dropped").join("Mi_App");
@@ -1248,7 +1485,7 @@ mod tests {
             .queue_install(CommandOutput::ok("Success\n"), &["com.example.one"]);
         let apk = env.dir.path().join("uno.apk");
         std::fs::write(&apk, b"PK\x03\x04").unwrap();
-        let (pkg, res) = install_dropped(&env.adb(), &mut journal, "s", &apk, &work).unwrap();
+        let (pkg, res) = pr(env.dropped(&mut journal, &apk, &work));
         assert_eq!(
             (pkg.as_deref(), res),
             (Some("com.example.one"), InstallResult::Installed)
@@ -1257,7 +1494,7 @@ mod tests {
         // Un `.apkm` que no es ZIP no se puede abrir y no se toca el móvil.
         let bad = env.dir.path().join("roto.apkm");
         std::fs::write(&bad, b"esto no es un zip").unwrap();
-        let (pkg, res) = install_dropped(&env.adb(), &mut journal, "s", &bad, &work).unwrap();
+        let (pkg, res) = pr(env.dropped(&mut journal, &bad, &work));
         assert_eq!(pkg, None);
         assert_eq!(
             res,
@@ -1266,7 +1503,7 @@ mod tests {
         // Otra extensión se rechaza sin tocar el móvil.
         let txt = env.dir.path().join("nota.txt");
         std::fs::write(&txt, b"x").unwrap();
-        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &txt, &work).unwrap();
+        let (_, res) = pr(env.dropped(&mut journal, &txt, &work));
         assert!(matches!(res, InstallResult::Failed(_)));
         assert_eq!(env.sim.writes().len(), 1);
     }
@@ -1312,7 +1549,7 @@ mod tests {
         );
         let work = env.dir.path().join("work");
         let mut journal = env.journal();
-        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &file, &work).unwrap();
+        let res = env.dropped(&mut journal, &file, &work).result;
         assert_eq!(res, InstallResult::Installed);
         // El nombre `..` se sanea a `_`; solo la base de la raíz se instala.
         let dir = work.join("dropped").join("_");
@@ -1342,7 +1579,7 @@ mod tests {
         let mut journal = env.journal();
         let empty = env.dir.path().join("vacio.apks");
         write_zip(&empty, &[("info.json", b"{}"), ("sub/a.apk", b"x")]);
-        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &empty, &work).unwrap();
+        let res = env.dropped(&mut journal, &empty, &work).result;
         assert_eq!(
             res,
             InstallResult::Failed("Este archivo no contiene ningún APK que instalar.".into())
@@ -1358,7 +1595,7 @@ mod tests {
             z.write_all(b"secreto").unwrap();
             z.finish().unwrap();
         }
-        let (_, res) = install_dropped(&env.adb(), &mut journal, "s", &enc, &work).unwrap();
+        let res = env.dropped(&mut journal, &enc, &work).result;
         assert_eq!(res, InstallResult::Failed(UNREADABLE_ES.into()));
         assert!(!work.join("dropped").join("cifrado").exists());
         assert!(env.sim.writes().is_empty());

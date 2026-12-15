@@ -39,6 +39,13 @@ const guide = {
   }],
 };
 
+const outcome = (results: [string, api.AppInstallResult][], over: Partial<api.InstallOutcome> = {}): api.InstallOutcome => ({
+  results,
+  stopped: null,
+  last_postcheck: { problems: [] },
+  ...over,
+});
+
 let emit: ((p: api.AppInstallProgress) => void) | undefined;
 const unlisten = vi.fn<() => void>();
 
@@ -81,10 +88,12 @@ test("novato_rows_are_locked", async () => {
   expect(screen.getByText(/puede pedirte que confirmes cada instalación/)).toBeInTheDocument();
   // Novato no ve las apps opcionales.
   expect(screen.queryByText("Apps opcionales")).not.toBeInTheDocument();
-  vi.mocked(api.installApps).mockResolvedValue([
-    ["shevery", { kind: "installed", message: "Shevery instalada." }],
-    ["canta", { kind: "not_confirmed_on_phone", message: "Canta: sin confirmar en el móvil." }],
-  ]);
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([
+      ["shevery", { kind: "installed", message: "Shevery instalada." }],
+      ["canta", { kind: "not_confirmed_on_phone", message: "Canta: sin confirmar en el móvil." }],
+    ]),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
   await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery", "canta"]));
   expect(await screen.findByText("Shevery instalada.")).toBeInTheDocument();
@@ -92,7 +101,7 @@ test("novato_rows_are_locked", async () => {
 });
 
 test("el progreso de la descarga solo cuenta con la forma del paso 4 y se suelta al salir", async () => {
-  let release!: (v: [string, api.AppInstallResult][]) => void;
+  let release!: (v: api.InstallOutcome) => void;
   vi.mocked(api.installApps).mockReturnValue(new Promise((r) => (release = r)));
   const { unmount } = setup("novato");
   fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
@@ -101,7 +110,7 @@ test("el progreso de la descarga solo cuenta con la forma del paso 4 y se suelta
   act(() => emit!({ downloaded: 5, total: 10 } as unknown as api.AppInstallProgress));
   act(() => emit!({ id: "shevery", phase: "download", done: 1, total: 2, bytes: [50, 100] }));
   expect(await screen.findByText("Descargando: 50 %")).toBeInTheDocument();
-  act(() => release([]));
+  act(() => release(outcome([])));
   unmount();
   expect(unlisten).toHaveBeenCalled();
 });
@@ -156,7 +165,7 @@ test("play_store_polling_gives_up_after_five_minutes_and_can_retry", async () =>
 });
 
 test("callvault_requires_warning_ack", async () => {
-  vi.mocked(api.installApps).mockResolvedValue([]);
+  vi.mocked(api.installApps).mockResolvedValue(outcome([]));
   setup("avanzado");
   const card = (await screen.findByText("Apps opcionales")).closest("section")!;
   expect(within(card).getByRole("radio", { name: "Ninguna" })).toBeChecked();
@@ -220,9 +229,12 @@ test("un archivo soltado se instala y se muestra su resultado", async () => {
     drop = cb;
     return vi.fn<() => void>();
   });
-  vi.mocked(api.installDropped).mockResolvedValue([
-    "com.google.android.apps.maps", { kind: "installed", message: "Maps instalada." },
-  ]);
+  vi.mocked(api.installDropped).mockResolvedValue({
+    package: "com.google.android.apps.maps",
+    result: { kind: "installed", message: "Maps instalada." },
+    stopped: null,
+    last_postcheck: { problems: [] },
+  });
   setup("novato");
   await screen.findByText(/Suelta aquí/);
   await waitFor(() => expect(drop).toBeDefined());
@@ -232,7 +244,7 @@ test("un archivo soltado se instala y se muestra su resultado", async () => {
 });
 
 test("fix1_deselection_survives_a_reload", async () => {
-  vi.mocked(api.installApps).mockResolvedValue([]);
+  vi.mocked(api.installApps).mockResolvedValue(outcome([]));
   setup("intermedio");
   const canta = await screen.findByRole("checkbox", { name: "Canta" });
   const shevery = screen.getByRole("checkbox", { name: "Shevery" });
@@ -248,7 +260,7 @@ test("fix1_deselection_survives_a_reload", async () => {
 });
 
 test("fix1_single_install_button_lives_in_tools_card", async () => {
-  vi.mocked(api.installApps).mockResolvedValue([]);
+  vi.mocked(api.installApps).mockResolvedValue(outcome([]));
   setup("avanzado");
   const tools = (await screen.findByText("Herramientas")).closest("section")!;
   const optional = screen.getByText("Apps opcionales").closest("section")!;
@@ -347,4 +359,113 @@ test("fix1_unknown_phase_falls_back_to_generic_text", async () => {
   act(() => emit!({ id: "shevery", phase: "verify_sha_internal", done: 1, total: 2, bytes: null }));
   expect(await screen.findByText("Trabajando en ello…")).toBeInTheDocument();
   expect(screen.queryByText(/verify_sha_internal/)).not.toBeInTheDocument();
+});
+
+const redAlert: api.StopReason = { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } };
+
+test("una alerta roja después de instalar para, ofrece restaurar y no deja continuar", async () => {
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([["shevery", { kind: "installed", message: "Shevery instalada." }]], { stopped: redAlert }),
+  );
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toMatchObject({ stop: { kind: "red_alert" } });
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeDisabled();
+});
+
+test("si se pierde el móvil al instalar se ofrece volver a conectar", async () => {
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([["shevery", { kind: "failed", message: "Se perdió la conexión con el móvil." }]], {
+      stopped: { kind: "device_lost" },
+      last_postcheck: null,
+    }),
+  );
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
+  expect(useStore.getState().step).toBe("connect");
+});
+
+test("si la orden de instalar no encuentra el móvil también se ofrece volver a conectar", async () => {
+  vi.mocked(api.installApps).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`);
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+});
+
+test("una alerta roja al poner el teclado para y no deja continuar", async () => {
+  vi.mocked(api.keyboardChoices).mockResolvedValue([
+    { id: "ime.official", label: "Gboard", official: true, is_default: false },
+  ]);
+  vi.mocked(api.setKeyboard).mockResolvedValue({
+    results: [],
+    batches: [4],
+    stopped: redAlert,
+    last_postcheck: { problems: [{ kind: "system_ui_down" }] },
+  });
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Poner Gboard" }));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(useStore.getState().lastStop).toMatchObject({ stop: { kind: "red_alert" }, lastBatch: 4 });
+  expect(screen.getByRole("button", { name: "Restaurar el último lote" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+});
+
+test("un fallo del historial al poner el teclado también para", async () => {
+  vi.mocked(api.keyboardChoices).mockResolvedValue([
+    { id: "ime.official", label: "Gboard", official: true, is_default: false },
+  ]);
+  vi.mocked(api.setKeyboard).mockResolvedValue({
+    results: [],
+    batches: [],
+    stopped: { kind: "journal_failed", detail: "disco lleno" },
+    last_postcheck: null,
+  });
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Poner Gboard" }));
+  expect(
+    await screen.findByText(
+      "No se pudo guardar el historial de cambios. No reinicies el móvil: restaura todo y exporta los registros.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+});
+
+test("una alerta roja después de instalar un archivo soltado también para", async () => {
+  let drop: ((paths: string[]) => void) | undefined;
+  vi.mocked(api.onFileDrop).mockImplementation(async (cb) => {
+    drop = cb;
+    return vi.fn<() => void>();
+  });
+  vi.mocked(api.installDropped).mockResolvedValue({
+    package: "com.example.app",
+    result: { kind: "installed", message: "Instalada." },
+    stopped: redAlert,
+    last_postcheck: { problems: [{ kind: "system_ui_down" }] },
+  });
+  setup("novato");
+  await waitFor(() => expect(drop).toBeDefined());
+  await act(async () => drop!(["C:\\a.apk", "C:\\b.apk"]));
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  // El segundo archivo ya no se instala.
+  expect(api.installDropped).toHaveBeenCalledTimes(1);
+});
+
+test("restaurar desde la parada del paso 4 la resuelve si queda limpio", async () => {
+  vi.mocked(api.restoreChanges).mockResolvedValue({
+    restored: ["Teclado"],
+    failed: [],
+    postcheck: { problems: [] },
+    stopped: null,
+  });
+  setup("novato");
+  await screen.findByRole("button", { name: "Descargar e instalar" });
+  act(() => useStore.getState().raiseStop(redAlert));
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  await waitFor(() => expect(useStore.getState().lastStop).toBeNull());
 });

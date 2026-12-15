@@ -369,6 +369,22 @@ export interface AppInstallResult {
   message: string;
 }
 
+/** Resultado de instalar apps de GitHub (paso 4), con la comprobación del móvil de después. */
+export interface InstallOutcome {
+  results: [string, AppInstallResult][];
+  /** Alerta roja tras un lote, fallo del historial o móvil perdido. */
+  stopped: StopReason | null;
+  last_postcheck: PostCheck | null;
+}
+
+/** Resultado de instalar un archivo arrastrado: el paquete nuevo, si se detecta. */
+export interface DroppedOutcome {
+  package: string | null;
+  result: AppInstallResult;
+  stopped: StopReason | null;
+  last_postcheck: PostCheck | null;
+}
+
 /** Evento `app-install-progress` del paso 4 (el `install-progress` es el de adb del paso 1). */
 export interface AppInstallProgress {
   id: string;
@@ -512,11 +528,9 @@ export const finalReport = () => invoke<FinalReport>("final_report");
 /** Paso 4: apps que se pueden instalar. */
 export const installPlan = () => invoke<InstallPlan>("install_plan");
 /** Descarga e instala; emite `app-install-progress` (`onAppInstallProgress`). */
-export const installApps = (ids: string[]) =>
-  invoke<[string, AppInstallResult][]>("install_apps", { ids });
+export const installApps = (ids: string[]) => invoke<InstallOutcome>("install_apps", { ids });
 /** Instala un `.apk`, `.apkm` o `.apks` arrastrado; devuelve el paquete nuevo, si se detecta. */
-export const installDropped = (path: string) =>
-  invoke<[string | null, AppInstallResult]>("install_dropped", { path });
+export const installDropped = (path: string) => invoke<DroppedOutcome>("install_dropped", { path });
 export const openPlayStore = (pkg: string) => invoke<void>("open_play_store", { package: pkg });
 export const packageInstalled = (pkg: string) =>
   invoke<boolean>("package_installed", { package: pkg });

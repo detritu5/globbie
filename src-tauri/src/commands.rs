@@ -19,8 +19,8 @@ use globbie_core::debloat::{
 };
 use globbie_core::device::{connection_state, ConnectionState};
 use globbie_core::install_apps::{
-    self as inst, plan_install, AppSource, InstallPlan, InstallProgress as AppInstallProgress,
-    InstallResult, KeyboardChoice,
+    self as inst, plan_install, AppSource, DroppedOutcome, InstallCheck, InstallOutcome,
+    InstallPlan, InstallProgress as AppInstallProgress, InstallResult, KeyboardChoice,
 };
 use globbie_core::journal::{ChangeEntry, Journal, TweakEntry};
 use globbie_core::notifications::{
@@ -1373,16 +1373,14 @@ pub async fn install_plan(app: AppHandle) -> Result<InstallPlan, String> {
 /// Descarga e instala las apps elegidas (solo del plan del nivel guardado, como mucho una por
 /// grupo excluyente). Emite `app-install-progress` y se queda con el último resultado de cada app.
 #[tauri::command]
-pub async fn install_apps(
-    app: AppHandle,
-    ids: Vec<String>,
-) -> Result<Vec<(String, InstallResult)>, String> {
+pub async fn install_apps(app: AppHandle, ids: Vec<String>) -> Result<InstallOutcome, String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::InstallApps);
         let _turn = take_write_lock(&st.write_lock)?;
         let w = step_write_inputs(&st)?;
-        let catalog = catalog_of(profile_of(&st, &w.current)?)?;
+        let profile = profile_of(&st, &w.current)?;
+        let catalog = catalog_of(profile)?;
         check_install_ids(
             &catalog,
             &plan_install(&catalog, &w.current, level(&st)),
@@ -1394,38 +1392,45 @@ pub async fn install_apps(
         let mut progress = |p: &AppInstallProgress| {
             let _ = app.emit("app-install-progress", p);
         };
-        let results = inst::install_github(
+        let check = InstallCheck {
+            profile,
+            original: &w.original,
+        };
+        let outcome = inst::install_github(
             &adb,
             &st.http,
             &cache,
             &mut journal,
             &w.session,
             &catalog,
+            &check,
             &ids,
             &mut progress,
         )
         .map_err(|e| format!("No se pudo guardar el historial de instalaciones: {e}"))?;
+        remember_postcheck(
+            &st,
+            outcome.stopped.as_ref(),
+            outcome.last_postcheck.as_ref(),
+        );
         {
             let mut last = st.last_installs.lock().unwrap();
             let mine = last.entry(w.current.serial.clone()).or_default();
-            for (id, result) in &results {
+            for (id, result) in &outcome.results {
                 mine.insert(id.clone(), result.clone());
             }
         }
         // La copia de la ejecución al día: lo recién instalado ya no sale como «falta».
         let _ = refresh_current(&st, &w.current);
-        Ok(results)
+        Ok(outcome)
     })
     .await
 }
 
 /// Instala un `.apk`, `.apkm` o `.apks` que arrastra el usuario. Devuelve el paquete nuevo, si
-/// se detecta.
+/// se detecta, y la comprobación del móvil de después (con alerta roja viene `stopped`).
 #[tauri::command]
-pub async fn install_dropped(
-    app: AppHandle,
-    path: String,
-) -> Result<(Option<String>, InstallResult), String> {
+pub async fn install_dropped(app: AppHandle, path: String) -> Result<DroppedOutcome, String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::InstallApps);
@@ -1433,14 +1438,20 @@ pub async fn install_dropped(
         let d = debloat_inputs(&st)?;
         let mut journal = journal_for_writing(&st.store, &d.current.serial)?;
         let adb = adb_for(&st, &d.current.serial)?;
+        let check = InstallCheck {
+            profile: profile_of(&st, &d.current)?,
+            original: &d.original,
+        };
         let out = inst::install_dropped(
             &adb,
             &mut journal,
             &d.session,
+            &check,
             Path::new(&path),
             &st.store.work_dir(),
         )
         .map_err(|e| format!("No se pudo guardar el historial de instalaciones: {e}"))?;
+        remember_postcheck(&st, out.stopped.as_ref(), out.last_postcheck.as_ref());
         let _ = refresh_current(&st, &d.current);
         Ok(out)
     })

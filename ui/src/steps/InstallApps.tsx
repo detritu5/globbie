@@ -20,13 +20,18 @@ import {
   type InstallPlan,
   type KeyboardChoice,
   type Level,
+  type RestoreTarget,
+  type StopReason,
 } from "../api";
 import LostPanel from "../components/LostPanel";
+import { StopPanel } from "../components/RedAlertPanel";
+import RestoreResult, { type Restore } from "../components/RestoreResult";
 import SlideViewer from "../guides/SlideViewer";
 import type { GuideDto } from "../guides/types";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { useStore } from "../state/store";
+import { lostMessage, runRestore } from "../state/restore";
+import { isAlertStop, useStore } from "../state/store";
 
 const RECORDERS = ["shizucallrecorder", "callvault"];
 const GOOGLE_GUIDE = "servicios-google";
@@ -40,7 +45,7 @@ type Phase =
   | { kind: "lost"; message: string }
   | { kind: "ready"; plan: InstallPlan };
 
-/** El evento `install-progress` también lo usa el paso 1 ({downloaded,total}): se ignora. */
+/** Solo cuenta un avance con la forma del paso 4 (el de adb del paso 1 es `{downloaded,total}`). */
 function isStepProgress(p: unknown): p is AppInstallProgress {
   return typeof p === "object" && p !== null && "id" in p && "phase" in p;
 }
@@ -157,7 +162,34 @@ export default function InstallApps() {
   const [keyboardMsg, setKeyboardMsg] = useState<string>();
   const [dropped, setDropped] = useState<{ name: string; result: AppInstallResult }[]>([]);
   const [dropError, setDropError] = useState<string>();
+  const [restore, setRestore] = useState<Restore>({ kind: "idle" });
+  const lastStop = useStore((s) => s.lastStop);
   const mounted = useRef(true);
+
+  /**
+   * Parada de una orden que escribe: alerta roja o fallo del historial → panel con «Restaurar»
+   * (y nada más que escriba); móvil perdido u otro móvil → volver a conectar. `true` si paró.
+   */
+  const handleStop = useCallback((stop: StopReason | null, lastBatch?: number): boolean => {
+    if (isAlertStop(stop)) {
+      useStore.getState().raiseStop(stop, lastBatch);
+      if (mounted.current) setRestore({ kind: "idle" });
+      return true;
+    }
+    const lost = lostMessage(stop, t("tweak.lost_applying"));
+    if (lost) {
+      if (mounted.current) setPhase({ kind: "lost", message: lost });
+      return true;
+    }
+    return false;
+  }, []);
+
+  /** Error de una orden: sin móvil se vuelve a conectar; si no, `false` y lo enseña quien llama. */
+  const lostError = useCallback((msg: string): boolean => {
+    if (!msg.startsWith(DEVICE_LOST_PREFIX)) return false;
+    if (mounted.current) setPhase({ kind: "lost", message: t("debloat.lost") });
+    return true;
+  }, []);
 
   const refreshGate = useCallback(async () => {
     try {
@@ -267,16 +299,20 @@ export default function InstallApps() {
       useStore.getState().setWriting(true);
       try {
         for (const path of paths) {
-          const [pkg, result] = await installDropped(path);
-          const name = pkg ?? path.split(/[\\/]/).pop() ?? t("install.dropped_unknown");
-          if (mounted.current) setDropped((d) => [...d, { name, result }]);
+          // Con una parada sin resolver no se instala nada más.
+          if (useStore.getState().lastStop) break;
+          const out = await installDropped(path);
+          const name = out.package ?? path.split(/[\\/]/).pop() ?? t("install.dropped_unknown");
+          if (mounted.current) setDropped((d) => [...d, { name, result: out.result }]);
+          if (handleStop(out.stopped)) break;
         }
         if (mounted.current) {
           void load();
           void refreshGate();
         }
       } catch (e) {
-        if (mounted.current) setDropError(detail(e));
+        const msg = detail(e);
+        if (!lostError(msg) && mounted.current) setDropError(msg);
       } finally {
         dropping.current = false;
         useStore.getState().setWriting(false);
@@ -291,7 +327,7 @@ export default function InstallApps() {
       cancelled = true;
       unlisten?.();
     };
-  }, [load, refreshGate]);
+  }, [load, refreshGate, handleStop, lostError]);
 
   if (phase.kind === "loading") return <p className="muted">{t("install.loading")}</p>;
   if (phase.kind === "lost") return <LostPanel message={phase.message} />;
@@ -325,7 +361,8 @@ export default function InstallApps() {
     ...otherOptional.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
     ...(chosenRecorder && chosenRecorder.status !== "installed" ? [chosenRecorder.id] : []),
   ];
-  const canInstall = !busy && !keyboardBusy && ids.length > 0 && (!isCallVault || ack);
+  const alerted = lastStop !== null;
+  const canInstall = !busy && !keyboardBusy && !alerted && ids.length > 0 && (!isCallVault || ack);
 
   const toggle = (id: string) =>
     setChecked((prev) => {
@@ -342,12 +379,14 @@ export default function InstallApps() {
     try {
       const out = await installApps(ids);
       if (!mounted.current) return;
-      setResults((prev) => ({ ...prev, ...Object.fromEntries(out) }));
+      setResults((prev) => ({ ...prev, ...Object.fromEntries(out.results) }));
+      if (handleStop(out.stopped)) return;
       await load();
       await refreshGate();
       await refreshKeyboards();
     } catch (e) {
-      if (mounted.current) setInstallError(detail(e));
+      const msg = detail(e);
+      if (!lostError(msg) && mounted.current) setInstallError(msg);
     } finally {
       useStore.getState().setWriting(false);
       if (mounted.current) setBusy(false);
@@ -362,14 +401,32 @@ export default function InstallApps() {
       const out = await setKeyboard(id);
       const failed = out.stopped !== null || out.results.some(([, r]) => r.kind !== "applied" && r.kind !== "already_done");
       if (mounted.current) setKeyboardMsg(failed ? t("install.keyboard_failed") : t("install.keyboard_done"));
+      handleStop(out.stopped, out.batches.at(-1));
     } catch (e) {
-      if (mounted.current) setKeyboardMsg(`${t("install.keyboard_failed")} ${detail(e)}`);
+      const msg = detail(e);
+      if (!lostError(msg) && mounted.current) setKeyboardMsg(`${t("install.keyboard_failed")} ${msg}`);
     } finally {
       useStore.getState().setWriting(false);
     }
     await refreshKeyboards();
     await refreshGate();
     if (mounted.current) setKeyboardBusy(false);
+  };
+
+  const restoreNow = async (target: RestoreTarget) => {
+    if (restore.kind === "working") return;
+    setRestore({ kind: "working" });
+    const run = await runRestore(target, { lostStopped: t("tweak.lost_applying"), lost: t("debloat.lost") });
+    if (!mounted.current) return;
+    if (run.kind === "lost") {
+      setRestore({ kind: "idle" });
+      setPhase({ kind: "lost", message: run.message });
+      return;
+    }
+    setRestore(run);
+    void load();
+    void refreshGate();
+    void refreshKeyboards();
   };
 
   const proceed = async () => {
@@ -386,6 +443,16 @@ export default function InstallApps() {
 
   return (
     <div className="install-apps">
+      {lastStop && (
+        <StopPanel
+          stop={lastStop.stop}
+          level={level}
+          lastBatch={lastStop.stop.kind === "red_alert" ? lastStop.lastBatch : undefined}
+          working={restore.kind === "working"}
+          onRestore={(target) => void restoreNow(target)}
+        />
+      )}
+      <RestoreResult restore={restore} alerted={alerted} />
       <section className="tier-card">
         <h3>{t("install.tools")}</h3>
         <p className="muted">{t("install.tools_intro")}</p>
@@ -544,7 +611,7 @@ export default function InstallApps() {
                 {k.is_default ? (
                   <span className="tag">{t("install.keyboard_default")}</span>
                 ) : (
-                  <button type="button" disabled={busy || keyboardBusy} onClick={() => void chooseKeyboard(k.id)}>
+                  <button type="button" disabled={busy || keyboardBusy || alerted} onClick={() => void chooseKeyboard(k.id)}>
                     {novato && k.official ? t("install.keyboard_set") : t("install.keyboard_use")}
                   </button>
                 )}
@@ -574,7 +641,7 @@ export default function InstallApps() {
             </ul>
           </div>
         )}
-        <button type="button" className="primary" disabled={!gate?.open || busy} onClick={() => void proceed()}>
+        <button type="button" className="primary" disabled={!gate?.open || busy || alerted} onClick={() => void proceed()}>
           {t("install.continue")}
         </button>
       </div>
