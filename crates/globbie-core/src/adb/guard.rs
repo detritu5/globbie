@@ -1,6 +1,8 @@
 //! Lista cerrada de órdenes de `adb shell` de solo lectura.
 //! Todo lo que no esté exactamente aquí se rechaza.
 
+use super::write::AppOp;
+
 const SHELL_META: &[char] = &[';', '|', '&', '>', '<', '`', '$', '(', ')', '\n', '\r'];
 const PM_FLAGS: &[&str] = &["-f", "-s", "-d", "-3", "-u", "-e"];
 const NAMESPACES: &[&str] = &["global", "secure", "system"];
@@ -61,7 +63,8 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
             _ => pm_flags_ok(rest),
         },
         ["pm", "path", pkg] => is_package(pkg),
-        ["ime", "list", "-s"] => true,
+        ["ime", "list", "-s"] | ["ime", "list", "-a", "-s"] => true,
+        ["cmd", "appops", "get", pkg, op] => is_package(pkg) && AppOp::parse(op).is_some(),
         ["settings", "get", ns, key] => NAMESPACES.contains(ns) && is_key(key),
         ["settings", "list", ns] => NAMESPACES.contains(ns),
         ["dumpsys", "deviceidle", "whitelist"] => true,
@@ -86,6 +89,8 @@ mod tests {
             &["pm", "list", "packages", "-f"],
             &["pm", "path", "com.vivo.abe"],
             &["ime", "list", "-s"],
+            &["ime", "list", "-a", "-s"],
+            &["cmd", "appops", "get", "com.a.b", "WAKE_LOCK"],
             &["settings", "get", "global", "package_verifier_enable"],
             &["settings", "get", "secure", "default_input_method"],
             &["settings", "list", "system"],
@@ -121,6 +126,8 @@ mod tests {
             &["pm", "disable-user", "--user", "0", "x.y"],
             &["settings", "put", "global", "package_verifier_enable", "0"],
             &["cmd", "appops", "set", "x.y", "WAKE_LOCK", "allow"],
+            &["cmd", "appops", "get", "com.a.b", "CAMERA"],
+            &["cmd", "appops", "get", "com.a.b"],
             &["getprop;reboot"],
             &["dumpsys", "deviceidle", "whitelist", "+x.y"],
             &["logcat", "-c"],

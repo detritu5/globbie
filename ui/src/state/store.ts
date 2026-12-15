@@ -1,5 +1,14 @@
 import { create } from "zustand";
-import type { CommandRecord, Level, RestoreOutcome, SnapshotSummary, StepId, StopReason } from "../api";
+import type {
+  CommandRecord,
+  DeviceProgress,
+  Level,
+  RestoreOutcome,
+  SnapshotSummary,
+  StepId,
+  StepMark,
+  StopReason,
+} from "../api";
 
 /** `skipped`: el paso no hace falta en este móvil (p. ej. el instalador en Samsung). */
 export type StepStatus = "locked" | "todo" | "active" | "done" | "error" | "skipped";
@@ -15,6 +24,9 @@ export const STEP_ORDER: StepId[] = [
   "phone_settings",
   "report",
 ];
+
+/** Pasos que se pueden dar por hechos y reanudar: del 4 al 8. */
+const RESUMABLE: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
 
 export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
 
@@ -62,6 +74,8 @@ interface State {
   writing: boolean;
   /** Sube cada vez que el PC confirma que guardó un nivel nuevo (la limpieza rehace la lista). */
   levelSaved: number;
+  /** Lo que el PC guardó de este móvil la última vez que se reanudó (guías y teclado incluidos). */
+  progress: DeviceProgress | null;
 }
 
 interface Actions {
@@ -86,12 +100,38 @@ interface Actions {
   /** Termina «Copia de seguridad»: la marca hecha y se queda en ella para ver el resumen. */
   completeBackup: () => void;
   /**
-   * Tras la copia (solo si `writes_allowed`): los pasos 4, 7 y 8 quedan «Próximamente», el 5
-   * «No hace falta» si el perfil no tiene ajustes del instalador, y pasa a «Limpieza».
+   * Tras la copia (solo si `writes_allowed`): pasa al paso 4 «Instalar apps»; el 5 queda
+   * «No hace falta» si el perfil no tiene ajustes del instalador; el resto queda pendiente.
    */
   continueAfterBackup: (summary: SnapshotSummary) => void;
-  /** Termina «Limpieza»: la marca hecha y deja activo el «Informe final». */
+  /**
+   * Termina «Instalar apps»: lo marca hecho y deja activo «Quitar bloqueo del instalador»
+   * (o «Limpieza» si ese paso no hace falta en este móvil).
+   */
+  completeInstallApps: () => void;
+  /** Termina «Quitar bloqueo del instalador»: lo marca hecho y deja activa la «Limpieza». */
+  completeInstallerBypass: () => void;
+  /** Termina «Limpieza»: la marca hecha y deja activas las «Notificaciones». */
   completeDebloat: () => void;
+  /**
+   * Termina «Notificaciones»: las marca hechas y deja activos los «Ajustes en el móvil»
+   * (o el «Informe final» si ese paso no hace falta en este móvil).
+   */
+  completeNotifications: () => void;
+  /** Termina «Ajustes en el móvil» (o lo deja «No hace falta») y deja activo el «Informe final». */
+  completePhoneSettings: (mark?: StepMark) => void;
+  /**
+   * Reanuda un móvil que ya tiene `progress.json` (se llama tras `continueAfterBackup`): los pasos
+   * marcados pasan a hechos u omitidos y queda activo el primero sin marcar.
+   */
+  applyProgress: (p: DeviceProgress) => void;
+  /** Vuelve al paso 4 (p. ej. falta InstallerX Revived): el paso 5 vuelve a quedar pendiente. */
+  backToInstallApps: () => void;
+  /**
+   * Tras un «Restaurar todo» limpio (el PC ya olvidó los pasos marcados): se empieza otra vez por
+   * el paso 4. Antes de la copia no cambia nada.
+   */
+  startOver: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
   backToConnect: () => void;
 }
@@ -119,6 +159,7 @@ export function initialState(): State {
     lastStop: null,
     writing: false,
     levelSaved: 0,
+    progress: null,
   };
 }
 
@@ -156,22 +197,83 @@ export const useStore = create<State & Actions>((set) => ({
     set((s) => ({ stepStatus: { ...s.stepStatus, backup: "done" } })),
   continueAfterBackup: (summary) =>
     set((s) => ({
-      step: "debloat",
+      step: "install_apps",
       stepStatus: {
         ...s.stepStatus,
         backup: "done",
-        install_apps: "locked",
-        installer_bypass: summary.installer_step ? "locked" : "skipped",
-        debloat: "active",
-        notifications: "locked",
-        phone_settings: "locked",
+        install_apps: "active",
+        installer_bypass: summary.installer_step ? "todo" : "skipped",
+        debloat: "todo",
+        notifications: "todo",
+        phone_settings: "todo",
+        report: "todo",
       },
+    })),
+  completeInstallApps: () =>
+    set((s) => {
+      const next = s.stepStatus.installer_bypass === "skipped" ? "debloat" : "installer_bypass";
+      return {
+        step: next,
+        stepStatus: { ...s.stepStatus, install_apps: "done", [next]: "active" },
+      };
+    }),
+  completeInstallerBypass: () =>
+    set((s) => ({
+      step: "debloat",
+      stepStatus: { ...s.stepStatus, installer_bypass: "done", debloat: "active" },
     })),
   completeDebloat: () =>
     set((s) => ({
-      step: "report",
-      stepStatus: { ...s.stepStatus, debloat: "done", report: "active" },
+      step: "notifications",
+      stepStatus: { ...s.stepStatus, debloat: "done", notifications: "active" },
     })),
+  completeNotifications: () =>
+    set((s) => {
+      const next = s.stepStatus.phone_settings === "skipped" ? "report" : "phone_settings";
+      return {
+        step: next,
+        stepStatus: { ...s.stepStatus, notifications: "done", [next]: "active" },
+      };
+    }),
+  completePhoneSettings: (mark = "done") =>
+    set((s) => ({
+      step: "report",
+      stepStatus: { ...s.stepStatus, phone_settings: mark, report: "active" },
+    })),
+  applyProgress: (p) =>
+    set((s) => {
+      const status = { ...s.stepStatus };
+      let active: StepId | undefined;
+      for (const id of RESUMABLE) {
+        const mark = p.steps[id];
+        if (mark) status[id] = mark;
+        // «No hace falta» viene del perfil, no del progreso guardado.
+        else if (status[id] !== "skipped") {
+          if (active === undefined) {
+            active = id;
+            status[id] = "active";
+          } else status[id] = "todo";
+        }
+      }
+      // Todo hecho: se pasa al informe final.
+      status.report = "active";
+      if (active !== undefined) status.report = "todo";
+      return { progress: p, step: active ?? "report", stepStatus: status };
+    }),
+  backToInstallApps: () =>
+    set((s) => ({
+      step: "install_apps",
+      stepStatus: { ...s.stepStatus, install_apps: "active", installer_bypass: "todo" },
+    })),
+  startOver: () =>
+    set((s) => {
+      if (s.stepStatus.install_apps === "locked") return {};
+      const status = { ...s.stepStatus };
+      for (const id of RESUMABLE) if (status[id] !== "skipped") status[id] = "todo";
+      status.install_apps = "active";
+      status.report = "todo";
+      return { step: "install_apps", stepStatus: status, progress: null };
+    }),
   backToConnect: () =>
     set((s) => {
       // Lo que va después de la copia se vuelve a abrir al repetirla.
@@ -184,8 +286,11 @@ export const useStore = create<State & Actions>((set) => ({
           ...s.stepStatus,
           connect: "active",
           backup: "todo",
+          install_apps: after.install_apps,
           installer_bypass: after.installer_bypass,
           debloat: after.debloat,
+          notifications: after.notifications,
+          phone_settings: after.phone_settings,
           report: after.report,
         },
       };

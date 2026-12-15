@@ -1,9 +1,11 @@
 //! Estado compartido de la app y el sink que lleva cada orden a disco y a la consola.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use globbie_core::http::ReqwestHttp;
+use globbie_core::install_apps::InstallResult;
 use globbie_core::profiles::Profile;
 use globbie_core::runner::{LoggingRunner, RealRunner};
 use globbie_core::safety::PostCheck;
@@ -51,8 +53,17 @@ pub struct AppState {
     pub snapshot: Mutex<Option<Snapshot>>,
     /// Última comprobación del móvil de la sesión, tras limpiar o restaurar.
     pub last_postcheck: Mutex<Option<PostCheck>>,
+    /// Registro de crashes tomado al empezar la tanda de desinstalaciones en el móvil: con él
+    /// se compara su post-check (no con el de la copia, que puede ser muy anterior).
+    pub phone_baseline: Mutex<Option<String>>,
     /// Solo una limpieza o restauración a la vez.
     pub write_lock: Mutex<()>,
+    /// Último resultado de instalar cada app (por número de serie y luego por id del catálogo).
+    /// No se guarda en el historial: la puerta del paso 4 lo usa para no dejar pasar un fallo
+    /// de una app de prioridad 1 sin que el usuario lo haya visto y resuelto.
+    pub last_installs: Mutex<BTreeMap<String, BTreeMap<String, InstallResult>>>,
+    /// Leer, cambiar y guardar `progress.json` de una vez (marcar paso, confirmar guía).
+    pub progress_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -70,6 +81,7 @@ impl AppState {
             // Otro móvil: la copia y la comprobación del anterior no valen para este.
             *self.snapshot.lock().unwrap() = None;
             *self.last_postcheck.lock().unwrap() = None;
+            *self.phone_baseline.lock().unwrap() = None;
         }
         *slot = SessionSlot {
             serial: Some(serial.to_string()),

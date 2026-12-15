@@ -134,28 +134,84 @@ test("si falla la exportación de los registros lo dice en el aviso", async () =
   expect(screen.queryByText(/Registros exportados/)).not.toBeInTheDocument();
 });
 
-test("sin writes_allowed no aparece Continuar con la limpieza", async () => {
+test("sin writes_allowed no aparece Continuar", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue(summary);
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
   expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Continuar con la limpieza" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
   expect(
     screen.getByText("Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada."),
   ).toBeInTheDocument();
 });
 
-test("con writes_allowed se continúa a la limpieza", async () => {
+test("con writes_allowed se continúa al paso 4, Instalar apps", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true, installer_step: false });
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Continuar con la limpieza" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+  expect(s.stepStatus.debloat).toBe("todo");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.stepStatus.phone_settings).toBe("todo");
+  expect(s.stepStatus.backup).toBe("done");
+});
+
+test("un móvil con progress.json se reanuda donde lo dejó al continuar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({
+    steps: { install_apps: "done", installer_bypass: "done" },
+    guides_done: ["launcher"],
+    keyboard_chosen: true,
+    updated: "",
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  // Hasta pulsar «Continuar» se queda en el resumen de la copia.
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().step).toBe("backup");
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   const s = useStore.getState();
   expect(s.step).toBe("debloat");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("done");
   expect(s.stepStatus.debloat).toBe("active");
-  expect(s.stepStatus.installer_bypass).toBe("skipped");
-  expect(s.stepStatus.install_apps).toBe("locked");
-  expect(s.stepStatus.notifications).toBe("locked");
-  expect(s.stepStatus.phone_settings).toBe("locked");
-  expect(s.stepStatus.backup).toBe("done");
+  expect(s.progress?.guides_done).toEqual(["launcher"]);
+});
+
+test("si no se puede leer el progreso se ve el error y se empieza por el paso 4", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockRejectedValue("disco ilegible");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar" }));
+  expect(useStore.getState().error).toContain("disco ilegible");
+  expect(useStore.getState().step).toBe("install_apps");
+});
+
+test("una alerta roja sin resolver del historial vuelve a mostrarse al reanudar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 3 });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toMatchObject({
+    serial: summary.serial,
+    stop: { kind: "red_alert" },
+    lastBatch: 3,
+  });
+});
+
+test("sin alerta en el historial no se inventa ninguna parada", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toBeNull();
 });

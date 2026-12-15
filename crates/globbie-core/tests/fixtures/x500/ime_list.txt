@@ -1,2 +1,2 @@
-com.vivo.ime/.service.VivoInputMethodService
-com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME
+com.baidu.input_vivo/.ImeVivoService
+com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService

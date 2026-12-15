@@ -8,6 +8,8 @@ use std::path::Path;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::adb::WriteCommand;
+
 pub use validate::{validate_profile, ProfileIssue};
 
 #[derive(Debug, thiserror::Error)]
@@ -126,12 +128,20 @@ pub struct SettingFlag {
     pub purpose: String,
 }
 
+/// Paquete que el paso 5 congela con `pm disable-user` (el filtro de instalación de Vivo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreezeSpec {
+    pub package: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFlags {
     #[serde(default)]
     pub installer_bypass_flags: Vec<SettingFlag>,
     #[serde(default)]
     pub default_pem_whitelist_candidates: Vec<String>,
+    #[serde(default)]
+    pub vivo_appfilter_freeze: Option<FreezeSpec>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +169,9 @@ pub struct Profile {
     pub debloat: DebloatList,
     pub settings: SettingsFlags,
     pub apps: serde_json::Value,
+    /// Guías (en `guides/`) del paso 8, en el orden en que se enseñan.
+    #[serde(default)]
+    pub phone_settings_guides: Vec<String>,
 }
 
 impl Profile {
@@ -244,6 +257,8 @@ struct ProfileFile {
     match_rules: MatchRules,
     #[serde(default)]
     soc_props: Vec<String>,
+    #[serde(default)]
+    phone_settings_guides: Vec<String>,
     files: ProfileFiles,
 }
 
@@ -308,6 +323,7 @@ pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
             debloat: read_json(&folder.join(&file.files.debloat))?,
             settings: read_json(&folder.join(&file.files.settings))?,
             apps: read_json(&folder.join(&file.files.apps))?,
+            phone_settings_guides: file.phone_settings_guides,
         };
         if let Some(issue) = validate_profile(&profile).into_iter().next() {
             return Err(ProfileError::Invalid {
@@ -427,6 +443,35 @@ pub struct Rect {
     pub h: f64,
 }
 
+/// Pantalla de Ajustes que la diapositiva puede abrir en el móvil («Abrir en el móvil»).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenOnPhone {
+    pub action: String,
+    #[serde(default)]
+    pub package: Option<String>,
+}
+
+/// Lo que la app lee del móvil para saber si el usuario ya hizo lo que pide la diapositiva.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum SlideCheck {
+    Setting {
+        namespace: Namespace,
+        key: String,
+        equals: String,
+    },
+    DefaultImeIsGboard,
+    PackageEnabled {
+        package: String,
+    },
+    PackageInstalled {
+        package: String,
+    },
+}
+
+/// Máximo de minutos que una diapositiva puede pedir esperar.
+const MAX_WAIT_MINUTES: u32 = 60;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Slide {
     pub illustration: String,
@@ -436,6 +481,12 @@ pub struct Slide {
     pub highlight: Option<Rect>,
     #[serde(default)]
     pub only_novato: bool,
+    #[serde(default)]
+    pub open: Option<OpenOnPhone>,
+    #[serde(default)]
+    pub check: Option<SlideCheck>,
+    #[serde(default)]
+    pub wait_minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -453,6 +504,9 @@ pub struct SlideDto {
     pub body: Vec<String>,
     pub highlight: Option<Rect>,
     pub only_novato: bool,
+    pub open: Option<OpenOnPhone>,
+    pub check: Option<SlideCheck>,
+    pub wait_minutes: Option<u32>,
     pub svg: String,
 }
 
@@ -507,6 +561,31 @@ pub fn load_guide(
     let mut slides = Vec::with_capacity(guide.slides.len());
     for slide in guide.slides {
         check_name(profile_id, "la ilustración", &slide.illustration, true)?;
+        if let Some(open) = &slide.open {
+            // Misma regla que usa la orden de escritura antes de llegar a adb.
+            let cmd = WriteCommand::OpenSettings {
+                action: open.action.clone(),
+                package: open.package.clone(),
+            };
+            if cmd.validate().is_err() {
+                return Err(ProfileError::Invalid {
+                    profile_id: profile_id.to_string(),
+                    message: format!(
+                        "la diapositiva «{}» abre una pantalla no válida: «{}»",
+                        slide.title, open.action
+                    ),
+                });
+            }
+        }
+        if slide.wait_minutes.is_some_and(|m| m > MAX_WAIT_MINUTES) {
+            return Err(ProfileError::Invalid {
+                profile_id: profile_id.to_string(),
+                message: format!(
+                    "la diapositiva «{}» espera más de {MAX_WAIT_MINUTES} minutos",
+                    slide.title
+                ),
+            });
+        }
         let path = folder.join("illustrations").join(&slide.illustration);
         let svg = std::fs::read_to_string(&path).map_err(|source| ProfileError::Io {
             path: path.display().to_string(),
@@ -524,6 +603,9 @@ pub fn load_guide(
             body: slide.body,
             highlight: slide.highlight,
             only_novato: slide.only_novato,
+            open: slide.open,
+            check: slide.check,
+            wait_minutes: slide.wait_minutes,
             svg,
         });
     }
@@ -563,6 +645,7 @@ pub(crate) fn test_profile() -> Profile {
         debloat: DebloatList::default(),
         settings: SettingsFlags::default(),
         apps: serde_json::json!({}),
+        phone_settings_guides: vec![],
     }
 }
 
@@ -771,6 +854,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "17"),
                 ("ro.vivo.os.version", "7.0"),
             ]),
@@ -790,6 +874,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "Vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "17"),
                 ("ro.build.display.id", "OriginOS 7.0"),
             ]),
@@ -803,6 +888,7 @@ mod tests {
             &vivo(),
             &props(&[
                 ("ro.product.brand", "vivo"),
+                ("ro.product.model", "V2602A"),
                 ("ro.build.version.release", "16"),
                 ("ro.vivo.os.version", "6.0"),
             ]),
@@ -926,6 +1012,19 @@ mod tests {
         let listed = p.listed_packages();
         assert!(!listed.iter().any(|pkg| pkg.starts_with("com.vivo.")));
         assert!(p.settings.installer_bypass_flags.is_empty());
+    }
+
+    #[test]
+    fn appfilter_freeze_is_only_in_vivo() {
+        let vivo = bundled("vivo-originos7");
+        assert_eq!(
+            vivo.settings.vivo_appfilter_freeze.map(|f| f.package),
+            Some("com.vivo.appfilter".to_string())
+        );
+        assert_eq!(
+            bundled("samsung-oneui").settings.vivo_appfilter_freeze,
+            None
+        );
     }
 
     #[test]
@@ -1090,5 +1189,176 @@ mod tests {
                 "{illustration}"
             );
         }
+    }
+
+    fn write_extras_guide(root: &Path, extras: serde_json::Value) {
+        write_guide(root, "ok.svg");
+        let mut slide =
+            serde_json::json!({ "illustration": "ok.svg", "title": "T", "body": ["b"] });
+        slide
+            .as_object_mut()
+            .unwrap()
+            .extend(extras.as_object().unwrap().clone());
+        let guide = serde_json::json!({ "id": "g", "title": "Guía", "slides": [slide] });
+        std::fs::write(
+            root.join("p").join("guides").join("g.json"),
+            guide.to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn slide_extras_parse_and_validate() {
+        let tmp = tempfile::tempdir().unwrap();
+        for check in [
+            serde_json::json!({ "kind": "setting", "detail": {
+                "namespace": "secure", "key": "tts_default_synth", "equals": "com.google.android.tts" } }),
+            serde_json::json!({ "kind": "default_ime_is_gboard" }),
+            serde_json::json!({ "kind": "package_enabled", "detail": { "package": "com.a.b" } }),
+            serde_json::json!({ "kind": "package_installed", "detail": { "package": "com.a.b" } }),
+        ] {
+            write_extras_guide(
+                tmp.path(),
+                serde_json::json!({
+                    "open": { "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+                              "package": "com.google.android.tts" },
+                    "check": check,
+                    "wait_minutes": 30
+                }),
+            );
+            let g = load_guide(tmp.path(), "p", "g").unwrap();
+            let s = &g.slides[0];
+            assert_eq!(
+                s.open,
+                Some(OpenOnPhone {
+                    action: "android.settings.APPLICATION_DETAILS_SETTINGS".into(),
+                    package: Some("com.google.android.tts".into()),
+                })
+            );
+            assert!(s.check.is_some());
+            assert_eq!(s.wait_minutes, Some(30));
+        }
+        write_extras_guide(tmp.path(), serde_json::json!({ "wait_minutes": 60 }));
+        assert!(load_guide(tmp.path(), "p", "g").is_ok());
+
+        let invalid = |extras: serde_json::Value| {
+            write_extras_guide(tmp.path(), extras);
+            matches!(
+                load_guide(tmp.path(), "p", "g"),
+                Err(ProfileError::Invalid { .. })
+            )
+        };
+        assert!(invalid(
+            serde_json::json!({ "open": { "action": "android.settings.X;reboot" } })
+        ));
+        assert!(invalid(serde_json::json!({
+            "open": { "action": "android.settings.WIFI_SETTINGS", "package": "x;y" }
+        })));
+        assert!(invalid(
+            serde_json::json!({ "open": { "action": "otra.cosa" } })
+        ));
+        assert!(invalid(serde_json::json!({ "wait_minutes": 90 })));
+        assert!(invalid(serde_json::json!({ "wait_minutes": 61 })));
+    }
+
+    #[test]
+    fn old_guides_still_load() {
+        for profile in ["vivo-originos7", "samsung-oneui"] {
+            let g = load_guide(Path::new(PROFILES_DIR), profile, "connect-usb").unwrap();
+            for s in &g.slides {
+                assert!(s.open.is_none() && s.check.is_none() && s.wait_minutes.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn every_phone_guide_loads() {
+        let vivo = bundled("vivo-originos7");
+        let mut ids: Vec<String> = vivo.phone_settings_guides.clone();
+        ids.push("servicios-google".into());
+        for id in &ids {
+            let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
+                .unwrap_or_else(|e| panic!("la guía {id} no carga: {e}"));
+            assert!(g.slides.len() >= 2, "{id} tiene menos de 2 diapositivas");
+            for s in &g.slides {
+                if let Some(r) = &s.highlight {
+                    let inside = r.x >= 0.0
+                        && r.y >= 0.0
+                        && r.w > 0.0
+                        && r.h > 0.0
+                        && r.x + r.w <= 100.0
+                        && r.y + r.h <= 100.0;
+                    assert!(
+                        inside,
+                        "{id}: «{}» tiene un resaltado fuera del 0–100",
+                        s.title
+                    );
+                }
+                assert!(
+                    !s.body.is_empty() && s.body.len() <= 4,
+                    "{id}: «{}»",
+                    s.title
+                );
+                assert!(
+                    s.svg.contains(r#"viewBox="0 0 360 780""#),
+                    "{id}: «{}» no usa el marco 360x780",
+                    s.illustration
+                );
+            }
+        }
+        let launcher = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "launcher").unwrap();
+        assert_eq!(launcher.slides.last().unwrap().wait_minutes, Some(30));
+    }
+
+    fn guide_titles(id: &str) -> Vec<String> {
+        load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
+            .unwrap()
+            .slides
+            .into_iter()
+            .map(|s| s.title)
+            .collect()
+    }
+
+    #[test]
+    fn installerx_guide_pairs_shevery_before_anything_that_needs_it() {
+        let titles = guide_titles("installerx-shevery");
+        assert_eq!(
+            titles,
+            [
+                "Busca Vincular dispositivo con código",
+                "Escribe el código de 6 dígitos",
+                "Deja Shevery listo",
+                "Elige Shizuku como Authorizer",
+                "Autoriza InstallerX Revived en Shevery",
+                "Abre los .apk con InstallerX",
+            ]
+        );
+        let g = load_guide(
+            Path::new(PROFILES_DIR),
+            "vivo-originos7",
+            "installerx-shevery",
+        )
+        .unwrap();
+        assert_eq!(
+            g.slides[0].open.as_ref().map(|o| o.action.as_str()),
+            Some("android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+        );
+    }
+
+    #[test]
+    fn tts_guide_opens_the_voice_screen_on_the_slide_that_looks_for_it() {
+        let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "tts-voz-google").unwrap();
+        assert!(g.slides[0].open.is_none());
+        assert_eq!(g.slides[1].title, "Abre Salida de texto a voz");
+        assert_eq!(
+            g.slides[1].open.as_ref().map(|o| o.action.as_str()),
+            Some("com.android.settings.TTS_SETTINGS")
+        );
+    }
+
+    #[test]
+    fn vivo_profile_lists_phone_guides() {
+        assert_eq!(bundled("vivo-originos7").phone_settings_guides.len(), 9);
+        assert!(bundled("samsung-oneui").phone_settings_guides.is_empty());
     }
 }

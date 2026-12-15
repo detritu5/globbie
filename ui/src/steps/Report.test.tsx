@@ -11,11 +11,15 @@ const base: api.FinalReport = {
   verdict: { kind: "PASS_READY_TO_REBOOT" },
   model: "SM-A576B",
   uninstalled: 12,
+  uninstalled_on_phone: 0,
   disabled: 1,
   protected: ["com.samsung.android.app.tips", "com.samsung.android.app.spage"],
   failed: [],
   pending: [],
   restore_failed: [],
+  tweaks_failed: [],
+  tweaks_pending: [],
+  steps: {},
   restored: 2,
   postcheck: { problems: [] },
 };
@@ -94,4 +98,24 @@ test("si se pierde el móvil ofrece volver a conectar", async () => {
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
   expect(useStore.getState().step).toBe("connect");
+});
+
+test("report_shows_step_marks: hecho, no hacía falta y sin hacer, en español", async () => {
+  vi.mocked(api.finalReport).mockResolvedValue({
+    ...base,
+    steps: { install_apps: "done", installer_bypass: "skipped", debloat: "done", phone_settings: "done" },
+  });
+  setup();
+  const list = await screen.findByRole("list", { name: "Pasos del móvil" });
+  expect(list).toHaveTextContent("Instalar apps: hecho");
+  expect(list).toHaveTextContent("Limpieza: hecho");
+  expect(list).toHaveTextContent("Quitar bloqueo del instalador: no hacía falta en este móvil");
+  expect(list).toHaveTextContent("Notificaciones: sin hacer");
+  expect(list).toHaveTextContent("Ajustes en el móvil: hecho");
+});
+
+test("las marcas de los pasos también salen si el informe no está listo", async () => {
+  vi.mocked(api.finalReport).mockResolvedValue({ ...notReady, steps: { install_apps: "done" } });
+  setup();
+  expect(await screen.findByRole("list", { name: "Pasos del móvil" })).toHaveTextContent("Instalar apps: hecho");
 });

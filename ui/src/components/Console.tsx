@@ -26,8 +26,20 @@ function ConsoleLine({ rec }: { rec: CommandRecord }) {
   );
 }
 
+const ORDER_KEY = "globbie.console.newestFirst";
+
+function savedNewestFirst(): boolean {
+  try {
+    return localStorage.getItem(ORDER_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
 export default function Console({ level, lines }: { level: Level; lines: CommandRecord[] }) {
   const [expanded, setExpanded] = useState(false);
+  // Por defecto, los registros más nuevos arriba; la elección se recuerda.
+  const [newestFirst, setNewestFirst] = useState(savedNewestFirst);
   const setError = useStore((s) => s.setError);
   if (level === "novato") return null;
 
@@ -35,6 +47,18 @@ export default function Console({ level, lines }: { level: Level; lines: Command
   const header = t(lines.length === 1 ? "console.header_one" : "console.header_other", {
     n: lines.length,
   });
+
+  const toggleOrder = () => {
+    const next = !newestFirst;
+    setNewestFirst(next);
+    try {
+      localStorage.setItem(ORDER_KEY, String(next));
+    } catch {
+      // Sin almacenamiento local, el orden vale solo para esta sesión.
+    }
+  };
+  const ordered = lines.map((rec, i) => ({ rec, i }));
+  if (newestFirst) ordered.reverse();
 
   const exportLogs = async () => {
     try {
@@ -56,16 +80,21 @@ export default function Console({ level, lines }: { level: Level; lines: Command
         ) : (
           <span>{header}</span>
         )}
-        <button type="button" onClick={() => void exportLogs()}>
-          {t("console.export")}
-        </button>
+        <div className="actions">
+          <button type="button" aria-pressed={newestFirst} onClick={toggleOrder}>
+            {t(newestFirst ? "console.order_newest" : "console.order_oldest")}
+          </button>
+          <button type="button" onClick={() => void exportLogs()}>
+            {t("console.export")}
+          </button>
+        </div>
       </header>
       {open &&
         (lines.length === 0 ? (
           <p className="muted">{t("console.empty")}</p>
         ) : (
           <ul>
-            {lines.map((rec, i) => (
+            {ordered.map(({ rec, i }) => (
               <ConsoleLine key={i} rec={rec} />
             ))}
           </ul>

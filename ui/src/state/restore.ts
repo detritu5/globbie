@@ -3,6 +3,7 @@
 import {
   BUSY_ERROR,
   DEVICE_LOST_PREFIX,
+  history,
   NOTHING_TO_RESTORE_ERROR,
   restoreChanges,
   type RestoreOutcome,
@@ -20,6 +21,15 @@ export type RestoreRun =
   | { kind: "lost"; message: string }
   | { kind: "error"; message: string };
 
+/** Lote de la alerta roja que el PC ve sin resolver (`null`: ninguna; `undefined`: no se pudo leer). */
+async function unresolvedAlert(): Promise<number | null | undefined> {
+  try {
+    return (await history()).alert;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Mensaje si la orden se paró por perder el móvil (`lostText`) o por otro móvil; si no, `undefined`. */
 export function lostMessage(stop: StopReason | null, lostText: string): string | undefined {
   if (stop?.kind === "device_lost") return lostText;
@@ -31,19 +41,33 @@ export function lostMessage(stop: StopReason | null, lostText: string): string |
  * Restaura `target` con `writing` puesto mientras dura. Solo una restauración limpia resuelve la
  * parada guardada; una alerta nueva la sustituye, con el lote de la anterior o `fallbackBatch`.
  * Perder el móvil la deja como estaba. `texts.lostStopped`: se perdió a mitad;
- * `texts.lost`: no se pudo ni empezar.
+ * `texts.lost`: no se pudo ni empezar. `uninstallInstalled`: «todo» también desinstala las apps
+ * que instaló Globbie.
  */
 export async function runRestore(
   target: RestoreTarget,
   texts: { lostStopped: string; lost: string },
   fallbackBatch?: number,
+  uninstallInstalled = false,
 ): Promise<RestoreRun> {
   useStore.getState().setWriting(true);
   try {
-    const outcome = await restoreChanges(target);
+    const outcome = uninstallInstalled ? await restoreChanges(target, true) : await restoreChanges(target);
     const st = useStore.getState();
-    if (restoreClean(outcome)) st.setLastStop(null);
-    else if (isAlertStop(outcome.stopped)) st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? fallbackBatch);
+    if (restoreClean(outcome)) {
+      // El PC decide si la alerta quedó resuelta: restaurar el último lote no basta si quedan
+      // lotes de antes de la alerta. Sin poder leerlo, la parada se queda.
+      const alert = await unresolvedAlert();
+      if (alert === null) {
+        st.setLastStop(null);
+        // Todo volvió como en la copia (teclado e instalador incluidos): se empieza por el paso 4.
+        if (target.kind === "all") st.startOver();
+      } else if (alert !== undefined) {
+        const kept = useStore.getState().lastStop;
+        if (kept) useStore.getState().setLastStop({ ...kept, lastBatch: alert });
+        else useStore.getState().raiseStop({ kind: "red_alert", detail: { problems: [] } }, alert);
+      }
+    } else if (isAlertStop(outcome.stopped)) st.raiseStop(outcome.stopped, st.lastStop?.lastBatch ?? fallbackBatch);
     const lost = lostMessage(outcome.stopped, texts.lostStopped);
     return lost ? { kind: "lost", message: lost } : { kind: "done", outcome };
   } catch (e) {

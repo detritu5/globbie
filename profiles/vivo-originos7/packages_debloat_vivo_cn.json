@@ -27,12 +27,6 @@
         "notes": "Escribe logs de depuracion constantemente en almacenamiento."
       },
       {
-        "package": "com.bbk.iqoo.logsystem",
-        "name": "Usage & Diagnostic Uploader",
-        "soc": "all",
-        "notes": "Sube diagnosticos a servidores de Vivo/iQOO."
-      },
-      {
         "package": "com.vivo.nps",
         "name": "Experience Assessment / NPS",
         "soc": "all",
@@ -104,6 +98,24 @@
         "name": "Qualcomm Device Stats",
         "soc": "qualcomm_only",
         "notes": "Solo Snapdragon; se omite automaticamente en Dimensity 9600 Pro."
+      },
+      {
+        "package": "com.amap.android.location",
+        "name": "AMap Network Location",
+        "soc": "all",
+        "notes": "Localizacion china de AMap (Gaode), redundante con la de Google. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mobiletools.systemhelper",
+        "name": "China Unicom DM",
+        "soc": "all",
+        "notes": "Registro de terminal para China Unicom (ro.vivo.unicom.dm.name). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.devicereg",
+        "name": "China Mobile/Telecom DM",
+        "soc": "all",
+        "notes": "Registro de terminal para operadoras chinas (ro.vivo.cmcc/ctcc.dm.name). Visto en el X500 Pro Max real (V2602A)."
       }
     ]
   },
@@ -199,7 +211,8 @@
         "package": "com.vivo.vhome",
         "name": "Vivo Smart Remote IoT Hub",
         "soc": "all",
-        "notes": "Hub domotico chino (no afecta al emisor IR fisico)."
+        "notes": "Hub domotico chino (no afecta al emisor IR fisico). App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       },
       {
         "package": "com.vivo.floatingball",
@@ -236,6 +249,421 @@
         "name": "Qualcomm XR Daemon",
         "soc": "qualcomm_only",
         "notes": "Solo Snapdragon."
+      },
+      {
+        "package": "com.debug.loggerui",
+        "name": "MediaTek DebugLoggerUI",
+        "soc": "all",
+        "notes": "Registrador de depuracion de MediaTek. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.atmwifimeta",
+        "name": "MediaTek Wi-Fi Logger",
+        "soc": "all",
+        "notes": "Registrador de datos Wi-Fi de fabrica. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.gnssdebugreport",
+        "name": "MediaTek GNSS Debug",
+        "soc": "all",
+        "notes": "Informe de depuracion del GPS de fabrica. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.lbs.em2.ui",
+        "name": "MediaTek LocationEM2",
+        "soc": "all",
+        "notes": "Menu de ingenieria de localizacion. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.ygps",
+        "name": "MediaTek YGPS",
+        "soc": "all",
+        "notes": "Prueba de GPS de fabrica. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.mdmconfig",
+        "name": "MediaTek MDM Config",
+        "soc": "all",
+        "notes": "Configuracion del monitor de diagnostico del modem (registros). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.mediatek.mdmlsample",
+        "name": "MediaTek MDML Sample",
+        "soc": "all",
+        "notes": "Ejemplo del monitor de diagnostico del modem. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.bbk.iqoo.feedback",
+        "name": "Vivo Feedback",
+        "soc": "all",
+        "notes": "App de reporte de errores a Vivo China. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.numbermark",
+        "name": "Number Mark (CN)",
+        "soc": "all",
+        "notes": "Etiquetado de numeros chinos desde la nube. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.quickpay",
+        "name": "Quick Pay (CN)",
+        "soc": "all",
+        "notes": "Pago rapido chino. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.wallet",
+        "name": "Vivo Wallet (CN)",
+        "soc": "all",
+        "notes": "Cartera china de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.rongcard.eid",
+        "name": "eID (CN)",
+        "soc": "all",
+        "notes": "Identidad electronica china. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.wapi.wapicertmanager",
+        "name": "WAPI Certificates",
+        "soc": "all",
+        "notes": "Certificados del Wi-Fi chino WAPI. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.iotserver",
+        "name": "Jovi IoT Server",
+        "soc": "all",
+        "notes": "Servicio IoT de Jovi (China). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.smartLife",
+        "name": "Jovi InLife",
+        "soc": "all",
+        "notes": "Servicios de vida de Jovi (China). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.vhomeguide",
+        "name": "VHome Guide",
+        "soc": "all",
+        "notes": "Guia del hogar inteligente chino. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.space",
+        "name": "Vivo Space (CN)",
+        "soc": "all",
+        "notes": "Comunidad y web oficial china de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.puresearch",
+        "name": "Search Widget (CN)",
+        "soc": "all",
+        "notes": "Widget de busqueda china. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.hybrid",
+        "name": "Quick App (CN)",
+        "soc": "all",
+        "notes": "Miniapps chinas (Quick App). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "ctrip.android.view",
+        "name": "Ctrip",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.qiyi.video",
+        "name": "iQiyi",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.ss.android.ugc.aweme",
+        "name": "Douyin",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.UCMobile",
+        "name": "UC Browser",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.baidu.netdisk",
+        "name": "Baidu Netdisk",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.dianping.v1",
+        "name": "Dianping",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.tongcheng.android",
+        "name": "Tongcheng Travel",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.baidu.BaiduMap",
+        "name": "Baidu Maps",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.kaixinkan.ugc.video",
+        "name": "Kaixinkan",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.kaixinkan.ugc.video.atom",
+        "name": "Kaixinkan Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.chaozh.iReader",
+        "name": "iReader",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.xingin.xhs",
+        "name": "Xiaohongshu",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.xunmeng.pinduoduo",
+        "name": "Pinduoduo",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.jingdong.app.mall",
+        "name": "JD",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.sina.weibo",
+        "name": "Weibo",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.larus.nova",
+        "name": "Doubao",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.sdu.didi.psnger",
+        "name": "DiDi",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.baidu.carlife.vivo",
+        "name": "Baidu CarLife",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.taobao.idlefish",
+        "name": "Xianyu",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.tencent.news",
+        "name": "Tencent News",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.ss.android.article.news",
+        "name": "Toutiao",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.phoenix.read",
+        "name": "Fanqie Novel",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.taobao.taobao",
+        "name": "Taobao",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "cn.com.omronhealthcare.omronplus.vivo",
+        "name": "Omron Connect (CN)",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.sankuai.meituan",
+        "name": "Meituan",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.aliyun.tongyi",
+        "name": "Tongyi Qianwen",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.baidu.searchbox",
+        "name": "Baidu",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.xs.fm",
+        "name": "Fanqie FM",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.unionpay.tsmservice",
+        "name": "UnionPay TSM",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.smile.gifmaker",
+        "name": "Kuaishou",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.xtc.originwidget",
+        "name": "XTC Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "tv.danmaku.bili",
+        "name": "Bilibili",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.dragon.read",
+        "name": "Hongguo / Dragon Read",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.widget.iot",
+        "name": "Vivo IoT Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.widget.vhome",
+        "name": "VHome Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.browser.novel.widget",
+        "name": "Novel Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.minigamecenter",
+        "name": "Mini Game Center",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.ese.widget",
+        "name": "Vivo ESE Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.healthcode",
+        "name": "Health Code (CN)",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.familycare.widget",
+        "name": "Family Care Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.sosappwidget",
+        "name": "SOS Widget (CN)",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.video.widget",
+        "name": "Vivo Video Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
+      },
+      {
+        "package": "com.vivo.wallet.appwidget",
+        "name": "Vivo Wallet Widget",
+        "soc": "all",
+        "notes": "App china preinstalada de fabrica (/data/preload): no viene en las versiones globales. Se desinstala; si la restauras, puede que tengas que volver a instalarla desde una tienda.",
+        "policy": "UNINSTALL_ON_PHONE"
       }
     ]
   },
@@ -312,6 +740,168 @@
         "package": "com.vivo.minscreen",
         "name": "Mini Screen",
         "notes": "Modo una mano."
+      },
+      {
+        "package": "com.bbk.iqoo.logsystem",
+        "name": "Usage & Diagnostic Uploader",
+        "soc": "all",
+        "notes": "Sube diagnosticos a Vivo. UAD-ng avisa de que quitarlo rompe las versiones de prueba (beta) del sistema: solo si no usas betas."
+      },
+      {
+        "package": "com.vivo.cota",
+        "name": "COTA",
+        "soc": "all",
+        "notes": "Actualizaciones de configuracion de operadora china. Puede traer ajustes de red: mejor preguntar. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.adservices.api",
+        "name": "AdServices (AOSP)",
+        "soc": "all",
+        "notes": "Privacy Sandbox de anuncios. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.federatedcompute.services",
+        "name": "Federated Compute (AOSP)",
+        "soc": "all",
+        "notes": "Entrenamiento de modelos en segundo plano. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.ondevicepersonalization.services",
+        "name": "On-Device Personalization (AOSP)",
+        "soc": "all",
+        "notes": "Personalizacion de anuncios en el movil. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.google.android.gms.location.history",
+        "name": "Google Location History",
+        "soc": "all",
+        "notes": "Historial de ubicaciones de Google (ya viene desactivado). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.google.ar.core",
+        "name": "Google Play Services for AR",
+        "soc": "all",
+        "notes": "Realidad aumentada; algunas apps de camara o juegos la usan. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.systemui.accessibility.accessibilitymenu",
+        "name": "Accessibility Menu",
+        "soc": "all",
+        "notes": "Menu de accesibilidad. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.google.android.accessibility.switchaccess",
+        "name": "Switch Access",
+        "soc": "all",
+        "notes": "Acceso con interruptores (accesibilidad). Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.vendors.bridge.softsim",
+        "name": "Soft SIM",
+        "soc": "all",
+        "notes": "SIM virtual china para itinerancia. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.vivo.tws.vivotws",
+        "name": "Vivo TWS",
+        "soc": "all",
+        "notes": "Gestion de auriculares Vivo TWS. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.bbk.photoframewidget",
+        "name": "Photo Frame Widget",
+        "soc": "all",
+        "notes": "Widget de marco de fotos. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.compass",
+        "name": "Compass",
+        "soc": "all",
+        "notes": "Brujula. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.dream.clock",
+        "name": "Dream Clock",
+        "soc": "all",
+        "notes": "Reloj del salvapantallas. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.dream.weather",
+        "name": "Dream Weather",
+        "soc": "all",
+        "notes": "Tiempo del salvapantallas. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.favorite",
+        "name": "Favorites",
+        "soc": "all",
+        "notes": "Favoritos de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.findphone",
+        "name": "Find My Phone (CN)",
+        "soc": "all",
+        "notes": "Localizar el movil con la cuenta china de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.smartunlock",
+        "name": "Smart Unlock",
+        "soc": "all",
+        "notes": "Desbloqueo con reloj o dispositivo de confianza. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.upnpserver",
+        "name": "Phone Mirroring",
+        "soc": "all",
+        "notes": "Duplicar pantalla / DLNA. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.videoeditor",
+        "name": "Video Editor",
+        "soc": "all",
+        "notes": "Editor de video de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.vivokaraoke",
+        "name": "Mobile KTV",
+        "soc": "all",
+        "notes": "Karaoke para apps chinas. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.voicewakeup",
+        "name": "Voice Wake-up (Jovi)",
+        "soc": "all",
+        "notes": "Activacion por voz de Jovi. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.weather",
+        "name": "Vivo Weather",
+        "soc": "all",
+        "notes": "Tiempo de Vivo; quitar junto a su proveedor y widget. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.weather.provider",
+        "name": "Weather Provider",
+        "soc": "all",
+        "notes": "Datos del tiempo de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.widgetweather",
+        "name": "Weather Widget",
+        "soc": "all",
+        "notes": "Widget del tiempo de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.android.VideoPlayer",
+        "name": "i Video",
+        "soc": "all",
+        "notes": "Reproductor de video de Vivo. Visto en el X500 Pro Max real (V2602A)."
+      },
+      {
+        "package": "com.vivo.Tips",
+        "name": "Tips",
+        "soc": "all",
+        "notes": "Consejos de Vivo. Visto en el X500 Pro Max real (V2602A)."
       }
     ]
   },
@@ -319,12 +909,6 @@
     "auto_execute": false,
     "description": "NO desinstalar por defecto. Mantener activos o limitar unicamente permisos/notificaciones/red.",
     "packages": [
-      {
-        "package": "com.vivo.appstore",
-        "name": "V-Appstore",
-        "policy": "KEEP_AND_RESTRICT",
-        "notes": "Mantener inicialmente (util para Play Services for AR o respaldo). Quitar permisos, desactivar notificaciones y bloquear red con ShizuWall si molesta."
-      },
       {
         "package": "com.vivo.gamewatch",
         "name": "GameWatch",
@@ -342,6 +926,12 @@
         "name": "Android System Intelligence",
         "policy": "KEEP_IF_CAPTIONS",
         "notes": "Necesario para Subtitulos en vivo y seleccion inteligente de texto."
+      },
+      {
+        "package": "com.bbk.appstore",
+        "name": "V-Appstore",
+        "policy": "KEEP_AND_RESTRICT",
+        "notes": "Mantener inicialmente (util para Play Services for AR o respaldo). Quitar permisos, desactivar notificaciones y bloquear red con ShizuWall si molesta. En el X500 Pro Max real el paquete es com.bbk.appstore."
       }
     ]
   }

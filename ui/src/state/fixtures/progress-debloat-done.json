@@ -1,0 +1,10 @@
+{
+  "steps": {
+    "install_apps": "done",
+    "installer_bypass": "done",
+    "debloat": "done"
+  },
+  "guides_done": [],
+  "keyboard_chosen": false,
+  "updated": ""
+}

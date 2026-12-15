@@ -7,7 +7,10 @@ Un perfil sin `models` confirmados no puede habilitar escrituras.
 
 Perfiles actuales:
 
-- `vivo-originos7`: Vivo con OriginOS 7 y Android 17 (ROM china). Listas teóricas.
+- `vivo-originos7`: Vivo con OriginOS 7 y Android 17 (ROM china). Modelo confirmado:
+  X500 Pro Max (V2602A). Listas revisadas con la copia real del X500 Pro Max del 14 de
+  diciembre y cruzadas con UAD-ng; las 44 apps chinas preinstaladas (`/data/preload/`)
+  van al Tier 2 y se desinstalan, porque no vienen en las versiones globales. Teóricas hasta probarlas en el móvil.
 - `samsung-oneui`: Samsung con One UI 9 y Android 17 (móvil global). Modelo confirmado:
   Galaxy A57 (SM-A576B). Listas escritas con la copia real del A57 y cruzadas con
   UAD-ng; teóricas hasta probarlas en el móvil.
@@ -19,20 +22,38 @@ de la ROM de la marca).
 Acción de cada paquete de limpieza (`policy`):
 
 - Sin `policy`: `pm uninstall -k --user 0` (se deshace con `cmd package install-existing`).
-- `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`).
+- `DISABLE`: `pm disable-user --user 0` (se deshace con `pm enable`). Para apps que
+  conviene dejar instaladas pero apagadas.
+- `UNINSTALL_ON_PHONE`: apps preinstaladas de fábrica que no son del sistema (en Vivo, las de
+  `/data/preload/`). OriginOS 7 rechaza `pm uninstall` desde ADB para ellas
+  (`DELETE_FAILED_INTERNAL_ERROR`, con o sin `--user 0`), pero sí abre la ventana de Android
+  para desinstalar con `am start -a android.intent.action.DELETE -d package:<paquete>`. La
+  limpieza no las toca: al terminar los lotes, Globbie las abre una a una en el móvil y el usuario
+  pulsa «Aceptar» (si la app está desactivada, se activa antes). Si no la acepta (o pasan 60 s),
+  la app se vuelve a desactivar. El verificador aplica las mismas reglas que a `Uninstall`
+  (intocables, único navegador, teclado). Se deshace con `cmd package install-existing`; si
+  Android ya no tiene su APK, se dice que hay que volver a instalarla desde una tienda.
 - `KEEP` / `KEEP_AND_RESTRICT`: no se quita (como mucho se limita en segundo plano).
 
 Si One UI 9 rechaza una desinstalación ("only root can delete system app"), la app
 desactiva el paquete en su lugar.
 
-Qué hace cada acción y cómo se deshace (solo se usan estas cuatro escrituras, siempre
-con `--user 0`, sin root):
+Qué hace cada acción y cómo se deshace (todo en `user 0` y sin root; nada toca `/system`).
+Las tres primeras filas son las de la limpieza; las demás las usan los pasos 4, 5, 7 y 8 del hito 3:
 
 | Acción | Orden | Se deshace con |
 | :--- | :--- | :--- |
 | Desinstalar | `pm uninstall -k --user 0` (quita la app del usuario y conserva el APK del sistema) | `cmd package install-existing --user 0` |
 | Desactivar | `pm disable-user --user 0` | `pm enable --user 0` |
+| Desinstalar en el móvil | `am start -a android.intent.action.DELETE -d package:<paquete>` y el usuario pulsa «Aceptar» | `cmd package install-existing --user 0` (si falla, hay que instalarla desde una tienda) |
 | Protegido | One UI rechaza desinstalar y desactivar: no se cambia nada | Nada que deshacer: se queda como estaba |
+| Ajuste (`Tweak`) | `settings put <espacio> <clave> <valor>`; solo los de `system_settings_flags.json` | Se restablece al valor de la copia inicial; si no existía, se borra con `settings delete` |
+| Doze | `dumpsys deviceidle whitelist +<paquete>` | `dumpsys deviceidle whitelist -<paquete>`, solo si no estaba en la lista de la copia original |
+| AppOps | `cmd appops set <paquete> <operación> allow` (paso 7) o `ignore` (capa 3 de la limpieza) | Se vuelve al valor que el móvil tenía justo antes del primer cambio (la copia no guarda AppOps); la segunda pasada no lo pisa |
+| Congelar el filtro de Vivo | `pm disable-user --user 0 com.vivo.appfilter` (nunca `uninstall`) | `pm enable --user 0` |
+| Teclado | `ime enable <id>` + `ime set <id>` y se verifica `default_input_method`; solo si ya hay un teclado válido por defecto | Primero se reactiva y se pone el teclado original por defecto, y solo después se quita Gboard |
+| Instalar | `adb install -r` (con `-t` si `INSTALL_FAILED_TEST_ONLY`) o `adb install-multiple -r` para `.apkm/.apks` | `pm uninstall --user 0 <paquete>`, solo si el usuario marca «Desinstalar también las apps que instaló Globbie» al restaurar todo |
+| Abrir una pantalla o Play Store | `am start` con un intent o `market://details?id=<paquete>` | Nada: no cambia nada en el móvil y no entra en el historial |
 
 Restaurar solo devuelve lo que Globbie cambió desde la copia original; lo que ya
 estaba quitado antes no se reinstala.

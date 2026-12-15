@@ -4,8 +4,11 @@ import {
   BUSY_ERROR,
   debloatPlan,
   DEVICE_LOST_PREFIX,
+  markStep,
   NOT_IN_PLAN_ERROR,
   onDebloatProgress,
+  STEP_NOT_READY_ERROR,
+  stepGate,
   type ApplyOutcome,
   type DebloatPlan,
   type DebloatProgress,
@@ -13,6 +16,7 @@ import {
   type Level,
   type PlanItem,
   type RestoreTarget,
+  type TweakOutcome,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
@@ -22,6 +26,7 @@ import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
 import { isAlertStop, restoreClean, useStore } from "../state/store";
+import PhoneUninstall from "./PhoneUninstall";
 
 type Phase =
   | { kind: "loading" }
@@ -217,18 +222,58 @@ function Review({
   );
 }
 
-function Results({ plan, outcome, level }: { plan: DebloatPlan; outcome: ApplyOutcome; level: Level }) {
+function Results({
+  plan,
+  outcome,
+  level,
+  phoneResults,
+}: {
+  plan: DebloatPlan;
+  outcome: ApplyOutcome;
+  level: Level;
+  /** Lo que pasó después con las apps que esperaban al móvil, por paquete. */
+  phoneResults: Map<string, ItemResult>;
+}) {
   if (outcome.results.length === 0) return null;
   const names = new Map(plan.items.map((it) => [it.package, nameOf(it)]));
   return (
     <ul className="results" aria-label={t("debloat.results")}>
-      {outcome.results.map(([pkg, r]) => (
-        <li key={pkg} data-result={r.kind}>
-          <span>{names.get(pkg) ?? pkg}</span>
-          <span className="muted">{resultText(r, level)}</span>
-        </li>
-      ))}
+      {outcome.results.map(([pkg, first]) => {
+        const r = phoneResults.get(pkg) ?? first;
+        return (
+          <li key={pkg} data-result={r.kind}>
+            <span>{names.get(pkg) ?? pkg}</span>
+            <span className="muted">{resultText(r, level)}</span>
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** Paquetes de la capa 3 (segundo plano restringido) que quedaron limitados y los que no. */
+function layer3Counts(l3: TweakOutcome): { limited: number; failed: number } {
+  const state = new Map<string, boolean>();
+  for (const [tw, r] of l3.results) {
+    if (tw.kind !== "app_op") continue;
+    const ok = r.kind === "applied" || r.kind === "already_done";
+    state.set(tw.detail.package, (state.get(tw.detail.package) ?? true) && ok);
+  }
+  const all = [...state.values()];
+  return { limited: all.filter(Boolean).length, failed: all.filter((v) => !v).length };
+}
+
+/** Resumen corto de la capa 3: apps protegidas a las que se limitó el segundo plano. */
+function Layer3({ outcome }: { outcome: TweakOutcome | null }) {
+  if (!outcome) return null;
+  const { limited, failed } = layer3Counts(outcome);
+  if (limited === 0 && failed === 0) return null;
+  return (
+    <section className="tier-card layer3">
+      {limited > 0 && <p>{plural("debloat.layer3", limited)}</p>}
+      {failed > 0 && <p className="blocked-msg">{plural("debloat.layer3_failed", failed)}</p>}
+      <p className="muted">{t("debloat.layer3_hint")}</p>
+    </section>
   );
 }
 
@@ -241,6 +286,10 @@ export default function Debloat() {
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
+  const [phoneResults, setPhoneResults] = useState<Map<string, ItemResult>>(new Map());
+  const [phoneRunning, setPhoneRunning] = useState(false);
+  /** Por qué el PC no deja dar la limpieza por hecha (motivos de la puerta o el error). */
+  const [notReady, setNotReady] = useState<string[]>([]);
   /** Cierra el paso a una segunda orden mientras corre la primera (doble clic). */
   const busy = useRef(false);
   const loadId = useRef(0);
@@ -297,6 +346,7 @@ export default function Debloat() {
     busy.current = true;
     useStore.getState().setWriting(true);
     const packages = chosen(plan);
+    setPhoneResults(new Map());
     setPhase({ kind: "applying", plan });
     let unlisten: (() => void) | undefined;
     try {
@@ -342,7 +392,65 @@ export default function Debloat() {
     }
   };
 
+  /** El PC guarda la limpieza como hecha (para reanudar) y solo entonces se pasa al paso 7. */
+  const proceed = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setNotReady([]);
+    try {
+      await markStep("debloat", "done");
+      useStore.getState().completeDebloat();
+    } catch (e) {
+      const msg = detail(e);
+      if (msg.startsWith(DEVICE_LOST_PREFIX)) {
+        setPhase({ kind: "lost", message: t("debloat.lost") });
+        return;
+      }
+      let reasons = [t("bypass.mark_failed", { detail: msg })];
+      if (msg === STEP_NOT_READY_ERROR) {
+        try {
+          const gate = await stepGate("debloat");
+          if (gate.reasons.length > 0) reasons = gate.reasons;
+        } catch {
+          // Sin motivos detallados queda el error general.
+        }
+      }
+      setNotReady(reasons);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const continueButton = (disabled = false) => (
+    <>
+      {notReady.length > 0 && (
+        <div role="alert" className="blocked-msg">
+          <p>{t("bypass.gate_closed")}</p>
+          <ul>
+            {notReady.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button type="button" className="primary" disabled={disabled} onClick={() => void proceed()}>
+        {t("debloat.report")}
+      </button>
+    </>
+  );
+
   const stopped = phase.kind === "done" ? phase.outcome.stopped : null;
+  // Apps de /data/preload que esperan a que el usuario las desinstale en el móvil. Los nombres
+  // salen del plan por paquete (el orden de los resultados no es el del plan).
+  const waiting =
+    phase.kind === "done" && stopped === null
+      ? phase.outcome.results
+          .filter(([, r]) => r.kind === "waiting_on_phone")
+          .map(([pkg]) => ({
+            package: pkg,
+            name: phase.plan.items.find((it) => it.package === pkg)?.name ?? pkg,
+          }))
+      : [];
   // En una parada por alerta roja o por el historial, el aviso fijo deja paso al panel.
   const showNotice = lastStop === null;
   const showStop = lastStop !== null && (phase.kind === "done" || phase.kind === "stopped");
@@ -382,14 +490,18 @@ export default function Debloat() {
           <div className="debloat-actions">
             {chosen(phase.plan).length === 0 && <p className="muted">{t("debloat.nothing")}</p>}
             {phase.kind === "review" ? (
-              <button
-                type="button"
-                className="primary"
-                disabled={chosen(phase.plan).length === 0}
-                onClick={() => setPhase({ kind: "confirm", plan: phase.plan })}
-              >
-                {plural("debloat.apply", chosen(phase.plan).length)}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={chosen(phase.plan).length === 0}
+                  onClick={() => setPhase({ kind: "confirm", plan: phase.plan })}
+                >
+                  {plural("debloat.apply", chosen(phase.plan).length)}
+                </button>
+                {/* Nada que aplicar: el paso se puede dar por hecho sin tocar el móvil. */}
+                {chosen(phase.plan).length === 0 && lastStop === null && continueButton()}
+              </>
             ) : (
               <div role="dialog" aria-modal="false" className="confirm">
                 <p>{plural("debloat.confirm", chosen(phase.plan).length)}</p>
@@ -422,23 +534,23 @@ export default function Debloat() {
       {phase.kind === "stopped" && (
         <>
           <RestoreResult restore={restore} alerted={showStop} />
-          {restoreLeftPhoneOk(restore) && (
-            <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
-              {t("debloat.report")}
-            </button>
-          )}
+          {restoreLeftPhoneOk(restore) && continueButton()}
         </>
       )}
 
       {phase.kind === "done" && (
         <>
           <RestoreResult restore={restore} alerted={showStop} />
-          <Results plan={phase.plan} outcome={phase.outcome} level={level} />
-          {(stopped === null || restoreLeftPhoneOk(restore)) && (
-            <button type="button" className="primary" onClick={() => useStore.getState().completeDebloat()}>
-              {t("debloat.report")}
-            </button>
+          <Results plan={phase.plan} outcome={phase.outcome} level={level} phoneResults={phoneResults} />
+          <Layer3 outcome={phase.outcome.layer3} />
+          {waiting.length > 0 && (
+            <PhoneUninstall
+              apps={waiting}
+              onBlocking={setPhoneRunning}
+              onResult={(pkg, r) => setPhoneResults((m) => new Map(m).set(pkg, r))}
+            />
           )}
+          {((stopped === null && lastStop === null) || restoreLeftPhoneOk(restore)) && continueButton(phoneRunning)}
         </>
       )}
     </div>

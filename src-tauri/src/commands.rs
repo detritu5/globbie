@@ -4,19 +4,36 @@
 //! cuerpo bloqueante en `spawn_blocking`. Las funciones de conversión a DTO son puras y
 //! están probadas abajo.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
-use globbie_core::adb::{Adb, AdbError, AdbVersion};
+use globbie_core::adb::{parse_package_list, Adb, AdbError, AdbVersion};
+use globbie_core::bypass::{
+    self as byp, bypass_gate, plan_bypass, BypassOutcome, BypassPlan, Gate,
+};
+use globbie_core::catalog::{parse_catalog, Catalog};
 use globbie_core::debloat::{
-    self, plan_debloat, ApplyOutcome, DebloatPlan, ItemStatus, Progress, StopReason,
+    self, plan_debloat, ApplyOutcome, DebloatError, DebloatPlan, ItemResult, ItemStatus, Progress,
+    PromptState, StopReason,
 };
 use globbie_core::device::{connection_state, ConnectionState};
-use globbie_core::journal::{ChangeEntry, Journal};
-use globbie_core::profiles::{load_guide, GuideDto, Profile, ProfileError};
+use globbie_core::install_apps::{
+    self as inst, plan_install, AppSource, DroppedOutcome, InstallCheck, InstallOutcome,
+    InstallPlan, InstallProgress as AppInstallProgress, InstallResult, KeyboardChoice,
+};
+use globbie_core::journal::{ChangeEntry, Journal, TweakEntry};
+use globbie_core::notifications::{
+    self as notif, notifications_gate, plan_notifications, ManualRules, NotifPlan,
+};
+use globbie_core::profiles::{load_guide, GuideDto, OpenOnPhone, Profile, ProfileError};
+use globbie_core::progress::{
+    load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
+};
 use globbie_core::report::{self, FinalReport};
-use globbie_core::restore::{self, restorable, RestoreOutcome, RestoreTarget};
-use globbie_core::safety::{PostCheck, WriteContext};
+use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome, RestoreTarget};
+use globbie_core::safety::{Action, PostCheck, WriteContext};
+use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
 use globbie_core::snapshot::{
@@ -26,6 +43,7 @@ use globbie_core::toolchain::{
     discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
     stop_foreign_servers, update_target, AdbCandidate, AdbSource, DiscoverEnv, ToolchainState,
 };
+use globbie_core::tweaks::TweakOutcome;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
@@ -111,7 +129,7 @@ pub fn toolchain_dto(
 
 /// Qué hace `install_platform_tools` según el estado del adb del PC.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InstallPlan {
+pub enum ToolchainPlan {
     /// El adb que hay ya sirve: no se pide la licencia ni se descarga nada.
     UseExisting(AdbCandidate),
     /// Falta adb o está anticuado, y la licencia vigente está aceptada.
@@ -122,31 +140,31 @@ pub enum InstallPlan {
 
 /// Decide sin efectos: la licencia solo se exige en la rama que descarga, y con la última
 /// versión desconocida (índice caído, sin suma de comprobación) nunca se descarga.
-pub fn install_plan(
+pub fn toolchain_plan(
     state: &ToolchainState,
     license_text: Option<&str>,
     accepted_sha: Option<&str>,
-) -> InstallPlan {
+) -> ToolchainPlan {
     match state {
-        ToolchainState::UpToDate(c) => InstallPlan::UseExisting(c.clone()),
+        ToolchainState::UpToDate(c) => ToolchainPlan::UseExisting(c.clone()),
         ToolchainState::LatestUnknown(c) if c.version.is_some() => {
-            InstallPlan::UseExisting(c.clone())
+            ToolchainPlan::UseExisting(c.clone())
         }
-        ToolchainState::LatestUnknown(_) => InstallPlan::Refuse(
+        ToolchainState::LatestUnknown(_) => ToolchainPlan::Refuse(
             "No se pudo saber cuál es la última versión y no hay ningún adb que usar; inténtalo más tarde.".into(),
         ),
         ToolchainState::Missing | ToolchainState::Outdated { .. } => {
             let Some(text) = license_text else {
-                return InstallPlan::Refuse(
+                return ToolchainPlan::Refuse(
                     "No se pudo obtener la licencia del SDK; inténtalo más tarde".into(),
                 );
             };
             if accepted_sha != Some(license_sha256(text).as_str()) {
-                return InstallPlan::Refuse(
+                return ToolchainPlan::Refuse(
                     "Antes de descargar hay que aceptar la licencia del SDK de Android.".into(),
                 );
             }
-            InstallPlan::Download
+            ToolchainPlan::Download
         }
     }
 }
@@ -279,17 +297,17 @@ fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
     let state = evaluate(&candidates, latest.as_ref());
     let settings = AppSettings::load(&st.store.settings_path());
 
-    let chosen = match install_plan(
+    let chosen = match toolchain_plan(
         &state,
         index.license_text.as_deref(),
         settings.sdk_license_sha256.as_deref(),
     ) {
-        InstallPlan::Refuse(msg) => return Err(msg),
-        InstallPlan::UseExisting(c) => {
+        ToolchainPlan::Refuse(msg) => return Err(msg),
+        ToolchainPlan::UseExisting(c) => {
             stop_foreign_servers(&*st.runner, &c, &candidates);
             c
         }
-        InstallPlan::Download => {
+        ToolchainPlan::Download => {
             // Los servidores en marcha bloquean los archivos del adb que se va a sustituir.
             for c in &candidates {
                 let _ = Adb::new(&*st.runner, c.exe.clone()).kill_server();
@@ -420,12 +438,23 @@ pub struct HistoryItem {
     pub restored: bool,
 }
 
+/// Un ajuste (no de paquetes) del historial, con su frase en español y si ya se deshizo.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TweakItem {
+    pub entry: TweakEntry,
+    pub label: String,
+    pub restored: bool,
+}
+
 /// Historial del móvil. `skipped_lines`: líneas dañadas que no se pudieron leer (la
 /// interfaz avisa si no es 0).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HistoryView {
     pub items: Vec<HistoryItem>,
+    pub tweaks: Vec<TweakItem>,
     pub skipped_lines: usize,
+    /// Lote de una alerta roja sin resolver: la interfaz vuelve a mostrar la parada al reanudar.
+    pub alert: Option<u64>,
 }
 
 pub fn history_view(journal: &Journal) -> HistoryView {
@@ -438,7 +467,17 @@ pub fn history_view(journal: &Journal) -> HistoryView {
                 entry,
             })
             .collect(),
+        tweaks: journal
+            .tweaks()
+            .into_iter()
+            .map(|entry| TweakItem {
+                label: entry.tweak.label_es(),
+                restored: journal.restored(entry.id),
+                entry,
+            })
+            .collect(),
         skipped_lines: journal.skipped_lines(),
+        alert: report::unresolved_alert(journal),
     }
 }
 
@@ -457,10 +496,18 @@ pub fn check_selection(plan: &DebloatPlan, packages: &[String]) -> Result<(), St
     }
 }
 
-/// Restaurar sin nada que restaurar (id desconocido, solo protegidos o ya restaurados) es un
-/// error, no un resultado vacío.
-pub fn check_restore_target(journal: &Journal, target: RestoreTarget) -> Result<(), String> {
-    if restorable(journal, target).is_empty() {
+/// Restaurar sin nada que restaurar (cambios o ajustes: id desconocido, solo protegidos o ya
+/// restaurados) es un error, no un resultado vacío. `installs` son las apps instaladas por
+/// Globbie que esta restauración desinstalaría (0 si no se pidió o el objetivo no es «todo»).
+pub fn check_restore_target(
+    journal: &Journal,
+    target: RestoreTarget,
+    installs: usize,
+) -> Result<(), String> {
+    if installs == 0
+        && restorable(journal, target).is_empty()
+        && restorable_tweaks(journal, target).is_empty()
+    {
         Err(NOTHING_TO_RESTORE_ERROR.into())
     } else {
         Ok(())
@@ -508,8 +555,23 @@ fn profile_of<'a>(st: &'a AppState, snap: &Snapshot) -> Result<&'a Profile, Stri
 }
 
 fn open_journal(st: &AppState, serial: &str) -> Result<Journal, String> {
-    Journal::open(&st.store, serial)
+    open_journal_in(&st.store, serial)
+}
+
+fn open_journal_in(store: &SessionStore, serial: &str) -> Result<Journal, String> {
+    Journal::open(store, serial)
         .map_err(|e| format!("No se pudo abrir el historial de cambios: {e}"))
+}
+
+/// El historial para una orden que escribe en el móvil (o que da un paso por hecho). Con una
+/// alerta roja sin resolver se niega: lo único que se puede hacer es restaurar. Lo dice el
+/// historial en disco, así que vale también tras cerrar y abrir la app.
+pub fn journal_for_writing(store: &SessionStore, serial: &str) -> Result<Journal, String> {
+    let journal = open_journal_in(store, serial)?;
+    if report::unresolved_alert(&journal).is_some() {
+        return Err(ALERT_UNRESOLVED_ERROR.into());
+    }
+    Ok(journal)
 }
 
 fn adb_for<'a>(st: &'a AppState, serial: &str) -> Result<Adb<'a>, String> {
@@ -589,13 +651,16 @@ fn remember_postcheck(st: &AppState, stopped: Option<&StopReason>, checked: Opti
 }
 
 /// Plan de limpieza del paso 6 para el nivel guardado en los ajustes, con el estado real del
-/// móvil (solo lecturas): tras aplicar, lo ya quitado sale como «Ya estaba quitado».
+/// móvil: tras aplicar, lo ya quitado sale como «Ya estaba quitado». Solo lee, salvo una cosa:
+/// antes cierra las desinstalaciones en el móvil que quedaron a medias (ver
+/// `close_stale_phone_uninstalls`).
 #[tauri::command]
 pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
     blocking(&app, |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Debloat);
         let d = debloat_inputs(&st)?;
+        close_stale_phone_uninstalls(&st, &d);
         let current = refresh_current(&st, &d.current)?;
         let ctx = WriteContext {
             profile: profile_of(&st, &current)?,
@@ -605,6 +670,51 @@ pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
         Ok(plan_debloat(&ctx, level(&st)))
     })
     .await
+}
+
+/// Una desinstalación en el móvil que quedó en `Pending` (se perdió el móvil con la ventana
+/// abierta) frena la puerta del paso 6 y el informe: al preparar el plan se cierra con el estado
+/// real del móvil, y si cambió algo se comprueba el móvil después (una alerta roja queda en el
+/// historial). Solo si no hay ninguna tanda en marcha ni otra escritura, y nunca con una alerta
+/// roja sin resolver (entonces solo se restaura). Lo que falle se queda para la próxima vez (o
+/// para restaurar desde el historial).
+fn close_stale_phone_uninstalls(st: &AppState, d: &Debloat) {
+    if st.phone_baseline.lock().unwrap().is_some() {
+        return;
+    }
+    let Ok(_turn) = take_write_lock(&st.write_lock) else {
+        return;
+    };
+    let Ok(mut journal) = journal_for_writing(&st.store, &d.current.serial) else {
+        return;
+    };
+    let (Ok(profile), Ok(adb)) = (profile_of(st, &d.current), adb_for(st, &d.current.serial))
+    else {
+        return;
+    };
+    let ctx = WriteContext {
+        profile,
+        current: &d.current,
+        original: Some(&d.original),
+    };
+    // Volver a desactivar es escribir: después se comprueba el móvil, como tras una tanda.
+    let Ok(baseline) = debloat::crash_baseline_now(&adb) else {
+        return;
+    };
+    match debloat::reconcile_phone_uninstalls(&adb, &ctx, &mut journal) {
+        Ok(closed) if closed.is_empty() => {}
+        Ok(_) => {
+            let (pc, stopped) = debloat::postcheck_phone_uninstalls(
+                &adb,
+                profile,
+                &d.original,
+                &mut journal,
+                &baseline,
+            );
+            remember_postcheck(st, stopped.as_ref(), Some(&pc));
+        }
+        Err(e) => eprintln!("{}", phone_error_es(e)),
+    }
 }
 
 /// Aplica la selección (solo paquetes del plan del nivel guardado). Emite `debloat-progress`.
@@ -626,7 +736,7 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
         original: Some(&d.original),
     };
     check_selection(&plan_debloat(&ctx, level(&st)), packages)?;
-    let mut journal = open_journal(&st, &current.serial)?;
+    let mut journal = journal_for_writing(&st.store, &current.serial)?;
     let adb = adb_for(&st, &current.serial)?;
     let mut progress = |p: &Progress| {
         let _ = app.emit("debloat-progress", p);
@@ -648,6 +758,171 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
     Ok(outcome)
 }
 
+/// Con este texto empieza el error cuando no se pudo escribir el historial: la interfaz para la
+/// tanda como lo hace la limpieza (ver `JOURNAL_FAILED_PREFIX` en ui/src/api.ts).
+const JOURNAL_FAILED_PREFIX: &str = "No se pudo escribir el historial en el PC";
+
+/// Base de crashes de la tanda: la que ya hay, o la que se toma ahora (al empezar la tanda).
+fn ensure_phone_baseline(
+    slot: &Mutex<Option<String>>,
+    capture: impl FnOnce() -> Result<String, DebloatError>,
+) -> Result<(), DebloatError> {
+    let mut slot = slot.lock().unwrap();
+    if slot.is_none() {
+        *slot = Some(capture()?);
+    }
+    Ok(())
+}
+
+/// La base de la tanda (y se acaba la tanda); sin ella, la de la copia.
+fn take_phone_baseline(slot: &Mutex<Option<String>>, fallback: &str) -> String {
+    slot.lock()
+        .unwrap()
+        .take()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// Error de las desinstalaciones en el móvil, con los textos que reconoce la interfaz.
+fn phone_error_es(e: DebloatError) -> String {
+    match e {
+        DebloatError::DeviceLost => {
+            format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+        }
+        DebloatError::WrongDevice => format!(
+            "{DEVICE_LOST_PREFIX} de la copia: el conectado es otro. Conecta el de la copia y repite."
+        ),
+        DebloatError::JournalFailed(e) => format!("{JOURNAL_FAILED_PREFIX}: {e}"),
+        other => other.message_es(),
+    }
+}
+
+/// Solo se desinstala en el móvil lo que el plan del nivel guardado ofrece con esa acción.
+pub fn check_phone_selection(plan: &DebloatPlan, package: &str) -> Result<(), String> {
+    let offered = plan.items.iter().any(|i| {
+        i.package == package
+            && i.action == Action::UninstallOnPhone
+            && matches!(i.status, ItemStatus::Proposed { .. })
+    });
+    if offered {
+        Ok(())
+    } else {
+        Err(NOT_IN_PLAN_ERROR.into())
+    }
+}
+
+/// Abre en el móvil la ventana de Android para desinstalar `package` (app de `/data/preload`).
+/// Si estaba desactivada, la activa antes. El usuario la acepta en el móvil.
+#[tauri::command]
+pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<(), String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &current)?,
+            current: &current,
+            original: Some(&d.original),
+        };
+        check_phone_selection(&plan_debloat(&ctx, level(&st)), &package)?;
+        let mut journal = journal_for_writing(&st.store, &current.serial)?;
+        let adb = adb_for(&st, &current.serial)?;
+        // Al empezar la tanda se anotan los crashes de ahora: los anteriores no cuentan.
+        ensure_phone_baseline(&st.phone_baseline, || debloat::crash_baseline_now(&adb))
+            .map_err(phone_error_es)?;
+        debloat::start_phone_uninstall(&adb, &ctx, &mut journal, &d.session, &package)
+            .map_err(phone_error_es)
+    })
+    .await
+}
+
+/// Solo lectura: ¿sigue instalada la app cuya ventana de desinstalar está abierta?
+#[tauri::command]
+pub async fn phone_uninstall_poll(app: AppHandle, package: String) -> Result<PromptState, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
+        let adb = adb_for(&st, &serial)?;
+        debloat::poll_phone_uninstall(&adb, &package).map_err(|e| match e {
+            AdbError::DeviceLost(_) => {
+                format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+            }
+            other => format!("No se pudo leer el móvil: {other}"),
+        })
+    })
+    .await
+}
+
+/// Cierra la desinstalación de `package`: si la app se fue, hecha; si el usuario desiste
+/// (`gave_up`), se vuelve a desactivar. El resultado sale de leer el móvil.
+#[tauri::command]
+pub async fn phone_uninstall_finish(
+    app: AppHandle,
+    package: String,
+    gave_up: bool,
+) -> Result<ItemResult, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &d.current)?,
+            current: &d.current,
+            original: Some(&d.original),
+        };
+        let mut journal = open_journal(&st, &d.current.serial)?;
+        let adb = adb_for(&st, &d.current.serial)?;
+        debloat::finish_phone_uninstall(&adb, &ctx, &mut journal, &package, gave_up)
+            .map_err(phone_error_es)
+    })
+    .await
+}
+
+/// Resultado del post-check tras la tanda de desinstalaciones en el móvil.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PhoneCheck {
+    pub postcheck: PostCheck,
+    pub stopped: Option<StopReason>,
+    /// Lote de la tanda, para ofrecer restaurar hasta él si hay alerta roja.
+    pub batch: Option<u64>,
+}
+
+/// Post-check al terminar la tanda (lo pide la interfaz tras la última app, haya salido como
+/// haya salido). Con alerta roja la anota en el historial y se para todo.
+#[tauri::command]
+pub async fn phone_uninstall_postcheck(app: AppHandle) -> Result<PhoneCheck, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Debloat);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let profile = profile_of(&st, &d.current)?;
+        let mut journal = open_journal(&st, &d.current.serial)?;
+        let adb = adb_for(&st, &d.current.serial)?;
+        let baseline = take_phone_baseline(
+            &st.phone_baseline,
+            crash_baseline(Some(&d.current), &d.original),
+        );
+        let (postcheck, stopped) = debloat::postcheck_phone_uninstalls(
+            &adb,
+            profile,
+            &d.original,
+            &mut journal,
+            &baseline,
+        );
+        remember_postcheck(&st, stopped.as_ref(), Some(&postcheck));
+        Ok(PhoneCheck {
+            postcheck,
+            stopped,
+            batch: debloat::last_phone_batch(&journal),
+        })
+    })
+    .await
+}
+
 /// Historial de cambios del móvil de la sesión, con los deshechos marcados.
 #[tauri::command]
 pub async fn history(app: AppHandle) -> Result<HistoryView, String> {
@@ -660,11 +935,62 @@ pub async fn history(app: AppHandle) -> Result<HistoryView, String> {
     .await
 }
 
-/// Devuelve al estado de la copia original un cambio, un lote o todo.
+/// Restaura `target` (ver `restore_changes`). Si `uninstall_installed` y el objetivo es «todo»,
+/// también cuentan y se desinstalan las apps que instaló Globbie.
+pub fn restore_with(
+    adb: &Adb,
+    profile: &Profile,
+    original: &Snapshot,
+    journal: &mut Journal,
+    target: RestoreTarget,
+    uninstall_installed: bool,
+) -> Result<RestoreOutcome, String> {
+    let opts = restore::RestoreOptions {
+        uninstall_installed,
+    };
+    let installs = restore::installs_to_restore(journal, profile, original, target, opts).len();
+    check_restore_target(journal, target, installs)?;
+    restore::restore(adb, profile, original, journal, target, opts)
+        .map_err(|e| format!("No se pudo restaurar: {e}"))
+}
+
+/// ¿Dejó la restauración el móvil como estaba? Terminó sin pararse, todo volvió y la comprobación
+/// posterior salió limpia (lo mismo que `restoreClean` en la interfaz).
+fn restore_clean(o: &RestoreOutcome) -> bool {
+    o.stopped.is_none() && o.failed.is_empty() && o.postcheck.as_ref().is_some_and(|pc| pc.ok())
+}
+
+/// Tras un «Restaurar todo» limpio se empieza de nuevo por el paso 4: se olvidan los pasos
+/// marcados, el teclado elegido y las guías confirmadas. Si no se puede guardar, el resultado de
+/// la restauración no se pierde: el error va a la consola.
+pub fn forget_steps_after_restore(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    target: RestoreTarget,
+    outcome: &RestoreOutcome,
+) {
+    if target != RestoreTarget::All || !restore_clean(outcome) {
+        return;
+    }
+    let forget = |p: &mut DeviceProgress| {
+        p.steps.clear();
+        p.keyboard_chosen = false;
+        p.guides_done.clear();
+    };
+    if let Err(e) = update_progress_in(store, lock, serial, forget) {
+        eprintln!("{e}");
+    }
+}
+
+/// Devuelve al estado de la copia original un cambio, un lote o todo. Con
+/// `uninstall_installed`, «todo» también desinstala las apps que instaló Globbie (si no, se
+/// quedan).
 #[tauri::command]
 pub async fn restore_changes(
     app: AppHandle,
     target: RestoreTarget,
+    uninstall_installed: bool,
 ) -> Result<RestoreOutcome, String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
@@ -672,14 +998,20 @@ pub async fn restore_changes(
         let _turn = take_write_lock(&st.write_lock)?;
         let (serial, _) = session_info(&st).ok_or(NO_PHONE_ERROR)?;
         let mut journal = open_journal(&st, &serial)?;
-        check_restore_target(&journal, target)?;
         // Restaurar no pasa por el verificador: sin copia original no se sigue.
         let original = original_of(&st, &serial)?;
         let profile = profile_of(&st, &original)?;
         let adb = adb_for(&st, &serial)?;
-        let outcome = restore::restore(&adb, profile, &original, &mut journal, target)
-            .map_err(|e| format!("No se pudo restaurar: {e}"))?;
+        let outcome = restore_with(
+            &adb,
+            profile,
+            &original,
+            &mut journal,
+            target,
+            uninstall_installed,
+        )?;
         remember_postcheck(&st, outcome.stopped.as_ref(), outcome.postcheck.as_ref());
+        forget_steps_after_restore(&st.store, &st.progress_lock, &serial, target, &outcome);
         Ok(outcome)
     })
     .await
@@ -735,12 +1067,894 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
         };
         *st.last_postcheck.lock().unwrap() = Some(pc.clone());
         let current = this_run.unwrap_or(original);
-        let report = report::final_report(&current, &journal, Some(&pc));
+        let steps = load_progress(&st.store, &serial).steps;
+        let report = report::final_report(&current, &journal, Some(&pc), &steps);
         let slot = st.session.lock().unwrap();
         let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
         dir.write_json("report.json", &report)
             .map_err(|e| format!("No se pudo guardar el informe: {e}"))?;
         Ok(report)
+    })
+    .await
+}
+
+// ---- Pasos 4, 5, 7 y 8: instalar apps, instalador, notificaciones y ajustes del móvil ----
+
+// Textos que la interfaz reconoce (las constantes del mismo nombre en ui/src/api.ts): deben
+// mantenerse sincronizados. Lo comprueba `the_ui_wraps_every_step_command_and_error`.
+pub const EXCLUSIVE_ERROR: &str =
+    "Solo se puede instalar una de las apps que se excluyen entre sí (por ejemplo, una sola grabadora de llamadas)";
+pub const STEP_NOT_READY_ERROR: &str =
+    "Todavía no se puede dar este paso por hecho: queda algo por resolver";
+pub const SKIP_NOT_ALLOWED_ERROR: &str = "Este paso hace falta en este móvil: no se puede omitir";
+pub const ALERT_UNRESOLVED_ERROR: &str =
+    "Hubo una alerta roja sin resolver: no reinicies el móvil y restaura los cambios en «Restaurar e historial» antes de seguir";
+
+const NO_GATE_ERROR: &str = "Este paso no tiene puerta";
+const APP_DETAILS_ACTION: &str = "android.settings.APPLICATION_DETAILS_SETTINGS";
+const PACKAGE_SLIDE_GUIDE: &str = "reglas-notificaciones";
+
+/// Lo que dice la puerta de un paso y si el paso hace falta en este móvil.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepState {
+    pub gate: Gate,
+    /// No hay nada que hacer en este paso con este perfil (p. ej. el paso 5 en Samsung).
+    pub not_needed: bool,
+}
+
+/// Los pasos con puerta: del 4 al 8.
+pub fn has_gate(step: StepId) -> bool {
+    matches!(
+        step,
+        StepId::InstallApps
+            | StepId::InstallerBypass
+            | StepId::Debloat
+            | StepId::Notifications
+            | StepId::PhoneSettings
+    )
+}
+
+/// «Hecho» solo con la puerta abierta; «Omitido» solo si el paso no hace falta (puerta abierta y
+/// nada que hacer).
+pub fn check_mark(mark: StepMark, state: &StepState) -> Result<(), String> {
+    match mark {
+        StepMark::Done if state.gate.open => Ok(()),
+        StepMark::Done => Err(STEP_NOT_READY_ERROR.into()),
+        StepMark::Skipped if state.gate.open && state.not_needed => Ok(()),
+        StepMark::Skipped => Err(SKIP_NOT_ALLOWED_ERROR.into()),
+    }
+}
+
+/// Solo apps instalables por Globbie (de GitHub u opcionales) del plan del nivel guardado y, de
+/// las que se excluyen entre sí (`exclusive_group`), una sola. El núcleo no lo comprueba.
+pub fn check_install_ids(
+    catalog: &Catalog,
+    plan: &InstallPlan,
+    ids: &[String],
+) -> Result<(), String> {
+    let installable = |id: &String| {
+        plan.rows
+            .iter()
+            .any(|r| r.id == *id && matches!(r.source, AppSource::Github | AppSource::Optional))
+    };
+    if !ids.iter().all(installable) {
+        return Err(NOT_IN_PLAN_ERROR.into());
+    }
+    let mut chosen: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for id in ids {
+        let group = catalog
+            .optional
+            .iter()
+            .find(|a| a.id == *id)
+            .and_then(|a| a.exclusive_group.as_deref());
+        if let Some(group) = group {
+            chosen.entry(group).or_default().insert(id.as_str());
+        }
+    }
+    if chosen.values().any(|apps| apps.len() > 1) {
+        return Err(EXCLUSIVE_ERROR.into());
+    }
+    Ok(())
+}
+
+/// Paso 7: las apps del plan y, en Intermedio y Avanzado, cualquier app de terceros instalada.
+pub fn check_notif_packages(
+    plan: &NotifPlan,
+    third_party: &BTreeSet<String>,
+    packages: &[String],
+) -> Result<(), String> {
+    let allowed = |pkg: &String| {
+        plan.rows.iter().any(|r| r.package == *pkg)
+            || (plan.extra_allowed && third_party.contains(pkg))
+    };
+    if packages.iter().all(allowed) {
+        Ok(())
+    } else {
+        Err(NOT_IN_PLAN_ERROR.into())
+    }
+}
+
+/// Solo teclados que `keyboard_choices` ofrece.
+pub fn check_keyboard(choices: &[KeyboardChoice], id: &str) -> Result<(), String> {
+    if choices.iter().any(|c| c.id == id) {
+        Ok(())
+    } else {
+        Err(NOT_IN_PLAN_ERROR.into())
+    }
+}
+
+/// Parada y comprobación del paso 5 que valen para el informe. Si se paró el congelado, la suya
+/// (la de los ajustes es anterior); si no, la de la última fase que escribió.
+pub fn bypass_check(out: &BypassOutcome) -> (Option<&StopReason>, Option<&PostCheck>) {
+    if let Some(freeze) = &out.freeze {
+        if freeze.stopped.is_some() {
+            return (freeze.stopped.as_ref(), freeze.last_postcheck.as_ref());
+        }
+    }
+    let checked = out
+        .tweaks
+        .last_postcheck
+        .as_ref()
+        .or(out.freeze.as_ref().and_then(|f| f.last_postcheck.as_ref()));
+    (out.tweaks.stopped.as_ref(), checked)
+}
+
+/// Apps de prioridad 1 de GitHub cuya última instalación falló y que siguen sin estar en el
+/// móvil: cada una frena la puerta del paso 4 con su motivo en español.
+pub fn unexplained_failures(
+    catalog: &Catalog,
+    last: &BTreeMap<String, InstallResult>,
+    installed: &BTreeSet<String>,
+) -> Vec<String> {
+    catalog
+        .github
+        .iter()
+        .filter(|a| a.priority == 1)
+        .filter_map(|a| {
+            let result = last.get(&a.id).filter(|r| !r.is_ok())?;
+            let present = std::iter::once(&a.package)
+                .chain(a.secondary_package.as_ref())
+                .all(|p| installed.contains(p));
+            (!present).then(|| format!("No se pudo instalar {}: {}", a.name, result.message_es()))
+        })
+        .collect()
+}
+
+/// Puerta del paso 8: abierta cuando todas las guías del perfil están confirmadas. `guides` son
+/// (id, título).
+pub fn phone_settings_gate(guides: &[(String, String)], done: &BTreeSet<String>) -> Gate {
+    let reasons: Vec<String> = guides
+        .iter()
+        .filter(|(id, _)| !done.contains(id))
+        .map(|(_, title)| format!("Falta confirmar la guía «{title}»."))
+        .collect();
+    Gate {
+        open: reasons.is_empty(),
+        reasons,
+    }
+}
+
+/// Qué abre `open_slide`. Un paquete solo se admite en la guía de las 4 reglas y en una
+/// diapositiva que abre la ficha de una app; y debe ser uno de `allowed`.
+pub fn resolve_open(
+    guide_id: &str,
+    open: &OpenOnPhone,
+    package: Option<String>,
+    allowed: &BTreeSet<String>,
+) -> Result<OpenOnPhone, String> {
+    let per_app = guide_id == PACKAGE_SLIDE_GUIDE
+        && open.action == APP_DETAILS_ACTION
+        && open.package.is_none();
+    match package {
+        Some(p) if per_app && allowed.contains(&p) => Ok(OpenOnPhone {
+            action: open.action.clone(),
+            package: Some(p),
+        }),
+        Some(_) if per_app => Err(NOT_IN_PLAN_ERROR.into()),
+        Some(_) => Err("Esta diapositiva no abre la ficha de una app concreta.".into()),
+        None if per_app => Err("Elige primero la app que quieres abrir.".into()),
+        None => Ok(open.clone()),
+    }
+}
+
+/// Pone nombre a cada app de las reglas manuales: el del catálogo o, si no hay, el paquete.
+pub fn name_rules(rules: Vec<ManualRules>, catalog: &Catalog) -> Vec<ManualRules> {
+    let names: BTreeMap<&str, &str> = catalog
+        .github
+        .iter()
+        .map(|a| (a.package.as_str(), a.name.as_str()))
+        .chain(
+            catalog
+                .google
+                .iter()
+                .map(|a| (a.package.as_str(), a.name.as_str())),
+        )
+        .chain(
+            catalog
+                .optional
+                .iter()
+                .map(|a| (a.package.as_str(), a.name.as_str())),
+        )
+        .collect();
+    rules
+        .into_iter()
+        .map(|mut r| {
+            if r.name.is_none() {
+                r.name = Some(
+                    names
+                        .get(r.package.as_str())
+                        .map_or_else(|| r.package.clone(), |n| n.to_string()),
+                );
+            }
+            r
+        })
+        .collect()
+}
+
+fn adb_error_es(e: AdbError) -> String {
+    match e {
+        AdbError::DeviceLost(_) => {
+            format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+        }
+        other => format!("No se pudo leer el móvil: {other}"),
+    }
+}
+
+fn catalog_of(profile: &Profile) -> Result<Catalog, String> {
+    parse_catalog(&profile.apps)
+}
+
+/// Lo que necesitan las órdenes de escritura de los pasos 4, 5 y 7: la copia original, la de
+/// esta ejecución releída del móvil y el nombre de la sesión.
+struct StepWrite {
+    current: Snapshot,
+    original: Snapshot,
+    session: String,
+}
+
+fn step_write_inputs(st: &AppState) -> Result<StepWrite, String> {
+    let d = debloat_inputs(st)?;
+    let current = refresh_current(st, &d.current)?;
+    Ok(StepWrite {
+        current,
+        original: d.original,
+        session: d.session,
+    })
+}
+
+/// Copia para solo leer (puertas y comprobaciones): la de esta ejecución si es de este móvil y,
+/// si no, la original, releída del móvil. No pisa la copia de la ejecución.
+fn read_snapshot(st: &AppState, serial: &str, original: &Snapshot) -> Result<Snapshot, String> {
+    let base = st
+        .snapshot
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|s| s.serial == serial)
+        .unwrap_or_else(|| original.clone());
+    refresh(&adb_for(st, serial)?, &base)
+}
+
+fn third_party_now(adb: &Adb) -> Result<BTreeSet<String>, String> {
+    adb.shell_read(&["pm", "list", "packages", "-3"])
+        .map(|out| parse_package_list(&out))
+        .map_err(adb_error_es)
+}
+
+fn emit_tweak_progress(app: &AppHandle) -> impl FnMut(&Progress) + '_ {
+    move |p| {
+        let _ = app.emit("tweak-progress", p);
+    }
+}
+
+/// Lee, cambia y guarda `progress.json` del móvil `serial`.
+fn update_progress_in(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    change: impl FnOnce(&mut DeviceProgress),
+) -> Result<DeviceProgress, String> {
+    let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+    let mut progress = load_progress(store, serial);
+    change(&mut progress);
+    save_progress(store, serial, &progress)
+        .map_err(|e| format!("No se pudo guardar el progreso: {e}"))?;
+    Ok(load_progress(store, serial))
+}
+
+fn update_progress(
+    st: &AppState,
+    serial: &str,
+    change: impl FnOnce(&mut DeviceProgress),
+) -> Result<DeviceProgress, String> {
+    update_progress_in(&st.store, &st.progress_lock, serial, change)
+}
+
+/// Tras intentar poner el teclado: se anota que el usuario lo ELIGIÓ, salga como salga (la puerta
+/// del paso 4 exige entonces que sea el predeterminado). Si no se puede guardar el progreso, el
+/// resultado del móvil no se pierde: el error va a la consola.
+pub fn finish_set_keyboard(
+    store: &SessionStore,
+    lock: &Mutex<()>,
+    serial: &str,
+    outcome: TweakOutcome,
+) -> TweakOutcome {
+    if let Err(e) = update_progress_in(store, lock, serial, |p| p.keyboard_chosen = true) {
+        eprintln!("{e}");
+    }
+    outcome
+}
+
+fn phone_serial(st: &AppState) -> Result<String, String> {
+    session_info(st)
+        .map(|(serial, _)| serial)
+        .ok_or_else(|| NO_PHONE_ERROR.to_string())
+}
+
+/// Paso 4: apps que se pueden instalar, con su estado en el móvil.
+#[tauri::command]
+pub async fn install_plan(app: AppHandle) -> Result<InstallPlan, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
+        let catalog = catalog_of(profile_of(&st, &current)?)?;
+        Ok(plan_install(&catalog, &current, level(&st)))
+    })
+    .await
+}
+
+/// Descarga e instala las apps elegidas (solo del plan del nivel guardado, como mucho una por
+/// grupo excluyente). Emite `app-install-progress` y se queda con el último resultado de cada app.
+#[tauri::command]
+pub async fn install_apps(app: AppHandle, ids: Vec<String>) -> Result<InstallOutcome, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let w = step_write_inputs(&st)?;
+        let profile = profile_of(&st, &w.current)?;
+        let catalog = catalog_of(profile)?;
+        check_install_ids(
+            &catalog,
+            &plan_install(&catalog, &w.current, level(&st)),
+            &ids,
+        )?;
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
+        let adb = adb_for(&st, &w.current.serial)?;
+        let cache = st.store.work_dir().join("apks");
+        let mut progress = |p: &AppInstallProgress| {
+            let _ = app.emit("app-install-progress", p);
+        };
+        let check = InstallCheck {
+            profile,
+            original: &w.original,
+        };
+        let outcome = inst::install_github(
+            &adb,
+            &st.http,
+            &cache,
+            &mut journal,
+            &w.session,
+            &catalog,
+            &check,
+            &ids,
+            &mut progress,
+        )
+        .map_err(|e| format!("No se pudo guardar el historial de instalaciones: {e}"))?;
+        remember_postcheck(
+            &st,
+            outcome.stopped.as_ref(),
+            outcome.last_postcheck.as_ref(),
+        );
+        {
+            let mut last = st.last_installs.lock().unwrap();
+            let mine = last.entry(w.current.serial.clone()).or_default();
+            for (id, result) in &outcome.results {
+                mine.insert(id.clone(), result.clone());
+            }
+        }
+        // La copia de la ejecución al día: lo recién instalado ya no sale como «falta».
+        let _ = refresh_current(&st, &w.current);
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Instala un `.apk`, `.apkm` o `.apks` que arrastra el usuario. Devuelve el paquete nuevo, si
+/// se detecta, y la comprobación del móvil de después (con alerta roja viene `stopped`).
+#[tauri::command]
+pub async fn install_dropped(app: AppHandle, path: String) -> Result<DroppedOutcome, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let d = debloat_inputs(&st)?;
+        let mut journal = journal_for_writing(&st.store, &d.current.serial)?;
+        let adb = adb_for(&st, &d.current.serial)?;
+        let check = InstallCheck {
+            profile: profile_of(&st, &d.current)?,
+            original: &d.original,
+        };
+        let out = inst::install_dropped(
+            &adb,
+            &mut journal,
+            &d.session,
+            &check,
+            Path::new(&path),
+            &st.store.work_dir(),
+        )
+        .map_err(|e| format!("No se pudo guardar el historial de instalaciones: {e}"))?;
+        remember_postcheck(&st, out.stopped.as_ref(), out.last_postcheck.as_ref());
+        let _ = refresh_current(&st, &d.current);
+        Ok(out)
+    })
+    .await
+}
+
+/// Abre la ficha de una app de Google en Play Store del móvil (no cambia nada en él).
+#[tauri::command]
+pub async fn open_play_store(app: AppHandle, package: String) -> Result<(), String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
+        let catalog = catalog_of(profile_of(&st, &current)?)?;
+        inst::open_in_play_store(
+            &adb_for(&st, &current.serial)?,
+            &catalog,
+            &current,
+            &package,
+        )
+    })
+    .await
+}
+
+/// ¿Está ese paquete instalado ahora? (sondeo mientras el usuario instala desde Play Store)
+#[tauri::command]
+pub async fn package_installed(app: AppHandle, package: String) -> Result<bool, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let valid = !package.is_empty()
+            && package
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'));
+        if !valid {
+            return Err(NOT_IN_PLAN_ERROR.into());
+        }
+        let serial = phone_serial(&st)?;
+        inst::installed_now(&adb_for(&st, &serial)?, &package).map_err(adb_error_es)
+    })
+    .await
+}
+
+/// Los Gboard que se pueden poner como teclado predeterminado.
+#[tauri::command]
+pub async fn keyboard_choices(app: AppHandle) -> Result<Vec<KeyboardChoice>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let serial = phone_serial(&st)?;
+        inst::keyboard_choices(&adb_for(&st, &serial)?).map_err(adb_error_es)
+    })
+    .await
+}
+
+/// Activa un Gboard y lo pone como predeterminado (solo uno de `keyboard_choices`). Emite
+/// `tweak-progress`.
+#[tauri::command]
+pub async fn set_keyboard(app: AppHandle, id: String) -> Result<TweakOutcome, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let w = step_write_inputs(&st)?;
+        let adb = adb_for(&st, &w.current.serial)?;
+        check_keyboard(&inst::keyboard_choices(&adb).map_err(adb_error_es)?, &id)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &w.current)?,
+            current: &w.current,
+            original: Some(&w.original),
+        };
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
+        let mut progress = emit_tweak_progress(app);
+        let outcome = inst::set_keyboard(&adb, &ctx, &mut journal, &w.session, &id, &mut progress)
+            .map_err(|e| format!("No se pudo guardar el historial de ajustes: {e}"))?;
+        remember_postcheck(
+            &st,
+            outcome.stopped.as_ref(),
+            outcome.last_postcheck.as_ref(),
+        );
+        Ok(finish_set_keyboard(
+            &st.store,
+            &st.progress_lock,
+            &w.current.serial,
+            outcome,
+        ))
+    })
+    .await
+}
+
+/// Paso 5: qué haría con el móvil de ahora (solo lecturas).
+#[tauri::command]
+pub async fn bypass_plan(app: AppHandle) -> Result<BypassPlan, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallerBypass);
+        let w = step_write_inputs(&st)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &w.current)?,
+            current: &w.current,
+            original: Some(&w.original),
+        };
+        Ok(plan_bypass(&ctx))
+    })
+    .await
+}
+
+/// Hace el paso 5. Emite `tweak-progress` (el congelado del filtro de Vivo
+/// es una limpieza de un solo paquete).
+#[tauri::command]
+pub async fn apply_bypass(app: AppHandle) -> Result<BypassOutcome, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallerBypass);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let w = step_write_inputs(&st)?;
+        let ctx = WriteContext {
+            profile: profile_of(&st, &w.current)?,
+            current: &w.current,
+            original: Some(&w.original),
+        };
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
+        let adb = adb_for(&st, &w.current.serial)?;
+        let mut progress = emit_tweak_progress(app);
+        let outcome = byp::apply_bypass(&adb, &ctx, &mut journal, &w.session, &mut progress)
+            .map_err(|e| format!("No se pudo aplicar el paso: {e}"))?;
+        let (stopped, checked) = bypass_check(&outcome);
+        remember_postcheck(&st, stopped, checked);
+        let _ = refresh_current(&st, &w.current);
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Paso 7: apps que conviene blindar y si ya lo están.
+#[tauri::command]
+pub async fn notifications_plan(app: AppHandle) -> Result<NotifPlan, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Notifications);
+        let w = step_write_inputs(&st)?;
+        let profile = profile_of(&st, &w.current)?;
+        let catalog = catalog_of(profile)?;
+        Ok(plan_notifications(
+            profile,
+            &catalog,
+            &w.current,
+            level(&st),
+        ))
+    })
+    .await
+}
+
+/// Aplica los cuatro ajustes a cada app (las del plan y, fuera de Novato, cualquier app de
+/// terceros instalada). Emite `tweak-progress`.
+#[tauri::command]
+pub async fn apply_notifications(
+    app: AppHandle,
+    packages: Vec<String>,
+) -> Result<TweakOutcome, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Notifications);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let w = step_write_inputs(&st)?;
+        let profile = profile_of(&st, &w.current)?;
+        let catalog = catalog_of(profile)?;
+        let adb = adb_for(&st, &w.current.serial)?;
+        let plan = plan_notifications(profile, &catalog, &w.current, level(&st));
+        let third_party = if plan.extra_allowed {
+            third_party_now(&adb)?
+        } else {
+            BTreeSet::new()
+        };
+        check_notif_packages(&plan, &third_party, &packages)?;
+        let ctx = WriteContext {
+            profile,
+            current: &w.current,
+            original: Some(&w.original),
+        };
+        let mut journal = journal_for_writing(&st.store, &w.current.serial)?;
+        let mut progress = emit_tweak_progress(app);
+        let outcome = notif::apply_notifications(
+            &adb,
+            &ctx,
+            &mut journal,
+            &w.session,
+            &packages,
+            &mut progress,
+        )
+        .map_err(|e| format!("No se pudo guardar el historial de ajustes: {e}"))?;
+        remember_postcheck(
+            &st,
+            outcome.stopped.as_ref(),
+            outcome.last_postcheck.as_ref(),
+        );
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Apps blindadas en el paso 7 para las «4 reglas manuales» del paso 8, con su nombre.
+#[tauri::command]
+pub async fn manual_rules(app: AppHandle) -> Result<Vec<ManualRules>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let catalog = catalog_of(profile_of(&st, &original)?)?;
+        let journal = open_journal(&st, &serial)?;
+        Ok(name_rules(notif::manual_rules(&journal), &catalog))
+    })
+    .await
+}
+
+fn guide_titles(st: &AppState, profile: &Profile) -> Vec<(String, String)> {
+    profile
+        .phone_settings_guides
+        .iter()
+        .map(|id| {
+            let title = load_guide(&st.profiles_dir, &profile.id, id)
+                .map(|g| g.title)
+                .unwrap_or_else(|_| id.clone());
+            (id.clone(), title)
+        })
+        .collect()
+}
+
+/// Una guía del paso 8: su id y su título.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GuideRef {
+    pub id: String,
+    pub title: String,
+}
+
+/// Guías del paso 8 «Ajustes en el móvil» del perfil de este móvil, en su orden.
+#[tauri::command]
+pub async fn phone_settings_guides(app: AppHandle) -> Result<Vec<GuideRef>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        Ok(guide_titles(&st, profile)
+            .into_iter()
+            .map(|(id, title)| GuideRef { id, title })
+            .collect())
+    })
+    .await
+}
+
+/// La puerta de un paso (lee el móvil) y si el paso hace falta.
+fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
+    if !has_gate(step) {
+        return Err(NO_GATE_ERROR.into());
+    }
+    let serial = phone_serial(st)?;
+    let original = original_of(st, &serial)?;
+    let profile = profile_of(st, &original)?;
+    let progress = load_progress(&st.store, &serial);
+    if step == StepId::Debloat {
+        // Lo dice el historial: no hace falta leer el móvil.
+        return Ok(StepState {
+            gate: debloat::debloat_gate(&open_journal(st, &serial)?),
+            not_needed: false,
+        });
+    }
+    if step == StepId::PhoneSettings {
+        let guides = guide_titles(st, profile);
+        return Ok(StepState {
+            gate: phone_settings_gate(&guides, &progress.guides_done),
+            not_needed: guides.is_empty(),
+        });
+    }
+    let adb = adb_for(st, &serial)?;
+    let current = read_snapshot(st, &serial, &original)?;
+    let catalog = catalog_of(profile)?;
+    match step {
+        StepId::InstallApps => {
+            let plan = plan_install(&catalog, &current, level(st));
+            if plan.rows.is_empty() {
+                // Un perfil sin catálogo de apps (Samsung) no tiene nada que instalar.
+                return Ok(StepState {
+                    gate: Gate {
+                        open: true,
+                        reasons: Vec::new(),
+                    },
+                    not_needed: true,
+                });
+            }
+            let mut gate =
+                inst::install_gate(&adb, progress.keyboard_chosen).map_err(adb_error_es)?;
+            let last = st
+                .last_installs
+                .lock()
+                .unwrap()
+                .get(&serial)
+                .cloned()
+                .unwrap_or_default();
+            gate.reasons
+                .extend(unexplained_failures(&catalog, &last, &current.packages.all));
+            gate.open = gate.reasons.is_empty();
+            Ok(StepState {
+                gate,
+                not_needed: false,
+            })
+        }
+        StepId::InstallerBypass => {
+            let ctx = WriteContext {
+                profile,
+                current: &current,
+                original: Some(&original),
+            };
+            Ok(StepState {
+                gate: bypass_gate(&adb, profile, &original).map_err(adb_error_es)?,
+                not_needed: !plan_bypass(&ctx).needed,
+            })
+        }
+        _ => {
+            let journal = open_journal(st, &serial)?;
+            let plan = plan_notifications(profile, &catalog, &current, level(st));
+            Ok(StepState {
+                gate: notifications_gate(&adb, &journal).map_err(adb_error_es)?,
+                not_needed: plan.rows.is_empty(),
+            })
+        }
+    }
+}
+
+/// ¿Se puede pasar al paso siguiente? Para los pasos 4, 5, 7 y 8.
+#[tauri::command]
+pub async fn step_gate(app: AppHandle, step: StepId) -> Result<Gate, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(step);
+        step_state(&st, step).map(|s| s.gate)
+    })
+    .await
+}
+
+/// Progreso guardado del móvil de la sesión (pasos marcados y guías confirmadas).
+#[tauri::command]
+pub async fn get_progress(app: AppHandle) -> Result<DeviceProgress, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        let serial = phone_serial(&st)?;
+        Ok(load_progress(&st.store, &serial))
+    })
+    .await
+}
+
+/// Marca un paso como hecho (puerta abierta) u omitido (el paso no hace falta).
+#[tauri::command]
+pub async fn mark_step(
+    app: AppHandle,
+    step: StepId,
+    mark: StepMark,
+) -> Result<DeviceProgress, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(step);
+        let _turn = take_write_lock(&st.write_lock)?;
+        let serial = phone_serial(&st)?;
+        // Con una alerta roja sin resolver ningún paso se da por hecho (ni se omite).
+        journal_for_writing(&st.store, &serial)?;
+        let state = step_state(&st, step)?;
+        check_mark(mark, &state)?;
+        update_progress(&st, &serial, |p| {
+            p.steps.insert(step, mark);
+        })
+    })
+    .await
+}
+
+/// Confirma una guía del paso 8 (solo las del perfil).
+#[tauri::command]
+pub async fn confirm_guide(app: AppHandle, guide_id: String) -> Result<DeviceProgress, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        if !profile.phone_settings_guides.contains(&guide_id) {
+            return Err(NOT_IN_PLAN_ERROR.into());
+        }
+        update_progress(&st, &serial, |p| {
+            p.guides_done.insert(guide_id);
+        })
+    })
+    .await
+}
+
+/// La diapositiva de una guía del perfil de este móvil.
+fn slide_of(
+    st: &AppState,
+    profile: &Profile,
+    guide_id: &str,
+    slide: usize,
+) -> Result<globbie_core::profiles::SlideDto, String> {
+    let guide = load_guide(&st.profiles_dir, &profile.id, guide_id).map_err(guide_error_es)?;
+    guide
+        .slides
+        .into_iter()
+        .nth(slide)
+        .ok_or_else(|| "Esa diapositiva no existe.".to_string())
+}
+
+/// Lee el móvil y dice si ya se cumple la comprobación de la diapositiva.
+#[tauri::command]
+pub async fn run_slide_check(
+    app: AppHandle,
+    guide_id: String,
+    slide: usize,
+) -> Result<bool, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        let check = slide_of(&st, profile, &guide_id, slide)?
+            .check
+            .ok_or("Esta diapositiva no tiene comprobación.")?;
+        run_check(&adb_for(&st, &serial)?, &check).map_err(adb_error_es)
+    })
+    .await
+}
+
+/// Abre en el móvil la pantalla de Ajustes de la diapositiva (no cambia nada en él). `package`
+/// solo para las diapositivas de la guía de las 4 reglas, con una app de `manual_rules` o una del
+/// plan del paso 7 que ya está hecha.
+#[tauri::command]
+pub async fn open_slide(
+    app: AppHandle,
+    guide_id: String,
+    slide: usize,
+    package: Option<String>,
+) -> Result<(), String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::PhoneSettings);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        let open = slide_of(&st, profile, &guide_id, slide)?
+            .open
+            .ok_or("Esta diapositiva no abre ninguna pantalla del móvil.")?;
+        let mut allowed = BTreeSet::new();
+        if package.is_some() && guide_id == PACKAGE_SLIDE_GUIDE {
+            let catalog = catalog_of(profile)?;
+            let journal = open_journal(&st, &serial)?;
+            allowed.extend(notif::manual_rules(&journal).into_iter().map(|r| r.package));
+            // Las apps que ya estaban bien antes de Globbie no dejan línea en el historial.
+            let current = read_snapshot(&st, &serial, &original)?;
+            allowed.extend(
+                plan_notifications(profile, &catalog, &current, level(&st))
+                    .rows
+                    .into_iter()
+                    .filter(|r| r.done)
+                    .map(|r| r.package),
+            );
+        }
+        let open = resolve_open(&guide_id, &open, package, &allowed)?;
+        open_on_phone(&adb_for(&st, &serial)?, &open)
     })
     .await
 }
@@ -851,23 +2065,29 @@ mod tests {
         let st = ToolchainState::UpToDate(c.clone());
         // Licencia nunca aceptada, o sin texto (índice caído): no importa, no se descarga.
         assert_eq!(
-            install_plan(&st, Some("Licencia"), None),
-            InstallPlan::UseExisting(c.clone())
+            toolchain_plan(&st, Some("Licencia"), None),
+            ToolchainPlan::UseExisting(c.clone())
         );
-        assert_eq!(install_plan(&st, None, None), InstallPlan::UseExisting(c));
+        assert_eq!(
+            toolchain_plan(&st, None, None),
+            ToolchainPlan::UseExisting(c)
+        );
     }
 
     #[test]
     fn latest_unknown_uses_existing_and_never_downloads() {
         let c = cand("/a/adb", AdbSource::AndroidStudio, Some(v(35, 0, 2)));
         let st = ToolchainState::LatestUnknown(c.clone());
-        assert_eq!(install_plan(&st, None, None), InstallPlan::UseExisting(c));
+        assert_eq!(
+            toolchain_plan(&st, None, None),
+            ToolchainPlan::UseExisting(c)
+        );
         let text = "Licencia";
         let sha = license_sha256(text);
         let unversioned = ToolchainState::LatestUnknown(cand("/b/adb", AdbSource::Path, None));
         assert!(matches!(
-            install_plan(&unversioned, Some(text), Some(&sha)),
-            InstallPlan::Refuse(_)
+            toolchain_plan(&unversioned, Some(text), Some(&sha)),
+            ToolchainPlan::Refuse(_)
         ));
     }
 
@@ -881,20 +2101,20 @@ mod tests {
         };
         for st in [ToolchainState::Missing, outdated] {
             assert_eq!(
-                install_plan(&st, None, Some(&sha)),
-                InstallPlan::Refuse(NO_LICENSE.into())
+                toolchain_plan(&st, None, Some(&sha)),
+                ToolchainPlan::Refuse(NO_LICENSE.into())
             );
             assert_eq!(
-                install_plan(&st, Some(text), None),
-                InstallPlan::Refuse(NOT_ACCEPTED.into())
+                toolchain_plan(&st, Some(text), None),
+                ToolchainPlan::Refuse(NOT_ACCEPTED.into())
             );
             assert_eq!(
-                install_plan(&st, Some(text), Some("otro")),
-                InstallPlan::Refuse(NOT_ACCEPTED.into())
+                toolchain_plan(&st, Some(text), Some("otro")),
+                ToolchainPlan::Refuse(NOT_ACCEPTED.into())
             );
             assert_eq!(
-                install_plan(&st, Some(text), Some(&sha)),
-                InstallPlan::Download
+                toolchain_plan(&st, Some(text), Some(&sha)),
+                ToolchainPlan::Download
             );
         }
     }
@@ -954,12 +2174,20 @@ mod tests {
     const TIER1: &str = "android.autoinstalls.config.samsung";
     const TIER3: &str = "com.google.android.apps.maps";
 
-    fn samsung() -> Profile {
-        load_profiles(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../profiles"))
+    /// Perfil empaquetado `id`; la ruta se arma tramo a tramo (también vale en Windows).
+    fn profile(id: &str) -> Profile {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("profiles");
+        load_profiles(&dir)
             .unwrap()
             .into_iter()
-            .find(|p| p.id == "samsung-oneui")
+            .find(|p| p.id == id)
             .unwrap()
+    }
+
+    fn samsung() -> Profile {
+        profile("samsung-oneui")
     }
 
     /// Copia mínima de un Samsung compatible con `installed` instalados.
@@ -1115,6 +2343,7 @@ mod tests {
             batches: vec![1],
             stopped,
             last_postcheck: pc,
+            layer3: None,
         }
     }
 
@@ -1231,7 +2460,7 @@ mod tests {
         let store = SessionStore::new(tmp.path().to_path_buf());
         let mut j = Journal::open(&store, SERIAL).unwrap();
         let nothing = Err(NOTHING_TO_RESTORE_ERROR.to_string());
-        assert_eq!(check_restore_target(&j, RestoreTarget::All), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::All, 0), nothing);
         j.record_change(&change(1, 1, done())).unwrap();
         j.record_change(&change(
             2,
@@ -1241,15 +2470,30 @@ mod tests {
         .unwrap();
         j.record_change(&change(3, 2, done())).unwrap();
         restore_ok(&mut j, 3);
-        assert_eq!(check_restore_target(&j, RestoreTarget::Change(99)), nothing);
-        assert_eq!(check_restore_target(&j, RestoreTarget::Change(2)), nothing);
-        assert_eq!(check_restore_target(&j, RestoreTarget::Change(3)), nothing);
-        assert_eq!(check_restore_target(&j, RestoreTarget::Batch(2)), nothing);
-        assert_eq!(check_restore_target(&j, RestoreTarget::Change(1)), Ok(()));
-        assert_eq!(check_restore_target(&j, RestoreTarget::Batch(1)), Ok(()));
-        assert_eq!(check_restore_target(&j, RestoreTarget::All), Ok(()));
+        assert_eq!(
+            check_restore_target(&j, RestoreTarget::Change(99), 0),
+            nothing
+        );
+        assert_eq!(
+            check_restore_target(&j, RestoreTarget::Change(2), 0),
+            nothing
+        );
+        assert_eq!(
+            check_restore_target(&j, RestoreTarget::Change(3), 0),
+            nothing
+        );
+        assert_eq!(
+            check_restore_target(&j, RestoreTarget::Batch(2), 0),
+            nothing
+        );
+        assert_eq!(
+            check_restore_target(&j, RestoreTarget::Change(1), 0),
+            Ok(())
+        );
+        assert_eq!(check_restore_target(&j, RestoreTarget::Batch(1), 0), Ok(()));
+        assert_eq!(check_restore_target(&j, RestoreTarget::All, 0), Ok(()));
         restore_ok(&mut j, 1);
-        assert_eq!(check_restore_target(&j, RestoreTarget::All), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::All, 0), nothing);
     }
 
     #[test]
@@ -1275,6 +2519,127 @@ mod tests {
             .collect();
         assert_eq!(ids, vec![(1, false), (2, true)]);
         assert_eq!(view.items[0].entry.status, done());
+    }
+
+    fn alert(journal: &mut Journal, batch: u64) {
+        journal
+            .record_alert(&globbie_core::journal::AlertEntry {
+                batch,
+                ts: "2026-12-13T10:30:00Z".into(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn writes_are_refused_while_a_red_alert_is_unresolved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut j = Journal::open(&store, SERIAL).unwrap();
+        j.record_change(&change(1, 1, done())).unwrap();
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        alert(&mut j, 1);
+        // Tras cerrar y volver a abrir la app sigue igual: lo dice el historial, no la memoria.
+        assert_eq!(
+            journal_for_writing(&store, SERIAL).err(),
+            Some(ALERT_UNRESOLVED_ERROR.to_string())
+        );
+        assert_eq!(history_view(&j).alert, Some(1));
+        // Restaurar sigue permitido; con lo del lote restaurado ya se puede escribir.
+        restore_ok(&mut j, 1);
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        assert_eq!(history_view(&j).alert, None);
+    }
+
+    /// Cada orden que escribe en el móvil (o marca un paso) abre el historial con
+    /// `journal_for_writing`, que se niega con una alerta roja sin resolver.
+    #[test]
+    fn every_write_command_checks_for_an_unresolved_alert() {
+        // En Windows el checkout puede traer CRLF.
+        let src = include_str!("commands.rs").replace("\r\n", "\n");
+        for command in [
+            "apply_blocking",
+            "phone_uninstall_start",
+            "install_apps",
+            "install_dropped",
+            "set_keyboard",
+            "apply_bypass",
+            "apply_notifications",
+            "mark_step",
+        ] {
+            let start = src
+                .find(&format!("fn {command}("))
+                .unwrap_or_else(|| panic!("{command}"));
+            let body = &src[start..];
+            let end = body.find("\n}\n").unwrap();
+            assert!(
+                body[..end].contains("journal_for_writing("),
+                "{command} no mira la alerta roja"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clean_restore_all_forgets_the_step_marks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let marked = || {
+            update_progress_in(&store, &lock, SERIAL, |p| {
+                p.steps.insert(StepId::InstallApps, StepMark::Done);
+                p.steps.insert(StepId::Debloat, StepMark::Done);
+                p.keyboard_chosen = true;
+                p.guides_done.insert("tts-voz-google".into());
+            })
+            .unwrap();
+        };
+        let clean = RestoreOutcome {
+            restored: vec!["a".into()],
+            failed: vec![],
+            postcheck: Some(PostCheck { problems: vec![] }),
+            stopped: None,
+        };
+        let dirty = RestoreOutcome {
+            failed: vec![("b".into(), "no volvió".into())],
+            ..clean.clone()
+        };
+        marked();
+        // Solo un lote, o «todo» con algo que no volvió: se queda como estaba.
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::Batch(1), &clean);
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::All, &dirty);
+        let p = load_progress(&store, SERIAL);
+        assert_eq!(p.steps.len(), 2);
+        assert!(p.keyboard_chosen);
+        // «Todo» limpio: se empieza de nuevo por el paso 4.
+        forget_steps_after_restore(&store, &lock, SERIAL, RestoreTarget::All, &clean);
+        let p = load_progress(&store, SERIAL);
+        assert!(p.steps.is_empty() && p.guides_done.is_empty() && !p.keyboard_chosen);
+    }
+
+    /// El progreso que deja `mark_step(debloat, done)` es el que la interfaz usa para reanudar
+    /// (ui/src/state/fixtures/progress-debloat-done.json, en store.test.ts).
+    #[test]
+    fn the_cleanup_step_can_be_marked_done_and_resumed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let j = Journal::open(&store, SERIAL).unwrap();
+        let state = StepState {
+            gate: debloat::debloat_gate(&j),
+            not_needed: false,
+        };
+        assert_eq!(check_mark(StepMark::Done, &state), Ok(()));
+        let mut got = update_progress_in(&store, &lock, SERIAL, |p| {
+            p.steps.insert(StepId::InstallApps, StepMark::Done);
+            p.steps.insert(StepId::InstallerBypass, StepMark::Done);
+            p.steps.insert(StepId::Debloat, StepMark::Done);
+        })
+        .unwrap();
+        got.updated = String::new();
+        let fixture: DeviceProgress = serde_json::from_str(include_str!(
+            "../../ui/src/state/fixtures/progress-debloat-done.json"
+        ))
+        .unwrap();
+        assert_eq!(got, fixture);
     }
 
     #[test]
@@ -1341,5 +2706,828 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    // ---- Desinstalar en el móvil (apps de /data/preload) --------------------------------
+
+    #[test]
+    fn only_the_plan_can_start_a_phone_uninstall() {
+        let profile = profile("vivo-originos7");
+        let mut snap = snapshot(&["com.taobao.taobao", "com.vivo.epm", "com.vivo.pem"]);
+        snap.profile_match = MatchResult::Supported {
+            profile_id: "vivo-originos7".into(),
+            tested: false,
+        };
+        let ctx = WriteContext {
+            profile: &profile,
+            current: &snap,
+            original: Some(&snap),
+        };
+        let plan = plan_debloat(&ctx, Level::Novato);
+        assert_eq!(check_phone_selection(&plan, "com.taobao.taobao"), Ok(()));
+        // Se quita por ADB, es intocable, no está en el perfil o no está instalada.
+        for pkg in [
+            "com.vivo.epm",
+            "com.vivo.pem",
+            "com.example.cualquiera",
+            "com.vivo.vhome",
+        ] {
+            assert_eq!(
+                check_phone_selection(&plan, pkg),
+                Err(NOT_IN_PLAN_ERROR.to_string()),
+                "{pkg}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_round_baseline_is_taken_once_and_used_by_the_postcheck() {
+        let slot = Mutex::new(None);
+        let mut captures = 0;
+        for log in ["crash viejo", "crash nuevo"] {
+            ensure_phone_baseline(&slot, || {
+                captures += 1;
+                Ok(log.to_string())
+            })
+            .unwrap();
+        }
+        // Solo cuenta la de la primera app de la tanda.
+        assert_eq!(captures, 1);
+        assert_eq!(take_phone_baseline(&slot, "de la copia"), "crash viejo");
+        // Acabada la tanda, la siguiente empieza con la suya; sin ella, la de la copia.
+        assert_eq!(take_phone_baseline(&slot, "de la copia"), "de la copia");
+        // Si no se puede leer el móvil, no se guarda nada.
+        let err = ensure_phone_baseline(&slot, || Err(DebloatError::DeviceLost));
+        assert_eq!(err, Err(DebloatError::DeviceLost));
+        assert!(slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn the_ui_recognizes_a_journal_failure_inside_the_round() {
+        let msg = phone_error_es(DebloatError::JournalFailed("disco lleno".into()));
+        assert!(msg.starts_with(JOURNAL_FAILED_PREFIX), "{msg}");
+        let api_ts = include_str!("../../ui/src/api.ts");
+        assert!(api_ts.contains(&format!(
+            r#"export const JOURNAL_FAILED_PREFIX = "{JOURNAL_FAILED_PREFIX}";"#
+        )));
+    }
+
+    #[test]
+    fn phone_errors_use_the_texts_the_ui_knows() {
+        assert!(phone_error_es(DebloatError::DeviceLost).starts_with(DEVICE_LOST_PREFIX));
+        assert!(phone_error_es(DebloatError::WrongDevice).starts_with(DEVICE_LOST_PREFIX));
+        assert_eq!(
+            phone_error_es(DebloatError::Failed("sin ventana".into())),
+            "sin ventana"
+        );
+        assert!(phone_error_es(DebloatError::Rejected(
+            globbie_core::safety::Rejection::Untouchable
+        ))
+        .contains("vital"));
+    }
+
+    // ---- Pasos 4, 5, 7 y 8 ------------------------------------------------------------
+
+    use globbie_core::bypass::{BypassOutcome, Gate};
+    use globbie_core::catalog::parse_catalog;
+    use globbie_core::install_apps::{plan_install, InstallResult, KeyboardChoice};
+    use globbie_core::journal::{InstallEntry, TweakEntry, TweakStatus};
+    use globbie_core::notifications::{plan_notifications, ManualRules};
+    use globbie_core::profiles::OpenOnPhone;
+    use globbie_core::progress::StepMark;
+    use globbie_core::tweaks::{Tweak, TweakOutcome, TweakResult, TweakState};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn vivo() -> Profile {
+        profile("vivo-originos7")
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        pkgs(list)
+    }
+
+    #[test]
+    fn install_apps_rejects_two_call_recorders() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let snap = snapshot(&[]);
+        let plan = plan_install(&catalog, &snap, Level::Avanzado);
+        // Una grabadora sola vale; las dos a la vez, no.
+        assert_eq!(
+            check_install_ids(&catalog, &plan, &ids(&["shizucallrecorder"])),
+            Ok(())
+        );
+        assert_eq!(
+            check_install_ids(&catalog, &plan, &ids(&["callvault"])),
+            Ok(())
+        );
+        assert_eq!(
+            check_install_ids(&catalog, &plan, &ids(&["shizucallrecorder", "callvault"])),
+            Err(EXCLUSIVE_ERROR.to_string())
+        );
+        // Con otras apps de por medio también.
+        assert_eq!(
+            check_install_ids(
+                &catalog,
+                &plan,
+                &ids(&["solcube", "callvault", "pluck", "shizucallrecorder"])
+            ),
+            Err(EXCLUSIVE_ERROR.to_string())
+        );
+        // Repetir la misma no es una segunda grabadora.
+        assert_eq!(
+            check_install_ids(&catalog, &plan, &ids(&["callvault", "callvault"])),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn install_apps_only_accepts_ids_of_the_levels_plan() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let snap = snapshot(&[]);
+        let novato = plan_install(&catalog, &snap, Level::Novato);
+        let not_in_plan = Err(NOT_IN_PLAN_ERROR.to_string());
+        assert_eq!(
+            check_install_ids(&catalog, &novato, &ids(&["solcube", "shevery"])),
+            Ok(())
+        );
+        // CallVault es solo de Avanzado; ShizuCallRecorder, de Intermedio.
+        for id in ["callvault", "shizucallrecorder", "no-existe"] {
+            assert_eq!(
+                check_install_ids(&catalog, &novato, &ids(&[id])),
+                not_in_plan,
+                "{id}"
+            );
+        }
+        let intermedio = plan_install(&catalog, &snap, Level::Intermedio);
+        assert_eq!(
+            check_install_ids(&catalog, &intermedio, &ids(&["shizucallrecorder"])),
+            Ok(())
+        );
+        assert_eq!(
+            check_install_ids(&catalog, &intermedio, &ids(&["callvault"])),
+            not_in_plan
+        );
+        // Una app de Google está en el plan, pero no se descarga: no se pide a `install_apps`.
+        let google = catalog
+            .google
+            .iter()
+            .find(|a| a.package != "com.google.android.gms");
+        let google = google.expect("el catálogo de Vivo trae apps de Google");
+        assert_eq!(
+            check_install_ids(&catalog, &novato, &ids(&[google.id.as_str()])),
+            not_in_plan
+        );
+    }
+
+    #[test]
+    fn novato_cannot_add_extra_notification_apps() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let candidate = vivo.settings.default_pem_whitelist_candidates[0].clone();
+        let snap = snapshot(&[candidate.as_str()]);
+        let extra: BTreeSet<String> = ["com.example.extra".to_string()].into();
+
+        let novato = plan_notifications(&vivo, &catalog, &snap, Level::Novato);
+        assert!(!novato.extra_allowed);
+        assert!(novato.rows.iter().any(|r| r.package == candidate));
+        assert_eq!(
+            check_notif_packages(&novato, &extra, std::slice::from_ref(&candidate)),
+            Ok(())
+        );
+        assert_eq!(
+            check_notif_packages(
+                &novato,
+                &extra,
+                &[candidate.clone(), "com.example.extra".into()]
+            ),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+
+        let intermedio = plan_notifications(&vivo, &catalog, &snap, Level::Intermedio);
+        assert_eq!(
+            check_notif_packages(&intermedio, &extra, &["com.example.extra".into()]),
+            Ok(())
+        );
+        // Ni siquiera en Avanzado vale una app que no está instalada como de terceros.
+        assert_eq!(
+            check_notif_packages(&intermedio, &extra, &["com.example.otra".into()]),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+    }
+
+    fn state(open: bool, not_needed: bool) -> StepState {
+        StepState {
+            gate: Gate {
+                open,
+                reasons: if open {
+                    vec![]
+                } else {
+                    vec!["Falta algo.".into()]
+                },
+            },
+            not_needed,
+        }
+    }
+
+    #[test]
+    fn mark_step_requires_open_gate() {
+        // Hecho: solo con la puerta abierta.
+        assert_eq!(check_mark(StepMark::Done, &state(true, false)), Ok(()));
+        assert_eq!(check_mark(StepMark::Done, &state(true, true)), Ok(()));
+        assert_eq!(
+            check_mark(StepMark::Done, &state(false, false)),
+            Err(STEP_NOT_READY_ERROR.to_string())
+        );
+        // Omitido: solo si el paso no hace falta (puerta abierta y nada que hacer).
+        assert_eq!(check_mark(StepMark::Skipped, &state(true, true)), Ok(()));
+        assert_eq!(
+            check_mark(StepMark::Skipped, &state(true, false)),
+            Err(SKIP_NOT_ALLOWED_ERROR.to_string())
+        );
+        assert_eq!(
+            check_mark(StepMark::Skipped, &state(false, false)),
+            Err(SKIP_NOT_ALLOWED_ERROR.to_string())
+        );
+        // Una puerta cerrada nunca deja marcar, aunque el paso «no haga falta».
+        assert_eq!(
+            check_mark(StepMark::Skipped, &state(false, true)),
+            Err(SKIP_NOT_ALLOWED_ERROR.to_string())
+        );
+        assert_eq!(
+            check_mark(StepMark::Done, &state(false, true)),
+            Err(STEP_NOT_READY_ERROR.to_string())
+        );
+    }
+
+    #[test]
+    fn only_steps_4_to_8_have_a_gate() {
+        for step in [
+            StepId::InstallApps,
+            StepId::InstallerBypass,
+            StepId::Debloat,
+            StepId::Notifications,
+            StepId::PhoneSettings,
+        ] {
+            assert!(has_gate(step), "{step:?}");
+        }
+        for step in [
+            StepId::PreparePc,
+            StepId::Connect,
+            StepId::Backup,
+            StepId::Report,
+        ] {
+            assert!(!has_gate(step), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_priority_1_app_closes_the_install_gate_until_it_is_fixed() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let mut last: BTreeMap<String, InstallResult> = BTreeMap::new();
+        let installed: BTreeSet<String> = BTreeSet::new();
+        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+
+        last.insert("solcube".into(), InstallResult::NotConfirmedOnPhone);
+        // `canta` es de prioridad 2 y `callvault` opcional: no cuentan.
+        last.insert("canta".into(), InstallResult::Failed("x".into()));
+        last.insert("callvault".into(), InstallResult::Failed("x".into()));
+        last.insert("hail".into(), InstallResult::UserRestricted);
+        let reasons = unexplained_failures(&catalog, &last, &installed);
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(
+            reasons[0].contains(
+                &catalog
+                    .github
+                    .iter()
+                    .find(|a| a.id == "solcube")
+                    .unwrap()
+                    .name
+            ),
+            "{reasons:?}"
+        );
+        assert!(
+            reasons[0].contains("Sin confirmar en el móvil"),
+            "{reasons:?}"
+        );
+
+        // Si la app acabó instalada por otro lado, ya no frena.
+        let solcube = catalog.github.iter().find(|a| a.id == "solcube").unwrap();
+        let now: BTreeSet<String> = [solcube.package.clone()].into();
+        assert!(unexplained_failures(&catalog, &last, &now).is_empty());
+
+        // Un reintento que sale bien lo despeja.
+        last.insert("solcube".into(), InstallResult::Installed);
+        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+        last.insert("solcube".into(), InstallResult::AlreadyInstalled);
+        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+    }
+
+    #[test]
+    fn the_phone_settings_gate_opens_when_every_guide_is_confirmed() {
+        let guides = vec![
+            ("uno".to_string(), "Guía uno".to_string()),
+            ("dos".to_string(), "Guía dos".to_string()),
+        ];
+        let mut done: BTreeSet<String> = BTreeSet::new();
+        let g = phone_settings_gate(&guides, &done);
+        assert!(!g.open);
+        assert_eq!(g.reasons.len(), 2);
+        assert!(g.reasons[0].contains("Guía uno"), "{:?}", g.reasons);
+        done.insert("uno".into());
+        done.insert("otra-que-no-es-de-este-perfil".into());
+        let g = phone_settings_gate(&guides, &done);
+        assert!(!g.open);
+        assert_eq!(g.reasons.len(), 1);
+        done.insert("dos".into());
+        assert!(phone_settings_gate(&guides, &done).open);
+        // Sin guías (Samsung) no hay nada que confirmar.
+        assert!(phone_settings_gate(&[], &BTreeSet::new()).open);
+    }
+
+    fn open(action: &str, package: Option<&str>) -> OpenOnPhone {
+        OpenOnPhone {
+            action: action.into(),
+            package: package.map(str::to_string),
+        }
+    }
+
+    const DETAILS: &str = "android.settings.APPLICATION_DETAILS_SETTINGS";
+
+    #[test]
+    fn open_slide_takes_a_package_only_for_the_notification_rules_guide() {
+        let allowed: BTreeSet<String> = ["com.example.app".to_string()].into();
+        let details = open(DETAILS, None);
+        // Con una app de la lista, se abre su ficha.
+        assert_eq!(
+            resolve_open(
+                "reglas-notificaciones",
+                &details,
+                Some("com.example.app".into()),
+                &allowed
+            ),
+            Ok(open(DETAILS, Some("com.example.app")))
+        );
+        // Una app que no es de la lista, no.
+        assert_eq!(
+            resolve_open(
+                "reglas-notificaciones",
+                &details,
+                Some("com.example.otra".into()),
+                &allowed
+            ),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+        // Sin elegir app, esa pantalla no se puede abrir.
+        assert!(resolve_open("reglas-notificaciones", &details, None, &allowed).is_err());
+        // En cualquier otra guía, un paquete es un error y la diapositiva se abre tal cual.
+        assert!(resolve_open(
+            "launcher",
+            &details,
+            Some("com.example.app".into()),
+            &allowed
+        )
+        .is_err());
+        let home = open("android.settings.HOME_SETTINGS", None);
+        assert!(resolve_open(
+            "reglas-notificaciones",
+            &home,
+            Some("com.example.app".into()),
+            &allowed
+        )
+        .is_err());
+        assert_eq!(resolve_open("launcher", &home, None, &allowed), Ok(home));
+        // Una diapositiva con su propio paquete no admite otro.
+        let fixed = open(DETAILS, Some("com.android.settings"));
+        assert!(resolve_open(
+            "reglas-notificaciones",
+            &fixed,
+            Some("com.example.app".into()),
+            &allowed
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn manual_rules_get_names_from_the_catalog_or_fall_back_to_the_package() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let known = catalog.github[0].clone();
+        let rules = vec![
+            ManualRules {
+                package: known.package.clone(),
+                name: None,
+            },
+            ManualRules {
+                package: "com.example.desconocida".into(),
+                name: None,
+            },
+            ManualRules {
+                package: "com.example.con.nombre".into(),
+                name: Some("Ya tenía".into()),
+            },
+        ];
+        let named = name_rules(rules, &catalog);
+        assert_eq!(named[0].name.as_deref(), Some(known.name.as_str()));
+        assert_eq!(named[1].name.as_deref(), Some("com.example.desconocida"));
+        assert_eq!(named[2].name.as_deref(), Some("Ya tenía"));
+    }
+
+    fn choice(id: &str) -> KeyboardChoice {
+        KeyboardChoice {
+            id: id.into(),
+            label: id.into(),
+            official: false,
+            is_default: false,
+        }
+    }
+
+    #[test]
+    fn set_keyboard_only_with_ids_of_the_choices() {
+        let choices = vec![choice(
+            "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME",
+        )];
+        assert_eq!(
+            check_keyboard(
+                &choices,
+                "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_keyboard(&choices, "com.malo/.Ime"),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+        assert_eq!(
+            check_keyboard(&[], "x/.y"),
+            Err(NOT_IN_PLAN_ERROR.to_string())
+        );
+    }
+
+    fn outcome_of(results: Vec<(Tweak, TweakResult)>) -> TweakOutcome {
+        TweakOutcome {
+            results,
+            batches: vec![1],
+            stopped: None,
+            last_postcheck: None,
+        }
+    }
+
+    #[test]
+    fn the_bypass_postcheck_is_the_one_of_the_last_phase_that_ran() {
+        let red = PostCheck {
+            problems: vec![globbie_core::safety::Problem::SystemUiDown],
+        };
+        let freeze = |stopped: Option<StopReason>, pc: Option<PostCheck>| ApplyOutcome {
+            results: Vec::new(),
+            batches: vec![1],
+            stopped,
+            last_postcheck: pc,
+            layer3: None,
+        };
+        let tweaks = |stopped: Option<StopReason>, pc: Option<PostCheck>| TweakOutcome {
+            results: Vec::new(),
+            batches: vec![1],
+            stopped,
+            last_postcheck: pc,
+        };
+        // Todo salió: manda la comprobación de los ajustes (la última fase).
+        let out = BypassOutcome {
+            tweaks: tweaks(None, Some(clean())),
+            freeze: Some(freeze(None, Some(clean()))),
+        };
+        assert_eq!(bypass_check(&out), (None, Some(&clean())));
+        // Se paró el congelado con alerta roja: manda la suya, no la limpia de antes.
+        let out = BypassOutcome {
+            tweaks: tweaks(None, Some(clean())),
+            freeze: Some(freeze(
+                Some(StopReason::RedAlert(red.clone())),
+                Some(red.clone()),
+            )),
+        };
+        let (stopped, checked) = bypass_check(&out);
+        assert!(matches!(stopped, Some(StopReason::RedAlert(_))));
+        assert_eq!(checked, Some(&red));
+        // Se paró en los ajustes del verificador: no hubo congelado.
+        let out = BypassOutcome {
+            tweaks: tweaks(Some(StopReason::DeviceLost), None),
+            freeze: None,
+        };
+        assert_eq!(bypass_check(&out), (Some(&StopReason::DeviceLost), None));
+        // Sin nada que escribir no hay comprobación nueva.
+        let out = BypassOutcome {
+            tweaks: tweaks(None, None),
+            freeze: None,
+        };
+        assert_eq!(bypass_check(&out), (None, None));
+    }
+
+    fn tweak_entry(id: u64, status: TweakStatus) -> TweakEntry {
+        TweakEntry {
+            id,
+            batch: 1,
+            ts: "2026-12-14T10:00:00Z".into(),
+            session: "20261214-100000".into(),
+            step: StepId::Notifications,
+            tweak: Tweak::DozeAllow {
+                package: "com.example.app".into(),
+            },
+            original: TweakState::Doze { whitelisted: false },
+            status,
+        }
+    }
+
+    #[test]
+    fn history_lists_tweaks_with_their_label_and_whether_they_were_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut j = Journal::open(&store, SERIAL).unwrap();
+        j.record_change(&change(1, 1, done())).unwrap();
+        j.record_tweak(&tweak_entry(2, TweakStatus::Pending))
+            .unwrap();
+        j.record_tweak(&tweak_entry(2, TweakStatus::Done)).unwrap();
+        j.record_tweak(&tweak_entry(3, TweakStatus::Done)).unwrap();
+        restore_ok(&mut j, 3);
+
+        let view = history_view(&Journal::open(&store, SERIAL).unwrap());
+        assert_eq!(view.items.len(), 1);
+        let rows: Vec<(u64, bool)> = view
+            .tweaks
+            .iter()
+            .map(|t| (t.entry.id, t.restored))
+            .collect();
+        assert_eq!(rows, vec![(2, false), (3, true)]);
+        assert_eq!(view.tweaks[0].entry.status, TweakStatus::Done);
+        assert_eq!(view.tweaks[0].label, view.tweaks[0].entry.tweak.label_es());
+        assert!(
+            view.tweaks[0].label.contains("com.example.app"),
+            "{}",
+            view.tweaks[0].label
+        );
+    }
+
+    fn install_entry(id: u64, package: &str) -> InstallEntry {
+        InstallEntry {
+            id,
+            ts: "2026-12-14T10:00:00Z".into(),
+            session: "20261214-100000".into(),
+            package: package.into(),
+            source: "github:herrkaizer/SolCube".into(),
+            version: Some("v1".into()),
+            batch: None,
+        }
+    }
+
+    fn uninstall_call(pkg: &str) -> String {
+        format!("adb -s {SERIAL} shell pm uninstall --user 0 {pkg}")
+    }
+
+    /// Móvil que responde a lo que `restore` lee: el único conectado es `SERIAL` y `pkg` está
+    /// instalado hasta que se desinstala.
+    fn script_restore_phone(r: &globbie_core::runner::FakeRunner, pkg: &str) {
+        let key = |args: &str| format!("adb -s {SERIAL} shell {args}");
+        r.on_ok(
+            &format!("adb -s {SERIAL} devices -l"),
+            &format!("List of devices attached\n{SERIAL}            device usb:1-1 product:p model:M device:d transport_id:1\n"),
+        );
+        r.on_ok(&key("logcat -d -b crash"), "");
+        r.on_ok(
+            &key(&format!("pm list packages {pkg}")),
+            &format!("package:{pkg}\n"),
+        );
+        r.on_ok(&key(&format!("pm list packages {pkg}")), "");
+        r.on_ok(&key(&format!("pm list packages -d {pkg}")), "");
+        r.on_ok(&key(&format!("pm uninstall --user 0 {pkg}")), "Success\n");
+    }
+
+    #[test]
+    fn an_install_only_red_alert_blocks_writes_until_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut journal = Journal::open(&store, SERIAL).unwrap();
+        let pkg = "com.herrkaizer.solcube";
+        journal
+            .record_install(&InstallEntry {
+                batch: Some(1),
+                ..install_entry(1, pkg)
+            })
+            .unwrap();
+        alert(&mut journal, 1);
+        // Lo dice el historial en disco: también tras cerrar y abrir la app (y para mark_step,
+        // que pasa por aquí).
+        assert_eq!(
+            journal_for_writing(&store, SERIAL).err(),
+            Some(ALERT_UNRESOLVED_ERROR.to_string())
+        );
+        assert_eq!(
+            history_view(&Journal::open(&store, SERIAL).unwrap()).alert,
+            Some(1)
+        );
+
+        // «Restaurar todo» desde la parada, sin la casilla, quita esa app y resuelve la alerta.
+        let profile = vivo();
+        let original = snapshot(&[]);
+        let runner = globbie_core::runner::FakeRunner::new();
+        let adb = Adb::new(&runner, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        script_restore_phone(&runner, pkg);
+        let out = restore_with(
+            &adb,
+            &profile,
+            &original,
+            &mut journal,
+            RestoreTarget::All,
+            false,
+        )
+        .unwrap();
+        assert_eq!(out.restored, [pkg]);
+        assert!(runner.calls().iter().any(|c| c == &uninstall_call(pkg)));
+        assert!(journal_for_writing(&store, SERIAL).is_ok());
+        assert_eq!(history_view(&journal).alert, None);
+    }
+
+    #[test]
+    fn restore_passes_uninstall_installed_flag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let mut journal = Journal::open(&store, SERIAL).unwrap();
+        journal
+            .record_install(&install_entry(1, "com.herrkaizer.solcube"))
+            .unwrap();
+        let profile = vivo();
+        let original = snapshot(&[]);
+        let runner = globbie_core::runner::FakeRunner::new();
+        let adb = Adb::new(&runner, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+
+        // Sin la casilla, un historial de solo instalaciones no tiene nada que restaurar.
+        let err = restore_with(
+            &adb,
+            &profile,
+            &original,
+            &mut journal,
+            RestoreTarget::All,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(err, NOTHING_TO_RESTORE_ERROR);
+        assert!(runner.calls().is_empty(), "{:?}", runner.calls());
+
+        // Con la casilla sí: se desinstala la app instalada por Globbie.
+        script_restore_phone(&runner, "com.herrkaizer.solcube");
+        let out = restore_with(
+            &adb,
+            &profile,
+            &original,
+            &mut journal,
+            RestoreTarget::All,
+            true,
+        )
+        .unwrap();
+        assert!(
+            runner
+                .calls()
+                .iter()
+                .any(|c| c == &uninstall_call("com.herrkaizer.solcube")),
+            "{:?} {:?}",
+            runner.calls(),
+            out
+        );
+
+        // La casilla solo vale para «Restaurar todo».
+        let err = restore_with(
+            &adb,
+            &profile,
+            &original,
+            &mut journal,
+            RestoreTarget::Change(1),
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(err, NOTHING_TO_RESTORE_ERROR);
+    }
+
+    #[test]
+    fn restore_targets_count_installs_only_when_asked_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let j = Journal::open(&store, SERIAL).unwrap();
+        let nothing = Err(NOTHING_TO_RESTORE_ERROR.to_string());
+        assert_eq!(check_restore_target(&j, RestoreTarget::All, 0), nothing);
+        assert_eq!(check_restore_target(&j, RestoreTarget::All, 2), Ok(()));
+    }
+
+    /// Contrato con la interfaz: cada orden nueva tiene su envoltorio tipado en ui/src/api.ts
+    /// y los textos de error que reconoce la interfaz coinciden.
+    #[test]
+    fn the_ui_wraps_every_step_command_and_error() {
+        let api_ts = include_str!("../../ui/src/api.ts");
+        for command in [
+            "install_plan",
+            "install_apps",
+            "install_dropped",
+            "open_play_store",
+            "package_installed",
+            "keyboard_choices",
+            "set_keyboard",
+            "bypass_plan",
+            "apply_bypass",
+            "notifications_plan",
+            "apply_notifications",
+            "manual_rules",
+            "phone_settings_guides",
+            "step_gate",
+            "get_progress",
+            "mark_step",
+            "confirm_guide",
+            "run_slide_check",
+            "open_slide",
+            "restore_changes",
+            "phone_uninstall_start",
+            "phone_uninstall_poll",
+            "phone_uninstall_finish",
+            "phone_uninstall_postcheck",
+        ] {
+            assert!(api_ts.contains(&format!("\"{command}\"")), "{command}");
+        }
+        for (name, text) in [
+            ("EXCLUSIVE_ERROR", EXCLUSIVE_ERROR),
+            ("STEP_NOT_READY_ERROR", STEP_NOT_READY_ERROR),
+            ("SKIP_NOT_ALLOWED_ERROR", SKIP_NOT_ALLOWED_ERROR),
+            ("ALERT_UNRESOLVED_ERROR", ALERT_UNRESOLVED_ERROR),
+        ] {
+            assert!(
+                api_ts.contains(&format!(r#"export const {name} = "{text}";"#)),
+                "{name}"
+            );
+        }
+        // El avance de instalar apps (paso 4) tiene su propio evento: el de adb (paso 1) es otro.
+        assert!(api_ts.contains(r#"listen<AppInstallProgress>("app-install-progress""#));
+        assert!(include_str!("commands.rs").contains(r#"emit("app-install-progress", p)"#));
+    }
+
+    #[test]
+    fn a_rejected_keyboard_still_records_the_choice_and_keeps_step_4_closed() {
+        use globbie_core::safety::Rejection;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let lock = Mutex::new(());
+        let id = "com.google.android.inputmethod.latin/.LatinIME";
+        let enable = Tweak::EnableIme { id: id.into() };
+        let set = Tweak::DefaultIme { id: id.into() };
+        for second in [
+            TweakResult::Rejected(Rejection::ReadOnlyDevice),
+            TweakResult::Failed("el móvil no lo aceptó".into()),
+        ] {
+            let outcome = outcome_of(vec![
+                (enable.clone(), TweakResult::Applied),
+                (set.clone(), second),
+            ]);
+            let back = finish_set_keyboard(&store, &lock, SERIAL, outcome.clone());
+            assert_eq!(back, outcome, "no se pierde el resultado");
+            let progress = load_progress(&store, SERIAL);
+            assert!(progress.keyboard_chosen);
+
+            // La puerta del paso 4 mira el teclado predeterminado y sigue cerrada.
+            let r = globbie_core::runner::FakeRunner::new();
+            let key = |a: &str| format!("adb -s {SERIAL} shell {a}");
+            for pkg in ["com.rosan.installer.x.revived", "com.hamondev.shevery"] {
+                r.on_ok(
+                    &key(&format!("pm list packages {pkg}")),
+                    &format!("package:{pkg}\n"),
+                );
+                r.on_ok(&key(&format!("pm list packages -d {pkg}")), "");
+            }
+            r.on_ok(
+                &key("settings get secure default_input_method"),
+                "com.otro.teclado/.Ime\n",
+            );
+            let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+            let gate =
+                globbie_core::install_apps::install_gate(&adb, progress.keyboard_chosen).unwrap();
+            assert!(!gate.open);
+            assert!(
+                gate.reasons.iter().any(|m| m.contains("Gboard")),
+                "{:?}",
+                gate.reasons
+            );
+        }
+    }
+
+    #[test]
+    fn a_progress_save_error_does_not_lose_the_keyboard_outcome() {
+        let tmp = tempfile::tempdir().unwrap();
+        // La «carpeta» del móvil es un archivo: guardar progress.json falla.
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        std::fs::write(tmp.path().join("sessions"), "no soy una carpeta").unwrap();
+        let lock = Mutex::new(());
+        let outcome = outcome_of(vec![(
+            Tweak::DefaultIme { id: "a/.b".into() },
+            TweakResult::Applied,
+        )]);
+        assert_eq!(
+            finish_set_keyboard(&store, &lock, SERIAL, outcome.clone()),
+            outcome
+        );
     }
 }

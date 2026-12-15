@@ -269,7 +269,9 @@ fn device_facts(props: &BTreeMap<String, String>, profile: Option<&Profile>) -> 
         brand: prop(props, "ro.product.brand").to_string(),
         model: prop(props, "ro.product.model").to_string(),
         device: prop(props, "ro.product.device").to_string(),
-        market_name: non_empty(prop(props, "ro.product.marketname")),
+        // Vivo guarda el nombre comercial en su propia propiedad.
+        market_name: non_empty(prop(props, "ro.product.marketname"))
+            .or_else(|| non_empty(prop(props, "ro.vivo.market.name"))),
         android_release: prop(props, "ro.build.version.release").to_string(),
         sdk: prop(props, "ro.build.version.sdk").parse().unwrap_or(0),
         build_display: prop(props, "ro.build.display.id").to_string(),
@@ -635,8 +637,10 @@ mod tests {
         assert_eq!(s.device.brand, "vivo");
         assert_eq!(s.device.android_release, "17");
         assert_eq!(s.device.sdk, 37);
-        assert_eq!(s.device.rom_version.as_deref(), Some("7.0"));
-        assert_eq!(s.device.market_name.as_deref(), Some("X500 Pro Max"));
+        assert_eq!(s.device.rom_version.as_deref(), Some("OriginOS 7"));
+        assert_eq!(s.device.market_name.as_deref(), Some("vivo X500 Pro Max"));
+        assert_eq!(s.device.model, "V2602A");
+        assert_eq!(s.device.device, "PD2602");
         assert_eq!(s.device.abi, "arm64-v8a");
         assert!(matches!(s.profile_match, MatchResult::Supported { .. }));
         let af = s
@@ -647,7 +651,7 @@ mod tests {
         assert!(af.installed);
         assert_eq!(
             af.path.as_deref(),
-            Some("/system/app/VivoAppFilter/VivoAppFilter.apk")
+            Some("/system/app/AppFilter/AppFilter.apk")
         );
         let consent = s
             .settings
@@ -656,43 +660,41 @@ mod tests {
             .unwrap();
         assert_eq!(consent.namespace, Namespace::Secure);
         assert_eq!(consent.value, SettingValue::Absent);
-        assert!(s.packages.disabled.contains("com.vivo.weather"));
-        assert_eq!(
-            s.packages.uninstalled_user0.iter().collect::<Vec<_>>(),
-            vec!["com.vivo.removed.demo"]
-        );
+        // En el Vivo real los servicios de Google vienen desactivados de fábrica.
+        assert!(s.packages.disabled.contains("com.google.android.gms"));
+        assert!(s.packages.disabled.contains("com.google.android.gsf"));
+        assert!(s.packages.uninstalled_user0.is_empty());
         assert_eq!(s.ime_enabled.len(), 2);
         assert!(s
             .deviceidle_whitelist
-            .contains(&"org.mozilla.firefox".to_string()));
-        assert!(s.deviceidle_whitelist.contains(&"com.vivo.abe".to_string()));
-        assert!(s.crash_log.contains("FATAL EXCEPTION"));
+            .contains(&"com.google.android.gms".to_string()));
+        assert!(s
+            .deviceidle_whitelist
+            .contains(&"com.vivo.appfilter".to_string()));
+        assert!(s.crash_log.contains("beginning of crash"));
+        assert!(!s.crash_log.contains("FATAL EXCEPTION"));
         assert_eq!(
             s.settings_all.keys().collect::<Vec<_>>(),
             vec!["global", "secure", "system"]
         );
-        assert_eq!(s.settings_all["global"]["package_verifier_enable"], "1");
-        assert_eq!(
-            s.settings_all["global"]["captive_portal_https_url"],
-            "https://connectivitycheck.gstatic.com/generate_204?a=b"
-        );
-        assert_eq!(s.settings_all["secure"]["android_id"], "");
+        assert_eq!(s.settings_all["global"]["adb_enabled"], "1");
+        assert_eq!(s.settings_all["secure"]["install_non_market_apps"], "1");
         assert_eq!(s.settings_all["system"]["font_scale"], "1.0");
-        assert_eq!(s.package_paths.len(), 12);
+        assert_eq!(s.package_paths.len(), 558);
         assert_eq!(
-            s.package_paths["org.mozilla.firefox"],
-            "/data/app/~~Qx9_b2Lk3A==/org.mozilla.firefox-Zm9v==/base.apk"
+            s.package_paths["com.taobao.taobao"],
+            "/data/preload/com.taobao.taobao/Taobao.apk"
         );
         assert_eq!(
             s.package_paths["com.vivo.appfilter"],
-            "/system/app/VivoAppFilter/VivoAppFilter.apk"
+            "/system/app/AppFilter/AppFilter.apk"
         );
         let sum = s.summary(&profiles());
         // La interfaz liga la alerta pendiente al móvil por su serial.
         assert_eq!(sum.serial, s.serial);
-        assert_eq!(sum.package_count, 12);
-        assert_eq!(sum.disabled_count, 1);
-        assert_eq!(sum.third_party_count, 2);
+        assert_eq!(sum.package_count, 558);
+        assert_eq!(sum.disabled_count, 15);
+        assert_eq!(sum.third_party_count, 157);
         assert!(sum.untouchable_present > 0);
     }
 
@@ -705,13 +707,14 @@ mod tests {
             .iter()
             .find(|x| x.key == "package_verifier_enable")
             .unwrap();
-        assert_eq!(enable.value, SettingValue::Value("1".into()));
+        // El Vivo real responde «null»: el ajuste no existe.
+        assert_eq!(enable.value, SettingValue::Absent);
         let ime = s
             .settings
             .iter()
             .find(|x| x.key == "default_input_method")
             .unwrap();
-        assert!(matches!(&ime.value, SettingValue::Value(v) if v.starts_with("com.vivo.ime")));
+        assert!(matches!(&ime.value, SettingValue::Value(v) if v.starts_with("com.vivo.ai.ime")));
         let json = serde_json::to_value(consent_of(&s)).unwrap();
         assert_eq!(json["kind"], "absent");
     }
@@ -808,7 +811,7 @@ mod tests {
         assert!(r.calls().iter().all(|c| !c.contains("pm path")));
         assert!(r.calls().iter().all(|c| !c.contains("dumpsys package")));
         assert_eq!(s.settings_all.len(), 3);
-        assert_eq!(s.package_paths.len(), 12);
+        assert_eq!(s.package_paths.len(), 558);
     }
 
     #[test]
@@ -1014,13 +1017,13 @@ mod tests {
     }
 
     #[test]
-    fn summary_reports_writes_allowed_for_a57() {
+    fn summary_reports_writes_allowed_for_confirmed_models() {
         let a57 = a57_snapshot().summary(&profiles());
         assert!(a57.writes_allowed);
-        // El perfil de Vivo no tiene modelos confirmados: solo lectura.
         let x500 = capture(&x500_runner(&fx("getprop.txt"), true)).unwrap();
         assert!(matches!(x500.profile_match, MatchResult::Supported { .. }));
-        assert!(!x500.summary(&profiles()).writes_allowed);
+        // Modelo confirmado con la copia real del X500 Pro Max (V2602A).
+        assert!(x500.summary(&profiles()).writes_allowed);
         // Sin perfil, o con perfiles que no incluyen el suyo, tampoco.
         assert!(!a57_snapshot().summary(&[]).writes_allowed);
         let mut unsupported = a57_snapshot();

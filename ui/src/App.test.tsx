@@ -53,7 +53,7 @@ test("si fallan los ajustes o la consola se avisa con un aviso que se puede cerr
 });
 
 test("el enlace de la barra lateral abre Restaurar e historial y se puede cerrar", async () => {
-  vi.mocked(api.history).mockResolvedValue({ items: [], skipped_lines: 0 });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   useStore.setState({ ...initialState(), step: "debloat" });
   useStore.getState().completeBackup();
   vi.mocked(api.debloatPlan).mockReturnValue(new Promise(() => {}));
@@ -86,8 +86,9 @@ test("una alerta roja del paso 6 sigue a la vista tras abrir y cerrar el histori
     batches: [1],
     stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
     last_postcheck: null,
+    layer3: null,
   });
-  vi.mocked(api.history).mockResolvedValue({ items: [], skipped_lines: 0 });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   useStore.setState({ ...initialState(), step: "debloat" });
   useStore.getState().completeBackup();
   render(<App />);

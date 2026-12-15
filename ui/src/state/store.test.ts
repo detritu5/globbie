@@ -1,5 +1,7 @@
-import type { RestoreOutcome, SnapshotSummary } from "../api";
+import type { DeviceProgress, RestoreOutcome, SnapshotSummary, StepMarks } from "../api";
 import { initialState, restoreClean, useStore, type AlertStop } from "./store";
+// El progreso que deja de verdad `mark_step(debloat, done)` (lo comprueba commands.rs).
+import debloatDone from "./fixtures/progress-debloat-done.json";
 
 const clean: RestoreOutcome = {
   restored: ["com.facebook.appmanager"],
@@ -60,4 +62,149 @@ test("la copia de otro móvil también olvida la parada", () => {
   expect(useStore.getState().lastStop?.serial).toBe("R5CT123");
   useStore.getState().setDevice({ ...a57, serial: "RFOTHER999" });
   expect(useStore.getState().lastStop).toBeNull();
+});
+
+test("completeInstallApps deja activo el paso 5, o la limpieza si el paso 5 no hace falta", () => {
+  const summary = (installer_step: boolean) =>
+    ({ serial: "S", installer_step, writes_allowed: true }) as never;
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup(summary(true));
+  useStore.getState().completeInstallApps();
+  let s = useStore.getState();
+  expect(s.step).toBe("installer_bypass");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("active");
+
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup(summary(false));
+  useStore.getState().completeInstallApps();
+  s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+});
+
+test("el recorrido sigue 5 -> 6 -> 7 -> 8, o el informe si el paso 8 no hace falta", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().completeInstallApps();
+  expect(useStore.getState().step).toBe("installer_bypass");
+  useStore.getState().completeInstallerBypass();
+  expect(useStore.getState().step).toBe("debloat");
+  expect(useStore.getState().stepStatus.installer_bypass).toBe("done");
+  useStore.getState().completeDebloat();
+  expect(useStore.getState().step).toBe("notifications");
+  useStore.getState().completeNotifications();
+  expect(useStore.getState().step).toBe("phone_settings");
+  expect(useStore.getState().stepStatus.notifications).toBe("done");
+
+  useStore.getState().setStepStatus("phone_settings", "skipped");
+  useStore.getState().setStep("notifications");
+  useStore.getState().completeNotifications();
+  expect(useStore.getState().step).toBe("report");
+  expect(useStore.getState().stepStatus.report).toBe("active");
+});
+
+test("backToInstallApps reactiva el paso 4 y vuelve a bloquear el 5", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().completeInstallApps();
+  useStore.getState().backToInstallApps();
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("todo");
+});
+
+const progress = (steps: StepMarks, over: Partial<DeviceProgress> = {}): DeviceProgress => ({
+  steps,
+  guides_done: [],
+  keyboard_chosen: false,
+  updated: "",
+  ...over,
+});
+
+test("resume_marks_steps_from_progress", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore
+    .getState()
+    .applyProgress(progress({ install_apps: "done", installer_bypass: "done" }, { guides_done: ["launcher"], keyboard_chosen: true }));
+  const s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.backup).toBe("done");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("done");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.progress?.guides_done).toEqual(["launcher"]);
+  expect(s.progress?.keyboard_chosen).toBe(true);
+});
+
+test("resume deja «No hace falta» el paso que el perfil no necesita y salta al informe si todo está hecho", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: false, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done" }));
+  expect(useStore.getState().stepStatus.installer_bypass).toBe("skipped");
+  expect(useStore.getState().step).toBe("debloat");
+
+  useStore
+    .getState()
+    .applyProgress(progress({ install_apps: "done", debloat: "done", notifications: "done", phone_settings: "skipped" }));
+  const s = useStore.getState();
+  expect(s.stepStatus.phone_settings).toBe("skipped");
+  expect(s.step).toBe("report");
+  expect(s.stepStatus.report).toBe("active");
+});
+
+test("resume sin marcas deja activo el paso 4", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({}));
+  expect(useStore.getState().step).toBe("install_apps");
+  expect(useStore.getState().stepStatus.install_apps).toBe("active");
+});
+
+test("completePhoneSettings pasa al informe", () => {
+  useStore.setState(initialState());
+  useStore.getState().completePhoneSettings();
+  const s = useStore.getState();
+  expect(s.step).toBe("report");
+  expect(s.stepStatus.phone_settings).toBe("done");
+  expect(s.stepStatus.report).toBe("active");
+  useStore.getState().completePhoneSettings("skipped");
+  expect(useStore.getState().stepStatus.phone_settings).toBe("skipped");
+});
+
+test("resume con la limpieza marcada por el PC sigue en las notificaciones", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(debloatDone as DeviceProgress);
+  const s = useStore.getState();
+  expect(s.stepStatus.debloat).toBe("done");
+  expect(s.step).toBe("notifications");
+  expect(s.stepStatus.notifications).toBe("active");
+});
+
+test("tras «Restaurar todo» limpio se empieza otra vez por el paso 4", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: false, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done", debloat: "done" }, { keyboard_chosen: true }));
+  expect(useStore.getState().step).toBe("notifications");
+  useStore.getState().startOver();
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  // Lo que el perfil no necesita sigue igual.
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+  expect(s.stepStatus.debloat).toBe("todo");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.stepStatus.report).toBe("todo");
+  expect(s.progress).toBeNull();
+});
+
+test("antes de la copia «empezar de nuevo» no abre ningún paso", () => {
+  useStore.setState(initialState());
+  useStore.getState().startOver();
+  expect(useStore.getState()).toMatchObject({ step: "prepare_pc", stepStatus: initialState().stepStatus });
 });

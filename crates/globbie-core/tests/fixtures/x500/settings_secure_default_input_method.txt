@@ -1,1 +1,1 @@
-com.vivo.ime/.service.VivoInputMethodService
+com.vivo.ai.ime.nex/com.vivo.ai.ime.main.IMEService

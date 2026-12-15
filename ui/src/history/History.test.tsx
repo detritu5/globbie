@@ -57,7 +57,7 @@ const view: api.HistoryView = {
     }),
     change(8, 3, "com.samsung.android.arzone", "AR Zone", done(), true),
   ],
-  skipped_lines: 0,
+  tweaks: [], skipped_lines: 0, alert: null,
 };
 
 const okOutcome = (restored: string[]): api.RestoreOutcome => ({
@@ -78,6 +78,23 @@ const batchCard = (n: number) => screen.getByRole("heading", { name: new RegExp(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.history).mockResolvedValue(view);
+});
+
+test("una alerta roja que el PC ve sin resolver sale en rojo con sus botones de restaurar", async () => {
+  // Una tanda de instalaciones: no hay cambios ni ajustes a la vista, solo la alerta.
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 2 });
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["com.herrkaizer.solcube"]));
+  setup();
+  expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
+  expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Restaura antes de reiniciar si algo va mal. Funciona mientras el móvil esté conectado."),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar el último lote" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 2 }));
+  await waitFor(() => expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument());
 });
 
 test("los cambios pendientes salen como 'Sin confirmar'", async () => {
@@ -106,7 +123,8 @@ test("deshacer un cambio llama a restore_changes con {kind:'change', id}", async
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "change", detail: 2 }));
   expect(await screen.findByText("Restaurado 1 cambio.")).toBeInTheDocument();
   // Tras restaurar se vuelve a leer el historial.
-  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(2));
+  // Al abrir, al comprobar la alerta tras restaurar y al recargar la lista.
+  await waitFor(() => expect(api.history).toHaveBeenCalledTimes(3));
 });
 
 test("los protegidos y los ya restaurados no tienen 'Deshacer'", async () => {
@@ -143,7 +161,7 @@ test("restaurar todo pide confirmación", async () => {
 });
 
 test("avisa de las líneas dañadas del historial", async () => {
-  vi.mocked(api.history).mockResolvedValue({ ...view, skipped_lines: 3 });
+  vi.mocked(api.history).mockResolvedValue({ ...view, tweaks: [], skipped_lines: 3, alert: null });
   setup();
   expect(
     await screen.findByText(
@@ -270,4 +288,100 @@ test("perder el móvil al restaurar deja la alerta pendiente y bloquea el enlace
   expect(useStore.getState().lastStop).toEqual(lastStop);
   fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
   expect(useStore.getState().lastStop).toEqual(lastStop);
+});
+
+const tweakItem = (
+  id: number,
+  batch: number,
+  tweak: api.Tweak,
+  label: string,
+  status: api.TweakStatus = { kind: "done" },
+  restored = false,
+): api.TweakItem => ({
+  entry: {
+    id, batch, ts: `2026-12-13T1${batch}:30:00Z`, session: "20261213-100000", step: "installer_bypass",
+    tweak, original: { kind: "setting", detail: { kind: "value", value: "1" } }, status,
+  },
+  label,
+  restored,
+});
+
+const tweakView = (): api.HistoryView => ({
+  items: [change(1, 1, "com.facebook.appmanager", "Facebook App Manager", done())],
+  tweaks: [
+    tweakItem(2, 2, { kind: "setting", detail: { namespace: "global", key: "package_verifier_enable", value: "0" } },
+      "Ajuste global/package_verifier_enable = 0"),
+    tweakItem(3, 2, { kind: "doze_allow", detail: { package: "com.whatsapp" } },
+      "com.whatsapp: fuera del ahorro de batería (Doze)", { kind: "pending" }),
+    tweakItem(4, 2, { kind: "doze_allow", detail: { package: "com.tuya.smart" } },
+      "com.tuya.smart: fuera del ahorro de batería (Doze)", { kind: "done" }, true),
+  ],
+  skipped_lines: 0,
+  alert: null,
+});
+
+test("history_shows_tweaks_and_uninstall_checkbox", async () => {
+  vi.mocked(api.history).mockResolvedValue(tweakView());
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["x"]));
+  setup();
+  const li = (text: string) => screen.getByText(text).closest("li")!;
+  expect(await screen.findByText("Ajuste global/package_verifier_enable = 0")).toBeInTheDocument();
+  expect(within(li("Ajuste global/package_verifier_enable = 0")).getByText("Hecho")).toBeInTheDocument();
+  expect(within(li("com.whatsapp: fuera del ahorro de batería (Doze)")).getByText("Sin confirmar")).toBeInTheDocument();
+  expect(within(li("com.tuya.smart: fuera del ahorro de batería (Doze)")).getByText("Restaurado")).toBeInTheDocument();
+  // El ajuste restaurado no tiene «Deshacer»; los demás sí, con su etiqueta.
+  expect(within(li("com.tuya.smart: fuera del ahorro de batería (Doze)")).queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    within(li("com.whatsapp: fuera del ahorro de batería (Doze)")).getByRole("button", {
+      name: "Deshacer com.whatsapp: fuera del ahorro de batería (Doze)",
+    }),
+  ).toBeInTheDocument();
+  // Los ajustes y los cambios de paquetes comparten lotes.
+  expect(within(batchCard(2)).getByText("Ajuste global/package_verifier_enable = 0")).toBeInTheDocument();
+
+  // Deshacer un ajuste usa su id.
+  fireEvent.click(screen.getByRole("button", { name: "Deshacer Ajuste global/package_verifier_enable = 0" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "change", detail: 2 }));
+
+  // «Restaurar todo»: la casilla viene apagada y, marcada, pide desinstalar lo que instaló Globbie.
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar todo" }));
+  const dialog = screen.getByRole("dialog");
+  const box = within(dialog).getByRole("checkbox", { name: "Desinstalar también las apps que instaló Globbie" });
+  expect(box).not.toBeChecked();
+  fireEvent.click(box);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sí, restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenLastCalledWith({ kind: "all" }, true));
+});
+
+test("sin marcar la casilla, restaurar todo no pide desinstalar", async () => {
+  vi.mocked(api.history).mockResolvedValue(tweakView());
+  vi.mocked(api.restoreChanges).mockResolvedValue(okOutcome(["x"]));
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Restaurar todo" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sí, restaurar todo" }));
+  await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
+  expect(api.restoreChanges).not.toHaveBeenCalledWith({ kind: "all" }, true);
+});
+
+test("un historial solo con ajustes no sale vacío", async () => {
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: tweakView().tweaks, skipped_lines: 0, alert: null });
+  setup();
+  expect(await screen.findByText("Ajuste global/package_verifier_enable = 0")).toBeInTheDocument();
+  expect(screen.queryByText("Todavía no hay cambios en este móvil.")).not.toBeInTheDocument();
+});
+
+test("una app desinstalada en el móvil se ve como tal en el historial", async () => {
+  vi.mocked(api.history).mockResolvedValue({
+    items: [
+      change(1, 1, "com.taobao.taobao", "Taobao", done(), false, "uninstall_on_phone"),
+      change(2, 1, "com.vivo.vhome", "Vivo Smart Remote", done(true), false, "uninstall_on_phone"),
+    ],
+    tweaks: [],
+    skipped_lines: 0,
+    alert: null,
+  });
+  setup();
+  expect(await within(await screen.findByText("Taobao").then((e) => e.closest("li")!)).findByText("Desinstalado en el móvil")).toBeInTheDocument();
+  // Si el usuario no la aceptó, quedó desactivada.
+  expect(within(row("Vivo Smart Remote")).getByText("Desactivado (no se dejó desinstalar)")).toBeInTheDocument();
 });

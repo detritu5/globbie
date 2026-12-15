@@ -20,6 +20,7 @@
     "ro.hardware",
     "ro.board.platform"
   ],
+  "phone_settings_guides": [],
   "files": {
     "untouchable": "packages_untouchable_samsung.json",
     "debloat": "packages_debloat_samsung.json",

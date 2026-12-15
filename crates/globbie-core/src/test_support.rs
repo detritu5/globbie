@@ -1,6 +1,6 @@
 //! Ayudas de prueba compartidas: fixtures reales y capturas ya hechas.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -149,6 +149,19 @@ pub(crate) fn a57_snapshot() -> Snapshot {
     .unwrap()
 }
 
+/// Copia de seguridad del Vivo X500 Pro Max real (V2602A), con el perfil de Vivo.
+pub(crate) fn x500_snapshot() -> Snapshot {
+    let r = fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+    let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+    capture_snapshot(
+        &adb,
+        SERIAL,
+        &profiles(),
+        datetime!(2026-12-14 16:00:00 UTC),
+    )
+    .unwrap()
+}
+
 /// `adb devices -l` con un solo móvil listo con ese serial.
 pub(crate) fn devices_ready(serial: &str) -> String {
     format!(
@@ -165,6 +178,7 @@ type WriteHook = Box<dyn Fn(&str) + Send + Sync>;
 pub(crate) struct PhoneSim {
     pub(crate) base: FakeRunner,
     prefix: String,
+    serial: String,
     state: Mutex<BTreeMap<String, PackageState>>,
     /// (paquete, verbo) → salida con la que el móvil se niega sin cambiar nada.
     refuse: Mutex<BTreeMap<(String, String), String>>,
@@ -175,6 +189,33 @@ pub(crate) struct PhoneSim {
     writes_done: Mutex<usize>,
     hooks: Mutex<Vec<WriteHook>>,
     calls: Mutex<Vec<String>>,
+    /// Ajustes cambiados: (espacio, clave) → valor (`None` = borrado).
+    settings: Mutex<BTreeMap<(String, String), Option<String>>>,
+    /// Paquetes añadidos y quitados de la lista de Doze respecto a la de partida.
+    idle_added: Mutex<BTreeSet<String>>,
+    idle_removed: Mutex<BTreeSet<String>>,
+    /// (paquete, operación) → modo. Sin entrada, `No operations.`
+    appops: Mutex<BTreeMap<(String, String), String>>,
+    /// Teclados activados; se carga de `ime list -s` la primera vez que hace falta.
+    ime: Mutex<Option<Vec<String>>>,
+    /// Escrituras que el móvil acepta (salida vacía, código 0) sin cambiar nada.
+    swallow: Mutex<BTreeSet<String>>,
+    /// Respuestas de `adb install` en orden; sin ninguna, sale bien sin cambiar nada.
+    installs: Mutex<VecDeque<SimInstall>>,
+    /// Paquetes que han llegado con un `adb install` (salen en `pm list packages -3`).
+    third_party_added: Mutex<BTreeSet<String>>,
+    /// Apps cuya ventana de desinstalar «acepta» el usuario (el paquete desaparece).
+    accepted_prompts: Mutex<BTreeSet<String>>,
+    /// Apps cuya ventana de desinstalar no llega a abrirse (`am start` falla).
+    failing_prompts: Mutex<BTreeSet<String>>,
+    /// Escrituras con respuesta fija (no cambian nada en el móvil).
+    answers: Mutex<BTreeMap<String, CommandOutput>>,
+}
+
+/// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
+pub(crate) struct SimInstall {
+    pub(crate) out: CommandOutput,
+    pub(crate) adds: Vec<String>,
 }
 
 pub(crate) const VERB_UNINSTALL: &str = "uninstall";
@@ -207,6 +248,7 @@ impl PhoneSim {
         PhoneSim {
             base,
             prefix: format!("adb -s {serial} shell "),
+            serial: serial.to_string(),
             state: Mutex::new(state),
             refuse: Mutex::new(BTreeMap::new()),
             lost: Mutex::new(BTreeSet::new()),
@@ -214,7 +256,126 @@ impl PhoneSim {
             writes_done: Mutex::new(0),
             hooks: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
+            settings: Mutex::new(BTreeMap::new()),
+            idle_added: Mutex::new(BTreeSet::new()),
+            idle_removed: Mutex::new(BTreeSet::new()),
+            appops: Mutex::new(BTreeMap::new()),
+            ime: Mutex::new(None),
+            swallow: Mutex::new(BTreeSet::new()),
+            installs: Mutex::new(VecDeque::new()),
+            third_party_added: Mutex::new(BTreeSet::new()),
+            accepted_prompts: Mutex::new(BTreeSet::new()),
+            failing_prompts: Mutex::new(BTreeSet::new()),
+            answers: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// La ventana de desinstalar de `pkg` no se abre: `am start` sale con error.
+    pub(crate) fn fail_uninstall_prompt(&self, pkg: &str) {
+        self.failing_prompts.lock().unwrap().insert(pkg.to_string());
+    }
+
+    /// El usuario pulsará «Aceptar» en la ventana de desinstalar de `pkg`.
+    pub(crate) fn accept_uninstall_prompt(&self, pkg: &str) {
+        self.accepted_prompts
+            .lock()
+            .unwrap()
+            .insert(pkg.to_string());
+    }
+
+    /// La próxima `adb install` responde `out`; si sale con código 0 deja `adds` instalados.
+    pub(crate) fn queue_install(&self, out: CommandOutput, adds: &[&str]) {
+        self.installs.lock().unwrap().push_back(SimInstall {
+            out,
+            adds: adds.iter().map(|a| a.to_string()).collect(),
+        });
+    }
+
+    /// `adb install` o `install-multiple` desde el PC.
+    fn host_install(&self) -> CommandOutput {
+        let next = self.installs.lock().unwrap().pop_front();
+        let Some(SimInstall { out, adds }) = next else {
+            return CommandOutput::ok("Success\n");
+        };
+        if out.exit_code == Some(0) && !out.timed_out {
+            let mut state = self.state.lock().unwrap();
+            for p in adds {
+                state.insert(
+                    p.clone(),
+                    PackageState {
+                        installed: true,
+                        disabled: false,
+                    },
+                );
+                self.third_party_added.lock().unwrap().insert(p);
+            }
+        }
+        out
+    }
+
+    /// La orden de escritura `shell_args` sale bien pero no cambia nada.
+    pub(crate) fn swallow_write(&self, shell_args: &str) {
+        self.swallow.lock().unwrap().insert(shell_args.to_string());
+    }
+
+    /// La escritura `shell_args` responde siempre `out` y no cambia nada.
+    pub(crate) fn answer_write(&self, shell_args: &str, out: CommandOutput) {
+        self.answers
+            .lock()
+            .unwrap()
+            .insert(shell_args.to_string(), out);
+    }
+
+    /// Pone a mano el valor de un ajuste (`None` = sin valor).
+    pub(crate) fn set_setting(&self, ns: &str, key: &str, value: Option<&str>) {
+        self.settings
+            .lock()
+            .unwrap()
+            .insert((ns.to_string(), key.to_string()), value.map(str::to_string));
+    }
+
+    /// Pone a mano el modo de una operación de AppOps (`default` la deja sin entrada).
+    pub(crate) fn set_appop(&self, pkg: &str, op: &str, mode: &str) {
+        let k = (pkg.to_string(), op.to_string());
+        if mode == "default" {
+            self.appops.lock().unwrap().remove(&k);
+        } else {
+            self.appops.lock().unwrap().insert(k, mode.to_string());
+        }
+    }
+
+    /// Salida de una lectura delegada en `base` con otras palabras de shell.
+    fn base_read(
+        &self,
+        program: &Path,
+        args: &[String],
+        shell: &[&str],
+        timeout: Duration,
+    ) -> io::Result<CommandOutput> {
+        let mut a: Vec<String> = args[..3].to_vec();
+        a.extend(shell.iter().map(|s| s.to_string()));
+        self.base.run(program, &a, timeout)
+    }
+
+    fn ime_enabled(
+        &self,
+        program: &Path,
+        args: &[String],
+        timeout: Duration,
+    ) -> io::Result<Vec<String>> {
+        let mut ime = self.ime.lock().unwrap();
+        if ime.is_none() {
+            let out = self.base_read(program, args, &["ime", "list", "-s"], timeout)?;
+            *ime = Some(
+                out.stdout
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            );
+        }
+        Ok(ime.clone().unwrap_or_default())
     }
 
     /// El móvil contesta `out` a `verb` sobre `pkg` y no cambia nada (One UI se niega).
@@ -254,11 +415,28 @@ impl PhoneSim {
 
     /// Órdenes de escritura recibidas (solo lo que va tras `adb -s … shell`).
     pub(crate) fn writes(&self) -> Vec<String> {
+        let host = format!("adb -s {} ", self.serial);
         self.calls()
             .iter()
-            .filter_map(|c| c.strip_prefix(&self.prefix))
-            .filter(|c| !is_read_only_shell(&c.split(' ').collect::<Vec<_>>()))
-            .map(str::to_string)
+            .filter_map(|c| {
+                if let Some(shell) = c.strip_prefix(&self.prefix) {
+                    return (!is_read_only_shell(&shell.split(' ').collect::<Vec<_>>()))
+                        .then(|| shell.to_string());
+                }
+                // Instalaciones desde el PC: `install -r <apk>`.
+                let host_cmd = c.strip_prefix(&host)?;
+                host_cmd
+                    .starts_with("install")
+                    .then(|| host_cmd.to_string())
+            })
+            .collect()
+    }
+
+    /// Escrituras que acaban en el paquete `pkg` o lo nombran como `package:<pkg>`.
+    pub(crate) fn writes_with_pkg(&self, pkg: &str) -> Vec<String> {
+        self.writes()
+            .into_iter()
+            .filter(|w| w.ends_with(&format!(" {pkg}")) || w.ends_with(&format!(":{pkg}")))
             .collect()
     }
 
@@ -321,6 +499,11 @@ impl CommandRunner for PhoneSim {
         let full = format!("{} {}", program.display(), args.join(" "));
         self.calls.lock().unwrap().push(full.clone());
         let Some(shell) = full.strip_prefix(&self.prefix) else {
+            if let Some(host) = full.strip_prefix(&format!("adb -s {} ", self.serial)) {
+                if host.starts_with("install ") || host.starts_with("install-multiple ") {
+                    return Ok(self.host_install());
+                }
+            }
             return self.base.run(program, args, timeout);
         };
         let argv: Vec<&str> = shell.split(' ').collect();
@@ -341,7 +524,136 @@ impl CommandRunner for PhoneSim {
         if is_write {
             *self.writes_done.lock().unwrap() += 1;
         }
+        if is_write && self.swallow.lock().unwrap().contains(shell) {
+            return Ok(CommandOutput::ok(""));
+        }
+        if is_write {
+            if let Some(out) = self.answers.lock().unwrap().get(shell) {
+                return Ok(out.clone());
+            }
+        }
         let out = match argv.as_slice() {
+            ["settings", "get", ns, key]
+                if self
+                    .settings
+                    .lock()
+                    .unwrap()
+                    .contains_key(&(ns.to_string(), key.to_string())) =>
+            {
+                let v = self.settings.lock().unwrap()[&(ns.to_string(), key.to_string())].clone();
+                CommandOutput::ok(&format!("{}\n", v.as_deref().unwrap_or("null")))
+            }
+            ["settings", "put", ns, key, value] => {
+                self.set_setting(ns, key, Some(value));
+                CommandOutput::ok("")
+            }
+            ["settings", "delete", ns, key] => {
+                self.set_setting(ns, key, None);
+                CommandOutput::ok("Deleted 1 rows\n")
+            }
+            ["dumpsys", "deviceidle", "whitelist"] => {
+                let base = self.base.run(program, args, timeout)?;
+                let removed = self.idle_removed.lock().unwrap().clone();
+                let mut text: String = base
+                    .stdout
+                    .lines()
+                    .filter(|l| {
+                        let mut it = l.trim().split(',');
+                        !matches!((it.next(), it.next()),
+                            (Some("system" | "user"), Some(p)) if removed.contains(p))
+                    })
+                    .map(|l| format!("{l}\n"))
+                    .collect();
+                for p in self.idle_added.lock().unwrap().iter() {
+                    text.push_str(&format!("user,{p},10999\n"));
+                }
+                CommandOutput::ok(&text)
+            }
+            ["dumpsys", "deviceidle", "whitelist", arg] => {
+                if let Some(p) = arg.strip_prefix('+') {
+                    self.idle_removed.lock().unwrap().remove(p);
+                    self.idle_added.lock().unwrap().insert(p.to_string());
+                    CommandOutput::ok(&format!("Added: {p}\n"))
+                } else if let Some(p) = arg.strip_prefix('-') {
+                    self.idle_added.lock().unwrap().remove(p);
+                    self.idle_removed.lock().unwrap().insert(p.to_string());
+                    CommandOutput::ok(&format!("Removed: {p}\n"))
+                } else {
+                    CommandOutput::fail(1, "Error: bad argument\n")
+                }
+            }
+            ["cmd", "appops", "get", pkg, op] => {
+                let gone = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .get(*pkg)
+                    .is_some_and(|st| !st.installed);
+                if gone {
+                    return Ok(CommandOutput::fail(
+                        255,
+                        &format!("Error: Unknown package: {pkg}\n"),
+                    ));
+                }
+                let mode = self
+                    .appops
+                    .lock()
+                    .unwrap()
+                    .get(&(pkg.to_string(), op.to_string()))
+                    .cloned();
+                CommandOutput::ok(&match mode {
+                    Some(m) => format!("{op}: {m}; time=+1d2h ago\n"),
+                    None => "No operations.\n".to_string(),
+                })
+            }
+            ["cmd", "appops", "set", pkg, op, mode] => {
+                self.set_appop(pkg, op, mode);
+                CommandOutput::ok("")
+            }
+            ["ime", "list", "-s"] => {
+                let list = self.ime_enabled(program, args, timeout)?;
+                CommandOutput::ok(&list.iter().map(|i| format!("{i}\n")).collect::<String>())
+            }
+            ["ime", verb @ ("enable" | "disable" | "set"), id] => {
+                let id = id.trim_matches('\'').to_string();
+                let mut list = self.ime_enabled(program, args, timeout)?;
+                let out = match *verb {
+                    "enable" => {
+                        if !list.contains(&id) {
+                            list.push(id.clone());
+                        }
+                        format!("Input method {id}: enabled now\n")
+                    }
+                    "disable" => {
+                        list.retain(|i| *i != id);
+                        format!("Input method {id}: disabled now\n")
+                    }
+                    _ => {
+                        self.set_setting("secure", "default_input_method", Some(&id));
+                        format!("Input method {id} selected\n")
+                    }
+                };
+                *self.ime.lock().unwrap() = Some(list);
+                CommandOutput::ok(&out)
+            }
+            ["am", "force-stop", _] => CommandOutput::ok(""),
+            ["am", "start", "-a", "android.intent.action.DELETE", "-d", target] => {
+                let pkg = target.strip_prefix("package:").unwrap_or(target);
+                if self.failing_prompts.lock().unwrap().contains(pkg) {
+                    return Ok(CommandOutput::fail(
+                        1,
+                        "Error: Activity class does not exist.\n",
+                    ));
+                }
+                if self.accepted_prompts.lock().unwrap().contains(pkg) {
+                    if let Some(st) = self.state.lock().unwrap().get_mut(pkg) {
+                        st.installed = false;
+                    }
+                }
+                CommandOutput::ok(&format!(
+                    "Starting: Intent {{ act=android.intent.action.DELETE dat={target} }}\n"
+                ))
+            }
             ["pm", "list", "packages"] => CommandOutput::ok(&self.list(false, None)),
             ["pm", "list", "packages", "-d"] => CommandOutput::ok(&self.list(true, None)),
             // Con `-u` salen también los quitados solo para el usuario 0.
@@ -354,11 +666,23 @@ impl CommandRunner for PhoneSim {
                     .map(|p| format!("package:{p}\n"))
                     .collect::<String>(),
             ),
+            ["pm", "list", "packages", "-3"] => {
+                let base = self.base.run(program, args, timeout)?;
+                if base.exit_code != Some(0) {
+                    return Ok(base);
+                }
+                let mut text = base.stdout;
+                for p in self.third_party_added.lock().unwrap().iter() {
+                    text.push_str(&format!("package:{p}\n"));
+                }
+                CommandOutput::ok(&text)
+            }
             ["pm", "list", "packages", "-d", pkg] => CommandOutput::ok(&self.list(true, Some(pkg))),
             ["pm", "list", "packages", pkg] if !pkg.starts_with('-') => {
                 CommandOutput::ok(&self.list(false, Some(pkg)))
             }
-            ["pm", "uninstall", "-k", "--user", "0", pkg] => self.write(VERB_UNINSTALL, pkg),
+            ["pm", "uninstall", "-k", "--user", "0", pkg]
+            | ["pm", "uninstall", "--user", "0", pkg] => self.write(VERB_UNINSTALL, pkg),
             ["pm", "disable-user", "--user", "0", pkg] => self.write(VERB_DISABLE, pkg),
             ["pm", "enable", "--user", "0", pkg] => self.write(VERB_ENABLE, pkg),
             ["cmd", "package", "install-existing", "--user", "0", pkg] => {

@@ -70,7 +70,7 @@ export default function Sidebar() {
               <li key={id} data-status={status}>
                 <span className="num">{i + 1}</span>
                 <span className="label">{t(`step.${id}`)}</span>
-                {status === "locked" && <span className="soon">{t("step.soon")}</span>}
+                {status === "locked" && <span className="soon">{t("step.locked")}</span>}
                 {status === "skipped" && <span className="skip">{t("step.not_needed")}</span>}
               </li>
             );

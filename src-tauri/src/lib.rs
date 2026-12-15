@@ -38,7 +38,10 @@ pub fn run() {
                 data_root,
                 snapshot: Mutex::new(None),
                 last_postcheck: Mutex::new(None),
+                phone_baseline: Mutex::new(None),
                 write_lock: Mutex::new(()),
+                last_installs: Mutex::new(Default::default()),
+                progress_lock: Mutex::new(()),
             });
             Ok(())
         })
@@ -54,9 +57,32 @@ pub fn run() {
             commands::get_guide,
             commands::debloat_plan,
             commands::apply_debloat,
+            commands::phone_uninstall_start,
+            commands::phone_uninstall_poll,
+            commands::phone_uninstall_finish,
+            commands::phone_uninstall_postcheck,
             commands::history,
             commands::restore_changes,
             commands::final_report,
+            commands::install_plan,
+            commands::install_apps,
+            commands::install_dropped,
+            commands::open_play_store,
+            commands::package_installed,
+            commands::keyboard_choices,
+            commands::set_keyboard,
+            commands::bypass_plan,
+            commands::apply_bypass,
+            commands::notifications_plan,
+            commands::apply_notifications,
+            commands::manual_rules,
+            commands::phone_settings_guides,
+            commands::step_gate,
+            commands::get_progress,
+            commands::mark_step,
+            commands::confirm_guide,
+            commands::run_slide_check,
+            commands::open_slide,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Globbie");

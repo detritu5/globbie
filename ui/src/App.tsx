@@ -5,6 +5,10 @@ import Sidebar from "./components/Sidebar";
 import Backup from "./steps/Backup";
 import ConnectPhone from "./steps/ConnectPhone";
 import Debloat from "./steps/Debloat";
+import InstallApps from "./steps/InstallApps";
+import InstallerBypass from "./steps/InstallerBypass";
+import Notifications from "./steps/Notifications";
+import PhoneSettings from "./steps/PhoneSettings";
 import PreparePc from "./steps/PreparePc";
 import Report from "./steps/Report";
 import History from "./history/History";
@@ -70,8 +74,16 @@ export default function App() {
             <ConnectPhone onDone={completeConnect} />
           ) : step === "backup" ? (
             <Backup />
+          ) : step === "install_apps" ? (
+            <InstallApps />
+          ) : step === "installer_bypass" ? (
+            <InstallerBypass />
           ) : step === "debloat" ? (
             <Debloat />
+          ) : step === "notifications" ? (
+            <Notifications />
+          ) : step === "phone_settings" ? (
+            <PhoneSettings />
           ) : step === "report" ? (
             <Report />
           ) : (
