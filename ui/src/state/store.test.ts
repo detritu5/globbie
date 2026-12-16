@@ -210,3 +210,40 @@ test("antes de la copia «empezar de nuevo» no abre ningún paso", () => {
   useStore.getState().startOver();
   expect(useStore.getState()).toMatchObject({ step: "prepare_pc", stepStatus: initialState().stepStatus });
 });
+
+test("tras la copia se puede volver al paso 4 sin deshacer nada y al terminar sigue donde ibas", () => {
+  useStore.setState(initialState());
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done", installer_bypass: "done" }));
+  expect(useStore.getState().step).toBe("debloat");
+
+  useStore.getState().openInstallApps();
+  let s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("done");
+  expect(s.stepStatus.debloat).toBe("active");
+
+  // Volver sin instalar nada.
+  useStore.getState().resumeFlow();
+  expect(useStore.getState().step).toBe("debloat");
+
+  // Instalar y continuar: sigue por la limpieza, no por el paso 5 ya hecho.
+  useStore.getState().openInstallApps();
+  useStore.getState().completeInstallApps();
+  s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.installer_bypass).toBe("done");
+  expect(s.stepStatus.debloat).toBe("active");
+});
+
+test("antes de la copia o con cambios en marcha no se abre el paso 4", () => {
+  useStore.setState(initialState());
+  useStore.getState().openInstallApps();
+  expect(useStore.getState().step).toBe("prepare_pc");
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().applyProgress(progress({ install_apps: "done" }));
+  useStore.setState({ writing: true });
+  useStore.getState().openInstallApps();
+  expect(useStore.getState().step).toBe("installer_bypass");
+});

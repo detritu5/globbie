@@ -128,6 +128,13 @@ interface Actions {
   /** Vuelve al paso 4 (p. ej. falta InstallerX Revived): el paso 5 vuelve a quedar pendiente. */
   backToInstallApps: () => void;
   /**
+   * Abre «Instalar apps» desde cualquier paso tras la copia, sin deshacer lo hecho. Al terminarlo
+   * se sigue por el primer paso sin hacer.
+   */
+  openInstallApps: () => void;
+  /** Vuelve al paso en el que iba el recorrido (el activo), p. ej. tras abrir «Instalar apps». */
+  resumeFlow: () => void;
+  /**
    * Tras un «Restaurar todo» limpio (el PC ya olvidó los pasos marcados): se empieza otra vez por
    * el paso 4. Antes de la copia no cambia nada.
    */
@@ -211,7 +218,9 @@ export const useStore = create<State & Actions>((set) => ({
     })),
   completeInstallApps: () =>
     set((s) => {
-      const next = s.stepStatus.installer_bypass === "skipped" ? "debloat" : "installer_bypass";
+      // El primer paso sin hacer: el 5 en el recorrido normal, o en el que ibas si volviste al 4.
+      const after = STEP_ORDER.slice(STEP_ORDER.indexOf("install_apps") + 1);
+      const next = after.find((id) => !["done", "skipped"].includes(s.stepStatus[id])) ?? "report";
       return {
         step: next,
         stepStatus: { ...s.stepStatus, install_apps: "done", [next]: "active" },
@@ -265,6 +274,23 @@ export const useStore = create<State & Actions>((set) => ({
       step: "install_apps",
       stepStatus: { ...s.stepStatus, install_apps: "active", installer_bypass: "todo" },
     })),
+  openInstallApps: () =>
+    set((s) => {
+      if (s.stepStatus.install_apps === "locked" || s.writing) return {};
+      const status = s.stepStatus.install_apps === "todo" ? "active" : s.stepStatus.install_apps;
+      return {
+        step: "install_apps",
+        historyOpen: false,
+        stepStatus: { ...s.stepStatus, install_apps: status },
+      };
+    }),
+  resumeFlow: () =>
+    set((s) => {
+      if (s.writing) return {};
+      const afterBackup = STEP_ORDER.slice(STEP_ORDER.indexOf("install_apps"));
+      const active = afterBackup.find((id) => s.stepStatus[id] === "active");
+      return active ? { step: active, historyOpen: false } : {};
+    }),
   startOver: () =>
     set((s) => {
       if (s.stepStatus.install_apps === "locked") return {};

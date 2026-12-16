@@ -41,6 +41,8 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 
 ## 3. Paso 4: Instalar apps
 
+**Volver a instalar apps en cualquier momento:** después de la copia, «Instalar apps» de la barra lateral es un enlace en todos los pasos. Púlsalo para instalar más apps sin deshacer nada. Para volver, pulsa en la barra el paso en el que ibas (también es un enlace), o termina el paso 4 con «Continuar» y Globbie sigue por el primer paso sin hacer. Mientras se aplican cambios los enlaces no se pueden pulsar.
+
 1. Globbie lee el móvil («Leyendo el móvil para ver qué apps faltan…») y enseña el bloque **Herramientas** («Estas apps vienen de sus páginas oficiales de GitHub.»).
 2. Las que ya tienes (InstallerX Revived, Shevery, Canta, Hail, Aurora) salen con la etiqueta «Ya instalada». Comprueba que ese es el caso. Si alguna sale «Instalada pero desactivada», anótalo.
 3. Las que faltan (por ejemplo SolCube, MiCTS, Bada, ShizuWall, Obtainium, aShell You, LocalSend) vienen marcadas por defecto. Desmarca las que no quieras. La fila «MiCTS + VISTrigger» son **dos apps**: Globbie las instala una detrás de otra, así que el móvil te puede pedir confirmar **dos veces** para esa fila. Si una llega y la otra no, la fila sale como fallida; la que sí llegó queda en el historial y se puede deshacer.

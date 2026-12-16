@@ -52,6 +52,7 @@ function PhoneCard({ device }: { device?: DeviceInfo }) {
 
 export default function Sidebar() {
   const device = useStore((s) => s.device);
+  const step = useStore((s) => s.step);
   const stepStatus = useStore((s) => s.stepStatus);
   const historyOpen = useStore((s) => s.historyOpen);
   // Mientras se aplican o se restauran cambios no se cambia de pantalla: se perdería el resultado.
@@ -70,10 +71,27 @@ export default function Sidebar() {
         <ol className="steps">
           {STEP_ORDER.map((id, i) => {
             const status = stepStatus[id];
+            const here = id === step && !historyOpen;
+            // Tras la copia, «Instalar apps» se puede abrir siempre; y desde él (o el historial)
+            // se vuelve al paso en el que ibas.
+            const jump =
+              hasBackup && !writing && !here
+                ? id === "install_apps" && status !== "locked"
+                  ? () => useStore.getState().openInstallApps()
+                  : status === "active" && i > STEP_ORDER.indexOf("backup")
+                    ? () => useStore.getState().resumeFlow()
+                    : undefined
+                : undefined;
             return (
-              <li key={id} data-status={status}>
+              <li key={id} data-status={status} aria-current={here ? "step" : undefined}>
                 <span className="num">{i + 1}</span>
-                <span className="label">{t(`step.${id}`)}</span>
+                {jump ? (
+                  <button type="button" className="label step-link" onClick={jump}>
+                    {t(`step.${id}`)}
+                  </button>
+                ) : (
+                  <span className="label">{t(`step.${id}`)}</span>
+                )}
                 {status === "locked" && <span className="soon">{t("step.locked")}</span>}
                 {status === "skipped" && <span className="skip">{t("step.not_needed")}</span>}
               </li>

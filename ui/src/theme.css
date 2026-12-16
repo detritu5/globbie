@@ -50,6 +50,9 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .steps li[data-status="done"] .num { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .steps li[data-status="error"] .num { border-color: var(--danger); color: var(--danger); }
 .steps li[data-status="locked"] { color: var(--muted); }
+.steps li[aria-current="step"] { outline: 1px solid var(--accent); }
+.steps .step-link { background: none; border: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; }
+.steps .step-link:hover { color: var(--accent); }
 .steps .soon { font-size: 11px; color: var(--amber); }
 
 .level-picker { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }

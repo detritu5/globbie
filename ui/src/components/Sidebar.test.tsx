@@ -138,3 +138,36 @@ test("el enlace al historial se bloquea mientras hay cambios en marcha", () => {
   act(() => useStore.getState().setWriting(false));
   expect(link).toBeEnabled();
 });
+
+test("tras la copia «Instalar apps» se abre desde cualquier paso y se puede volver", () => {
+  act(() =>
+    useStore.getState().continueAfterBackup({
+      serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
+      soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
+      untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: true },
+      writes_allowed: true, installer_step: true,
+    }),
+  );
+  act(() =>
+    useStore.getState().applyProgress({
+      steps: { install_apps: "done", installer_bypass: "done" },
+      guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "",
+    }),
+  );
+  render(<Sidebar />);
+  expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("aria-current", "step");
+  // Los pasos ya hechos o pendientes que no son el 4 no se abren desde aquí.
+  expect(screen.queryByRole("button", { name: "Quitar bloqueo del instalador" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Notificaciones" })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Instalar apps" }));
+  expect(useStore.getState().step).toBe("install_apps");
+  expect(screen.getByText("Instalar apps").closest("li")).toHaveAttribute("aria-current", "step");
+
+  fireEvent.click(screen.getByRole("button", { name: "Limpieza" }));
+  expect(useStore.getState().step).toBe("debloat");
+
+  // Con cambios en marcha no se cambia de pantalla.
+  act(() => useStore.getState().setWriting(true));
+  expect(screen.queryByRole("button", { name: "Instalar apps" })).not.toBeInTheDocument();
+});
