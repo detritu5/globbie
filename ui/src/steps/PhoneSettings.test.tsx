@@ -31,7 +31,7 @@ const guideDto = (id: string): GuideDto => ({
   ],
 });
 
-const progress = (done: string[]): api.DeviceProgress => ({ steps: {}, guides_done: done, keyboard_chosen: false, updated: "" });
+const progress = (done: string[]): api.DeviceProgress => ({ steps: {}, guides_done: done, keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
 
 let confirmed: string[] = [];
 let allGuides: api.GuideRef[] = guides;

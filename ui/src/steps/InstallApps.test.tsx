@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 function row(id: string, name: string, over: Partial<api.AppRow> = {}): api.AppRow {
   return {
     id, name, packages: [`pkg.${id}`], source: "github", priority: 1, status: "missing",
-    preselected: true, locked: true, warning: null, ...over,
+    preselected: true, locked: true, warning: null, marked: false, ...over,
   };
 }
 
@@ -212,9 +212,53 @@ test("continue_disabled_until_gate_open", async () => {
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
 });
 
+const prog = (over: Partial<api.DeviceProgress> = {}): api.DeviceProgress => ({
+  steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "", ...over,
+});
+
+test("con la puerta cerrada se puede continuar igualmente tras confirmarlo", async () => {
+  vi.mocked(api.stepGate).mockResolvedValue({ open: false, reasons: ["Falta Shevery: instálala en este paso."] });
+  vi.mocked(api.forceStep).mockResolvedValue(prog({ steps: { install_apps: "done" }, forced_steps: ["install_apps"] }));
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar igualmente" }));
+  // Primero avisa; cancelar no hace nada.
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Faltan cosas de este paso");
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(api.forceStep).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Continuar igualmente" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, continuar igualmente" }));
+  await waitFor(() => expect(api.forceStep).toHaveBeenCalledWith("install_apps"));
+  await waitFor(() => expect(useStore.getState().step).toBe("installer_bypass"));
+});
+
+test("con la puerta abierta no se ofrece continuar igualmente", async () => {
+  setup("novato");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled());
+  expect(screen.queryByRole("button", { name: "Continuar igualmente" })).not.toBeInTheDocument();
+});
+
+test("una app se puede marcar a mano como instalada y quitar la marca", async () => {
+  vi.mocked(api.markAppInstalled).mockResolvedValue(prog({ manual_installed: ["shevery"] }));
+  setup("novato");
+  // InstallerX ya está instalada: no tiene botón.
+  const installerx = (await screen.findByText("InstallerX Revived")).closest("li")!;
+  expect(within(installerx).queryByRole("button", { name: "Ya está instalada" })).not.toBeInTheDocument();
+  const shevery = screen.getByText("Shevery").closest("li")!;
+  // Después de marcarla, el PC la devuelve marcada en el plan.
+  vi.mocked(api.installPlan).mockResolvedValue({ rows: rows.map((r) => (r.id === "shevery" ? { ...r, marked: true } : r)), gms_enabled: true });
+  fireEvent.click(within(shevery).getByRole("button", { name: "Ya está instalada" }));
+  await waitFor(() => expect(api.markAppInstalled).toHaveBeenCalledWith("shevery", true));
+  // Sale la etiqueta, no se vuelve a instalar y se puede desmarcar.
+  const marked = (await screen.findByText("Marcada por ti como instalada")).closest("li")!;
+  expect(within(marked).getByRole("checkbox", { name: "Shevery" })).toBeDisabled();
+  fireEvent.click(within(marked).getByRole("button", { name: "Quitar la marca" }));
+  await waitFor(() => expect(api.markAppInstalled).toHaveBeenCalledWith("shevery", false));
+});
+
 test("Continuar marca el paso hecho y pasa al paso 5", async () => {
   vi.mocked(api.markStep).mockResolvedValue({
-    steps: { install_apps: "done" }, guides_done: [], keyboard_chosen: false, updated: "",
+    steps: { install_apps: "done" }, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "",
   });
   setup("novato");
   const go = await screen.findByRole("button", { name: "Continuar" });

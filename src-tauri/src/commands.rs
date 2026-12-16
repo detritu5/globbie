@@ -978,6 +978,8 @@ pub fn forget_steps_after_restore(
         p.steps.clear();
         p.keyboard_chosen = false;
         p.guides_done.clear();
+        p.manual_installed.clear();
+        p.forced_steps.clear();
     };
     if let Err(e) = update_progress_in(store, lock, serial, forget) {
         eprintln!("{e}");
@@ -1088,6 +1090,8 @@ pub const EXCLUSIVE_ERROR: &str =
 pub const STEP_NOT_READY_ERROR: &str =
     "Todavía no se puede dar este paso por hecho: queda algo por resolver";
 pub const SKIP_NOT_ALLOWED_ERROR: &str = "Este paso hace falta en este móvil: no se puede omitir";
+pub const FORCE_NOT_ALLOWED_ERROR: &str =
+    "Este paso no se puede dar por hecho sin cumplir lo que pide";
 pub const ALERT_UNRESOLVED_ERROR: &str =
     "Hubo una alerta roja sin resolver: no reinicies el móvil y restaura los cambios en «Restaurar e historial» antes de seguir";
 
@@ -1206,11 +1210,12 @@ pub fn unexplained_failures(
     catalog: &Catalog,
     last: &BTreeMap<String, InstallResult>,
     installed: &BTreeSet<String>,
+    marked: &BTreeSet<String>,
 ) -> Vec<String> {
     catalog
         .github
         .iter()
-        .filter(|a| a.priority == 1)
+        .filter(|a| a.priority == 1 && !marked.contains(&a.id))
         .filter_map(|a| {
             let result = last.get(&a.id).filter(|r| !r.is_ok())?;
             let present = std::iter::once(&a.package)
@@ -1401,7 +1406,77 @@ pub async fn install_plan(app: AppHandle) -> Result<InstallPlan, String> {
         let d = debloat_inputs(&st)?;
         let current = refresh_current(&st, &d.current)?;
         let catalog = catalog_of(profile_of(&st, &current)?)?;
-        Ok(plan_install(&catalog, &current, level(&st)))
+        let mut plan = plan_install(&catalog, &current, level(&st));
+        let progress = load_progress(&st.store, &current.serial);
+        mark_rows(&mut plan, &progress.manual_installed);
+        Ok(plan)
+    })
+    .await
+}
+
+/// Las filas del plan que el usuario marcó a mano (y que el móvil aún no da por instaladas).
+pub fn mark_rows(plan: &mut InstallPlan, manual: &BTreeSet<String>) {
+    for r in &mut plan.rows {
+        r.marked = manual.contains(&r.id) && r.status != inst::AppStatus::Installed;
+    }
+}
+
+/// Paquetes de las apps del plan marcadas a mano.
+pub fn marked_packages(plan: &InstallPlan, manual: &BTreeSet<String>) -> BTreeSet<String> {
+    plan.rows
+        .iter()
+        .filter(|r| manual.contains(&r.id))
+        .flat_map(|r| r.packages.iter().cloned())
+        .collect()
+}
+
+/// Paso 4: el usuario dice que una app del plan está bien instalada aunque Globbie no lo vea
+/// (`marked` = true), o quita esa marca. Solo cambia el progreso guardado en el PC.
+#[tauri::command]
+pub async fn mark_app_installed(
+    app: AppHandle,
+    id: String,
+    marked: bool,
+) -> Result<DeviceProgress, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallApps);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let catalog = catalog_of(profile_of(&st, &original)?)?;
+        let plan = plan_install(&catalog, &original, level(&st));
+        if !plan.rows.iter().any(|r| r.id == id) {
+            return Err(NOT_IN_PLAN_ERROR.into());
+        }
+        update_progress(&st, &serial, |p| {
+            if marked {
+                p.manual_installed.insert(id);
+            } else {
+                p.manual_installed.remove(&id);
+            }
+        })
+    })
+    .await
+}
+
+/// Paso 4: el usuario sigue aunque la puerta esté cerrada («Continuar igualmente»). Queda
+/// anotado como forzado. Los pasos siguientes siguen comprobando lo suyo antes de tocar nada.
+/// Nunca con una alerta roja sin resolver.
+#[tauri::command]
+pub async fn force_step(app: AppHandle, step: StepId) -> Result<DeviceProgress, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(step);
+        if step != StepId::InstallApps {
+            return Err(FORCE_NOT_ALLOWED_ERROR.into());
+        }
+        let _turn = take_write_lock(&st.write_lock)?;
+        let serial = phone_serial(&st)?;
+        journal_for_writing(&st.store, &serial)?;
+        update_progress(&st, &serial, |p| {
+            p.steps.insert(step, StepMark::Done);
+            p.forced_steps.insert(step);
+        })
     })
     .await
 }
@@ -1809,8 +1884,9 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                     not_needed: true,
                 });
             }
-            let mut gate =
-                inst::install_gate(&adb, progress.keyboard_chosen).map_err(adb_error_es)?;
+            let marked = marked_packages(&plan, &progress.manual_installed);
+            let mut gate = inst::install_gate(&adb, progress.keyboard_chosen, &marked)
+                .map_err(adb_error_es)?;
             let last = st
                 .last_installs
                 .lock()
@@ -1818,8 +1894,12 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                 .get(&serial)
                 .cloned()
                 .unwrap_or_default();
-            gate.reasons
-                .extend(unexplained_failures(&catalog, &last, &current.packages.all));
+            gate.reasons.extend(unexplained_failures(
+                &catalog,
+                &last,
+                &current.packages.all,
+                &progress.manual_installed,
+            ));
             gate.open = gate.reasons.is_empty();
             Ok(StepState {
                 gate,
@@ -1888,6 +1968,7 @@ pub async fn mark_step(
         check_mark(mark, &state)?;
         update_progress(&st, &serial, |p| {
             p.steps.insert(step, mark);
+            p.forced_steps.remove(&step);
         })
     })
     .await
@@ -2594,6 +2675,7 @@ mod tests {
             "apply_bypass",
             "apply_notifications",
             "mark_step",
+            "force_step",
         ] {
             let start = src
                 .find(&format!("fn {command}("))
@@ -3017,14 +3099,14 @@ mod tests {
         let catalog = parse_catalog(&vivo.apps).unwrap();
         let mut last: BTreeMap<String, InstallResult> = BTreeMap::new();
         let installed: BTreeSet<String> = BTreeSet::new();
-        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+        assert!(unexplained_failures(&catalog, &last, &installed, &BTreeSet::new()).is_empty());
 
         last.insert("solcube".into(), InstallResult::NotConfirmedOnPhone);
         // `canta` es de prioridad 2 y `callvault` opcional: no cuentan.
         last.insert("canta".into(), InstallResult::Failed("x".into()));
         last.insert("callvault".into(), InstallResult::Failed("x".into()));
         last.insert("hail".into(), InstallResult::UserRestricted);
-        let reasons = unexplained_failures(&catalog, &last, &installed);
+        let reasons = unexplained_failures(&catalog, &last, &installed, &BTreeSet::new());
         assert_eq!(reasons.len(), 1, "{reasons:?}");
         assert!(
             reasons[0].contains(
@@ -3045,13 +3127,36 @@ mod tests {
         // Si la app acabó instalada por otro lado, ya no frena.
         let solcube = catalog.github.iter().find(|a| a.id == "solcube").unwrap();
         let now: BTreeSet<String> = [solcube.package.clone()].into();
-        assert!(unexplained_failures(&catalog, &last, &now).is_empty());
+        assert!(unexplained_failures(&catalog, &last, &now, &BTreeSet::new()).is_empty());
+
+        // Marcada a mano por el usuario como bien instalada: tampoco frena.
+        let marked: BTreeSet<String> = ["solcube".to_string()].into();
+        assert!(unexplained_failures(&catalog, &last, &installed, &marked).is_empty());
 
         // Un reintento que sale bien lo despeja.
         last.insert("solcube".into(), InstallResult::Installed);
-        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+        assert!(unexplained_failures(&catalog, &last, &installed, &BTreeSet::new()).is_empty());
         last.insert("solcube".into(), InstallResult::AlreadyInstalled);
-        assert!(unexplained_failures(&catalog, &last, &installed).is_empty());
+        assert!(unexplained_failures(&catalog, &last, &installed, &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn rows_marked_by_hand_and_their_packages() {
+        let vivo = vivo();
+        let catalog = parse_catalog(&vivo.apps).unwrap();
+        let snap = snapshot(&["com.hamondev.shevery"]);
+        let mut plan = plan_install(&catalog, &snap, Level::Avanzado);
+        let manual: BTreeSet<String> = ["shevery".to_string(), "solcube".to_string()].into();
+        mark_rows(&mut plan, &manual);
+        let row = |id: &str| plan.rows.iter().find(|r| r.id == id).unwrap();
+        // Shevery ya está instalada: la marca no hace falta y no se enseña.
+        assert_eq!(row("shevery").status, inst::AppStatus::Installed);
+        assert!(!row("shevery").marked);
+        assert!(row("solcube").marked);
+        assert!(!row("pluck").marked);
+        let pkgs = marked_packages(&plan, &manual);
+        assert!(pkgs.contains(&row("solcube").packages[0]));
+        assert!(pkgs.contains("com.hamondev.shevery"));
     }
 
     #[test]
@@ -3469,6 +3574,8 @@ mod tests {
             "step_gate",
             "get_progress",
             "mark_step",
+            "mark_app_installed",
+            "force_step",
             "confirm_guide",
             "run_slide_check",
             "open_slide",
@@ -3533,8 +3640,12 @@ mod tests {
                 "com.otro.teclado/.Ime\n",
             );
             let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
-            let gate =
-                globbie_core::install_apps::install_gate(&adb, progress.keyboard_chosen).unwrap();
+            let gate = globbie_core::install_apps::install_gate(
+                &adb,
+                progress.keyboard_chosen,
+                &BTreeSet::new(),
+            )
+            .unwrap();
             assert!(!gate.open);
             assert!(
                 gate.reasons.iter().any(|m| m.contains("Gboard")),

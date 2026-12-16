@@ -106,6 +106,8 @@ test("sidebar_shows_steps_4_to_8_enabled", () => {
       steps: { install_apps: "done", installer_bypass: "done", notifications: "done", phone_settings: "done" },
       guides_done: [],
       keyboard_chosen: false,
+      manual_installed: [],
+      forced_steps: [],
       updated: "",
     }),
   );

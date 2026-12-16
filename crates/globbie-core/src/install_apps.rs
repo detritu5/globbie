@@ -50,6 +50,8 @@ pub struct AppRow {
     pub preselected: bool,
     pub locked: bool,
     pub warning: Option<String>,
+    /// El usuario la marcó a mano como bien instalada (la rellena quien conoce el progreso).
+    pub marked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -177,6 +179,7 @@ pub fn plan_install(catalog: &Catalog, current: &Snapshot, level: Level) -> Inst
             status,
             locked,
             warning: None,
+            marked: false,
         });
     }
     for a in catalog.google.iter().filter(|a| a.package != GMS) {
@@ -192,6 +195,7 @@ pub fn plan_install(catalog: &Catalog, current: &Snapshot, level: Level) -> Inst
             status,
             locked,
             warning: None,
+            marked: false,
         });
     }
     for a in &catalog.optional {
@@ -216,6 +220,7 @@ pub fn plan_install(catalog: &Catalog, current: &Snapshot, level: Level) -> Inst
             preselected: false,
             locked,
             warning: (!warning.is_empty()).then(|| warning.join(" ")),
+            marked: false,
         });
     }
     let gms_enabled =
@@ -922,12 +927,17 @@ pub fn set_keyboard(
     Ok(outcome)
 }
 
-/// ¿Se puede pasar al paso siguiente? InstallerX Revived y Shevery instalados y, si en este
-/// paso se eligió Gboard, que sea el teclado predeterminado.
-pub fn install_gate(adb: &Adb, keyboard_chosen: bool) -> Result<Gate, AdbError> {
+/// ¿Se puede pasar al paso siguiente? InstallerX Revived y Shevery instalados (o marcados a mano
+/// por el usuario: `marked` son sus paquetes) y, si en este paso se eligió Gboard, que sea el
+/// teclado predeterminado.
+pub fn install_gate(
+    adb: &Adb,
+    keyboard_chosen: bool,
+    marked: &BTreeSet<String>,
+) -> Result<Gate, AdbError> {
     let mut reasons = Vec::new();
     for (pkg, name) in [(INSTALLERX, "InstallerX Revived"), (SHEVERY, "Shevery")] {
-        if !adb.package_state(pkg)?.installed {
+        if !marked.contains(pkg) && !adb.package_state(pkg)?.installed {
             reasons.push(format!("Falta {name}: instálala en este paso."));
         }
     }
@@ -2014,15 +2024,19 @@ mod tests {
     #[test]
     fn gate_open_on_real_vivo() {
         let env = Env::new();
-        let g = install_gate(&env.adb(), false).unwrap();
+        let g = install_gate(&env.adb(), false, &BTreeSet::new()).unwrap();
         assert!(g.open, "{:?}", g.reasons);
         // Eligió Gboard pero el teclado de siempre sigue siendo el predeterminado.
-        let g = install_gate(&env.adb(), true).unwrap();
+        let g = install_gate(&env.adb(), true, &BTreeSet::new()).unwrap();
         assert!(!g.open);
         assert_eq!(g.reasons.len(), 1);
         env.sim
             .set_setting("secure", "default_input_method", Some(OFFICIAL_IME));
-        assert!(install_gate(&env.adb(), true).unwrap().open);
+        assert!(
+            install_gate(&env.adb(), true, &BTreeSet::new())
+                .unwrap()
+                .open
+        );
         // Si falta InstallerX o Shevery, se dice cuál.
         env.sim.set_state(
             INSTALLERX,
@@ -2031,9 +2045,12 @@ mod tests {
                 disabled: false,
             },
         );
-        let g = install_gate(&env.adb(), false).unwrap();
+        let g = install_gate(&env.adb(), false, &BTreeSet::new()).unwrap();
         assert!(!g.open);
         assert!(g.reasons[0].contains("InstallerX"));
+        // Marcada a mano por el usuario: la puerta no la vuelve a pedir.
+        let marked: BTreeSet<String> = [INSTALLERX.to_string()].into();
+        assert!(install_gate(&env.adb(), false, &marked).unwrap().open);
     }
 
     #[test]

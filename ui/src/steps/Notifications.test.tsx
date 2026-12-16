@@ -49,7 +49,7 @@ beforeEach(() => {
   emitProgress = undefined;
   vi.mocked(api.stepGate).mockResolvedValue({ open: true, reasons: [] });
   vi.mocked(api.manualRules).mockResolvedValue([]);
-  vi.mocked(api.markStep).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.markStep).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
   vi.mocked(api.onTweakProgress).mockImplementation(async (cb) => {
     emitProgress = cb;
     return unlisten;

@@ -4,8 +4,10 @@ import {
   getGuide,
   installApps,
   installDropped,
+  forceStep,
   installPlan,
   keyboardChoices,
+  markAppInstalled,
   markStep,
   onAppInstallProgress,
   onFileDrop,
@@ -61,9 +63,13 @@ function progressText(p: AppInstallProgress): string {
 
 function rowStatus(r: AppRow): string | null {
   if (r.status === "installed") return t("install.already");
+  if (r.marked) return t("install.marked");
   if (r.status === "disabled") return t("install.disabled");
   return null;
 }
+
+/** Instalada en el móvil o marcada a mano por el usuario: no se vuelve a instalar. */
+const isDone = (r: AppRow) => r.status === "installed" || r.marked;
 
 type PlayState = "idle" | "polling" | "installed" | "timeout";
 
@@ -163,6 +169,8 @@ export default function InstallApps() {
   const [dropped, setDropped] = useState<{ name: string; result: AppInstallResult }[]>([]);
   const [dropError, setDropError] = useState<string>();
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
+  const [forceAsk, setForceAsk] = useState(false);
+  const [marking, setMarking] = useState(false);
   const lastStop = useStore((s) => s.lastStop);
   const mounted = useRef(true);
 
@@ -357,9 +365,9 @@ export default function InstallApps() {
   const isCallVault = recorder === "callvault";
 
   const ids = [
-    ...github.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
-    ...otherOptional.filter((r) => checked.has(r.id) && r.status !== "installed").map((r) => r.id),
-    ...(chosenRecorder && chosenRecorder.status !== "installed" ? [chosenRecorder.id] : []),
+    ...github.filter((r) => checked.has(r.id) && !isDone(r)).map((r) => r.id),
+    ...otherOptional.filter((r) => checked.has(r.id) && !isDone(r)).map((r) => r.id),
+    ...(chosenRecorder && !isDone(chosenRecorder) ? [chosenRecorder.id] : []),
   ];
   const alerted = lastStop !== null;
   const canInstall = !busy && !keyboardBusy && !alerted && ids.length > 0 && (!isCallVault || ack);
@@ -438,6 +446,39 @@ export default function InstallApps() {
     }
   };
 
+  /** «Continuar igualmente»: el usuario sigue con la puerta cerrada (queda anotado). */
+  const forceProceed = async () => {
+    try {
+      await forceStep("install_apps");
+      useStore.getState().completeInstallApps();
+    } catch (e) {
+      setForceAsk(false);
+      useStore.getState().setError(detail(e));
+    }
+  };
+
+  /** El usuario dice que la app está bien instalada aunque Globbie no la vea (o quita la marca). */
+  const markApp = async (id: string, marked: boolean) => {
+    setMarking(true);
+    try {
+      await markAppInstalled(id, marked);
+      if (!mounted.current) return;
+      await load();
+      await refreshGate();
+    } catch (e) {
+      useStore.getState().setError(detail(e));
+    } finally {
+      if (mounted.current) setMarking(false);
+    }
+  };
+
+  const markButton = (r: AppRow) =>
+    r.status === "installed" ? null : (
+      <button type="button" className="small" disabled={busy || marking} onClick={() => void markApp(r.id, !r.marked)}>
+        {r.marked ? t("install.unmark") : t("install.mark_installed")}
+      </button>
+    );
+
   const official = keyboards.find((k) => k.official);
   const keyboardRows = novato && official ? [official] : keyboards;
 
@@ -468,8 +509,8 @@ export default function InstallApps() {
                     <input
                       type="checkbox"
                       aria-label={r.name}
-                      checked={r.status === "installed" ? false : checked.has(r.id)}
-                      disabled={novato || busy || r.status === "installed"}
+                      checked={isDone(r) ? false : checked.has(r.id)}
+                      disabled={novato || busy || isDone(r)}
                       onChange={() => toggle(r.id)}
                     />
                     <strong>{r.name}</strong>
@@ -478,6 +519,7 @@ export default function InstallApps() {
                   {res && <p className={res.kind === "installed" || res.kind === "already_installed" ? "muted" : "blocked-msg"}>{res.message}</p>}
                 </div>
                 {done && <span className="tag">{done}</span>}
+                {markButton(r)}
               </li>
             );
           })}
@@ -501,8 +543,8 @@ export default function InstallApps() {
                     <input
                       type="checkbox"
                       aria-label={r.name}
-                      checked={r.status === "installed" ? false : checked.has(r.id)}
-                      disabled={busy || r.status === "installed"}
+                      checked={isDone(r) ? false : checked.has(r.id)}
+                      disabled={busy || isDone(r)}
                       onChange={() => toggle(r.id)}
                     />
                     <strong>{r.name}</strong>
@@ -511,6 +553,7 @@ export default function InstallApps() {
                   {results[r.id] && <p className="muted">{results[r.id].message}</p>}
                 </div>
                 {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
+                {markButton(r)}
               </li>
             ))}
           </ul>
@@ -644,6 +687,22 @@ export default function InstallApps() {
         <button type="button" className="primary" disabled={!gate?.open || busy || alerted} onClick={() => void proceed()}>
           {t("install.continue")}
         </button>
+        {gate && !gate.open && !alerted && !forceAsk && (
+          <button type="button" disabled={busy || keyboardBusy} onClick={() => setForceAsk(true)}>
+            {t("install.force")}
+          </button>
+        )}
+        {gate && !gate.open && !alerted && forceAsk && (
+          <div role="alertdialog" aria-label={t("install.force")} className="debloat-warn">
+            <p>{t("install.force_warn")}</p>
+            <button type="button" className="primary" disabled={busy || keyboardBusy} onClick={() => void forceProceed()}>
+              {t("install.force_yes")}
+            </button>{" "}
+            <button type="button" onClick={() => setForceAsk(false)}>
+              {t("install.force_cancel")}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

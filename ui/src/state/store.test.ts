@@ -120,6 +120,8 @@ const progress = (steps: StepMarks, over: Partial<DeviceProgress> = {}): DeviceP
   steps,
   guides_done: [],
   keyboard_chosen: false,
+  manual_installed: [],
+  forced_steps: [],
   updated: "",
   ...over,
 });

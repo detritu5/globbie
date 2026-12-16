@@ -28,6 +28,11 @@ pub struct DeviceProgress {
     pub guides_done: BTreeSet<String>,
     /// El usuario eligió Gboard en el paso 4 (la puerta de ese paso lo exige predeterminado).
     pub keyboard_chosen: bool,
+    /// Apps del paso 4 (id del catálogo) que el usuario marcó a mano como bien instaladas: la
+    /// puerta de ese paso las da por instaladas aunque Globbie no las vea.
+    pub manual_installed: BTreeSet<String>,
+    /// Pasos que el usuario dio por hechos con la puerta cerrada («Continuar igualmente»).
+    pub forced_steps: BTreeSet<StepId>,
     /// RFC 3339 de la última vez que se guardó.
     pub updated: String,
 }

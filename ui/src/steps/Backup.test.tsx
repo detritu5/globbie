@@ -166,6 +166,8 @@ test("un móvil con progress.json se reanuda donde lo dejó al continuar", async
     steps: { install_apps: "done", installer_bypass: "done" },
     guides_done: ["launcher"],
     keyboard_chosen: true,
+    manual_installed: [],
+    forced_steps: [],
     updated: "",
   });
   render(<Backup />);
@@ -194,7 +196,7 @@ test("si no se puede leer el progreso se ve el error y se empieza por el paso 4"
 
 test("una alerta roja sin resolver del historial vuelve a mostrarse al reanudar", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
-  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
   vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 3 });
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
@@ -208,7 +210,7 @@ test("una alerta roja sin resolver del historial vuelve a mostrarse al reanudar"
 
 test("sin alerta en el historial no se inventa ninguna parada", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
-  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, updated: "" });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
   vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));

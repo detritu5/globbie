@@ -81,6 +81,8 @@ pub fn run() {
             commands::step_gate,
             commands::get_progress,
             commands::mark_step,
+            commands::mark_app_installed,
+            commands::force_step,
             commands::confirm_guide,
             commands::run_slide_check,
             commands::open_slide,

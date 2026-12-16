@@ -347,6 +347,8 @@ export interface AppRow {
   /** Novato no puede desmarcarla. */
   locked: boolean;
   warning: string | null;
+  /** El usuario la marcó a mano como bien instalada. */
+  marked: boolean;
 }
 
 export interface InstallPlan {
@@ -464,6 +466,10 @@ export interface DeviceProgress {
   guides_done: string[];
   /** El usuario eligió Gboard en el paso 4. */
   keyboard_chosen: boolean;
+  /** Apps del paso 4 que el usuario marcó a mano como bien instaladas. */
+  manual_installed: string[];
+  /** Pasos dados por hechos con la puerta cerrada («Continuar igualmente»). */
+  forced_steps: StepId[];
   updated: string;
 }
 
@@ -505,6 +511,7 @@ export const NOTHING_TO_RESTORE_ERROR = "No hay cambios que restaurar";
 export const EXCLUSIVE_ERROR = "Solo se puede instalar una de las apps que se excluyen entre sí (por ejemplo, una sola grabadora de llamadas)";
 export const STEP_NOT_READY_ERROR = "Todavía no se puede dar este paso por hecho: queda algo por resolver";
 export const SKIP_NOT_ALLOWED_ERROR = "Este paso hace falta en este móvil: no se puede omitir";
+export const FORCE_NOT_ALLOWED_ERROR = "Este paso no se puede dar por hecho sin cumplir lo que pide";
 /** Cualquier orden que escribe (o marca un paso) con una alerta roja sin resolver en el historial. */
 export const ALERT_UNRESOLVED_ERROR = "Hubo una alerta roja sin resolver: no reinicies el móvil y restaura los cambios en «Restaurar e historial» antes de seguir";
 
@@ -572,6 +579,11 @@ export const getProgress = () => invoke<DeviceProgress>("get_progress");
 /** «Hecho» solo con la puerta abierta; «Omitido» solo si el paso no hace falta. */
 export const markStep = (step: StepId, mark: StepMark) =>
   invoke<DeviceProgress>("mark_step", { step, mark });
+/** Paso 4: marca (o desmarca) a mano una app como bien instalada. */
+export const markAppInstalled = (id: string, marked: boolean) =>
+  invoke<DeviceProgress>("mark_app_installed", { id, marked });
+/** Paso 4: seguir aunque la puerta esté cerrada. */
+export const forceStep = (step: StepId) => invoke<DeviceProgress>("force_step", { step });
 export const confirmGuide = (guideId: string) =>
   invoke<DeviceProgress>("confirm_guide", { guideId });
 export const runSlideCheck = (guideId: string, slide: number) =>

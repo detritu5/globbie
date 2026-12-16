@@ -52,6 +52,8 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 9. **Arrastrar un archivo.** En el bloque «Instalar un archivo» («Suelta aquí un archivo .apk, .apkm o .apks para instalarlo»), arrastra el `.apk` o `.apkm` real que preparaste. **Esto solo se ha probado con una simulación**, así que dime si funcionó o no, y qué pantalla de confirmación salió en el móvil.
 10. **Teclado.** El bloque «Teclado» dice «Si quieres usar Gboard, elige cuál. Solo se puede cambiar a un teclado que ya esté instalado.». Verás el Gboard oficial (si lo instalaste) y «Gboard (otra versión)» (el tuyo modificado). Pulsa «Usar este teclado» en el que quieras. Debe salir «Teclado cambiado.» y ese teclado pasa a mostrar «Es el teclado actual». **Comprueba en el móvil** que escribes con él. Si no cambia, anota «No se ha podido cambiar el teclado.» con el detalle.
 11. Al final, «Continuar» se activa cuando InstallerX Revived y Shevery están instalados, el Gboard elegido es el predeterminado (si lo cambiaste aquí) y no queda ningún fallo de instalación importante sin explicar. Si no, verás «Todavía no se puede continuar:» con los motivos.
+12. **Marcar a mano.** Si una app está bien instalada pero Globbie no la ve o dice que falló, pulsa «Ya está instalada» en su fila: sale «Marcada por ti como instalada», no se vuelve a instalar y deja de frenar el paso. «Quitar la marca» lo deshace.
+13. **Continuar igualmente.** Con «Continuar» apagado aparece «Continuar igualmente». Primero avisa de que faltan cosas; con «Sí, continuar igualmente» pasas al paso 5. Los pasos siguientes siguen comprobando lo que necesitan antes de tocar el móvil. Con una alerta roja sin resolver no aparece.
 
 ## 4. Paso 5: Quitar bloqueo del instalador
 
