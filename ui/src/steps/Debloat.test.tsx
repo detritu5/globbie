@@ -99,7 +99,7 @@ test("novato no ve el tier 3 y aplica solo lo marcado", async () => {
   expect(screen.getByText("Qué hace: Instala apps de Facebook sin pedir permiso.")).toBeInTheDocument();
   expect(screen.getAllByText("Se desinstala").length).toBeGreaterThan(0);
   expect(screen.getByText("No vienen en tu móvil (1)")).toBeInTheDocument();
-  expect(screen.getByText("Ya estaban quitados (1)")).toBeInTheDocument();
+  expect(screen.getByText("Ya quitados o desactivados en tu móvil (1)")).toBeInTheDocument();
   expect(
     screen.getByText("Es tu único navegador: primero instala otro navegador y vuelve a intentarlo."),
   ).toBeInTheDocument();

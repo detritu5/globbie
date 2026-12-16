@@ -128,9 +128,11 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
             let status = if !lists.all.contains(pkg) && !lists.uninstalled_user0.contains(pkg) {
                 ItemStatus::NotPresent
             } else if !lists.all.contains(pkg)
-                || (*action == Action::Disable && lists.disabled.contains(pkg))
-                // Desactivado ya antes de Globbie: se deja así, aunque la acción sea quitar.
-                // Las de `/data/preload` no: se quieren desinstaladas, esté como esté.
+                // Desactivado ahora en el móvil (por Globbie, a mano o con otra app como Hail):
+                // ya no molesta, aunque la acción sea quitar. Solo se propone lo que sigue activo.
+                // Las de `/data/preload` no: se quieren desinstaladas (ver abajo).
+                || (*action != Action::UninstallOnPhone && lists.disabled.contains(pkg))
+                // Desactivado ya antes de Globbie: se deja así aunque luego se activara.
                 || (*action != Action::UninstallOnPhone
                     && ctx.original.is_some_and(|o| o.packages.disabled.contains(pkg)))
             {
@@ -142,8 +144,12 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                 };
                 match precheck(ctx, &req, &plan) {
                     Err(r) => ItemStatus::Blocked(r),
+                    // Una app de `/data/preload` ya desactivada se puede desinstalar del todo,
+                    // pero no se marca sola: ya no está activa.
                     Ok(()) => ItemStatus::Proposed {
-                        selected: *tier <= 2,
+                        selected: *tier <= 2
+                            && !(*action == Action::UninstallOnPhone
+                                && lists.disabled.contains(pkg)),
                     },
                 }
             };
@@ -1393,14 +1399,12 @@ pub(crate) mod tests {
             item(&plan, "com.google.android.apps.maps").status,
             ItemStatus::AlreadyDone
         );
-        // Desactivado después de la copia original y con acción quitar: sigue propuesto.
+        // Desactivado después de la copia original (a mano, con Hail...) y con acción quitar:
+        // ya no está activo, así que no se vuelve a proponer (pedido de Detri, 16 dic).
         let mut cur2 = orig.clone();
         cur2.packages.disabled.insert(OMC.into());
         let plan2 = plan_debloat(&ctx(&p, &cur2, Some(&orig)), Level::Avanzado);
-        assert_eq!(
-            item(&plan2, OMC).status,
-            ItemStatus::Proposed { selected: true }
-        );
+        assert_eq!(item(&plan2, OMC).status, ItemStatus::AlreadyDone);
 
         // Sin copia original todo lo presente queda bloqueado.
         let plan = plan_debloat(&ctx(&p, &cur, None), Level::Avanzado);
@@ -2135,9 +2139,10 @@ pub(crate) mod tests {
         env.snap.packages.disabled.insert(TAOBAO.into());
         env.sim.set_state(TAOBAO, disabled());
         let plan = plan_debloat(&env.ctx(), Level::Novato);
+        // Se sigue ofreciendo, pero sin marcar: ya no está activa.
         assert_eq!(
             item(&plan, TAOBAO).status,
-            ItemStatus::Proposed { selected: true }
+            ItemStatus::Proposed { selected: false }
         );
         let out = env.apply(&[TAOBAO]);
         assert_eq!(result(&out, TAOBAO), &ItemResult::WaitingOnPhone);

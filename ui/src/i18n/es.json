@@ -187,7 +187,7 @@
   "debloat.undo": "Para deshacer:",
   "debloat.blocked": "Bloqueado",
   "debloat.not_present": "No vienen en tu móvil ({n})",
-  "debloat.already_done": "Ya estaban quitados ({n})",
+  "debloat.already_done": "Ya quitados o desactivados en tu móvil ({n})",
   "debloat.kept": "Se conservan",
   "debloat.kept_hint": "Estas apps conviene dejarlas tal cual.",
   "debloat.protected_one": "Protegidos: {n} paquete",

@@ -82,7 +82,7 @@ La limpieza de tu Vivo ya se hizo (72 desactivadas, 21 protegidas). Aquí se pru
 
 ### 5.1 Lista de cambios
 
-1. Globbie lee el móvil («Leyendo el móvil para preparar la lista…») y construye la lista **de cómo está el móvil ahora**, no de lo que había antes. Verás los grupos «1 · Telemetría y publicidad», «2 · Extras de fábrica» y «3 · Opcionales: tú eliges», y secciones como «Ya estaban quitados (N)».
+1. Globbie lee el móvil («Leyendo el móvil para preparar la lista…») y construye la lista **de cómo está el móvil ahora**, no de lo que había antes. Verás los grupos «1 · Telemetría y publicidad», «2 · Extras de fábrica» y «3 · Opcionales: tú eliges», y secciones como «Ya quitados o desactivados en tu móvil (N)». Lo que ya desactivaste o quitaste (con Globbie, a mano, con Canta o con Hail) va ahí y no se vuelve a proponer. Las apps chinas de /data/preload que estén desactivadas siguen en la lista para desinstalarlas del todo, pero sin marcar.
 2. En el grupo 1 y 2 puede que casi todo salga ya quitado. Si queda algo, déjalo como viene. El grupo 3 sigue sin marcar.
 3. Pulsa **Aplicar N cambios** (si N es 0 y no hay nada que aplicar, salta al apartado 5.2) y confirma con **Sí, aplicar**.
 
