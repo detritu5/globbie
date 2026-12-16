@@ -14,12 +14,15 @@
     "tts-voz-google",
     "apps-predeterminadas",
     "gestos-escritorio",
-    "instalador-seguridad",
     "entrada-segura",
-    "installerx-shevery",
     "reglas-notificaciones",
     "gestos-globales",
     "launcher"
+  ],
+  "installer_bypass_guides": [
+    "instalador-seguridad",
+    "installerx-shevery",
+    "cortar-red-instalador"
   ],
   "files": {
     "untouchable": "packages_blacklist_untouchable.json",

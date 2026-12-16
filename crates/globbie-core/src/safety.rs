@@ -52,6 +52,8 @@ pub enum Rejection {
     SettingNotInProfile,
     NotInstalled,
     NotAllowedHere,
+    /// La capa del fabricante no deja hacerlo sin root (comprobado en un móvil real).
+    RefusedByRom,
 }
 
 impl Rejection {
@@ -85,6 +87,9 @@ impl Rejection {
             }
             Rejection::NotInstalled => "Esta app no está instalada (o está desactivada).",
             Rejection::NotAllowedHere => "Este cambio no se puede hacer en este paso.",
+            Rejection::RefusedByRom => {
+                "El sistema de tu móvil no deja cambiarlo sin root (comprobado en un móvil real)."
+            }
         }
     }
 }

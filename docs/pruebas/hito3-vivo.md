@@ -17,7 +17,7 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 - Todo es de tu usuario y se puede deshacer: nada toca `/system`, no hace falta root.
 - Todo cambio pasa por un verificador y queda anotado en el historial **antes** de hacerse. Sin copia de seguridad inicial, Globbie no escribe nada.
 - Los cambios se aplican en **lotes de 8** y después de cada lote Globbie comprueba que el móvil sigue bien. Si algo falla, se para solo.
-- Globbie **nunca** quita el filtro de instalación de Vivo (`com.vivo.appfilter`): solo lo congela. Y no toca nunca el instalador de paquetes de Android.
+- Globbie **nunca** quita el filtro de instalación de Vivo (`com.vivo.appfilter`). En OriginOS 7 ni siquiera lo intenta congelar, porque el móvil no deja sin root. Y no toca nunca el instalador de paquetes de Android.
 - Las piezas vitales del sistema están protegidas en todos los niveles.
 
 **Ojo con los números:** los apartados de esta guía (1, 2, 3…) no coinciden con los pasos de Globbie. Cada apartado dice en su título qué paso de la app prueba; por ejemplo, el apartado 5 es el paso 6, «Limpieza». Cuando la guía dice «paso N», habla siempre del paso de la barra lateral.
@@ -57,13 +57,21 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 
 ## 4. Paso 5: Quitar bloqueo del instalador
 
-Vivo bloquea instalar apps de fuera de su tienda. Este paso lo quita sin tocar nada del sistema.
+Vivo bloquea instalar apps de fuera de su tienda. En tu X500 (16 dic) OriginOS 7 **no deja** quitar, desactivar ni congelar su instalador ni su filtro sin root, y acepta los ajustes del verificador pero no los guarda. Por eso este paso hace por cable solo lo que sí funciona y te guía para el resto.
 
-1. Globbie lee el móvil y enseña «Cambios que se van a hacer»: varios ajustes del verificador de instalaciones, «Congelar el filtro de instalación de Vivo» (se desactiva, **nunca** se desinstala) y tres «Blindar InstallerX» (ahorro de batería y segundo plano). Si falta InstallerX Revived, verás «Falta InstallerX Revived» y el botón «Volver al paso 4».
-2. Pulsa **Aplicar los cambios**. Verás «Aplicando los cambios» y luego «Resultado». Cada fila debe decir «Hecho» o «Ya estaba hecho».
+1. Globbie lee el móvil y enseña dos bloques:
+   - «Cambios que se van a hacer»: los tres «Blindar InstallerX» (ahorro de batería y segundo plano). Si falta InstallerX Revived, verás «Falta InstallerX Revived» y el botón «Volver al paso 4».
+   - «Lo que tu móvil no deja cambiar»: los tres ajustes del verificador y «Congelar el filtro de instalación de Vivo», cada uno con «No se puede sin root». Globbie ya no los intenta. Debajo, el aviso de que el instalador del sistema e i Manager no se tocan nunca.
+2. Pulsa **Aplicar los cambios**. Verás «Aplicando los cambios» y luego «Resultado». Las tres filas deben decir «Hecho» o «Ya estaba hecho».
 3. Si alguna sale «No se ha tocado» o «Ha fallado», anótala con su motivo.
-4. **Comprueba en el móvil** que no se ha roto nada (que el móvil responde, que la pantalla de inicio es la de siempre). **No lo reinicies.**
-5. Si el móvil se desconecta a mitad, la app vuelve al paso «Conectar el móvil». Los ajustes sin terminar quedan como «Sin confirmar» en el historial y **Restaurar** los termina al volver a conectar.
+4. Más abajo verás «Guías para hacer en el móvil», con tres guías. Ábrelas en orden con **Abrir la guía** y termina cada una con «Hecho»:
+   - **Quitar la contraseña al instalar apps:** Ajustes › Seguridad › Más ajustes de seguridad › Instalación de aplicaciones; apaga Verificar identidad / Contraseña al instalar aplicaciones desconocidas y Comprobación de seguridad de paquetes.
+   - **Preparar InstallerX y Shevery:** vincular Shevery con la Depuración inalámbrica, Shizuku como Authorizer en InstallerX Revived y abrir los `.apk` con InstallerX («Usar siempre»).
+   - **Cortar internet al instalador con ShizuWall:** con Shevery en marcha, abre ShizuWall en modo Shizuku, activa Show system apps, marca «Instalador de paquetes» (si salen dos, los dos; nunca i Manager ni Google Play) y enciende el cortafuegos. Android borra la regla al reiniciar: después de cada reinicio abre Shevery y vuelve a encenderlo.
+   Estas dos guías de InstallerX y de la contraseña estaban antes en el paso 8; si ya las habías hecho allí, salen como «Hecha».
+5. **Prueba que funciona:** abre un `.apk` desde el gestor de archivos con InstallerX Revived. No debería salir el escaneo de i Manager ni pedirte la huella. Si sale, anota qué pantalla ves.
+6. **Comprueba en el móvil** que no se ha roto nada (que el móvil responde, que la pantalla de inicio es la de siempre). **No lo reinicies.**
+7. Si el móvil se desconecta a mitad, la app vuelve al paso «Conectar el móvil». Los ajustes sin terminar quedan como «Sin confirmar» en el historial y **Restaurar** los termina al volver a conectar.
 
 ### Prueba de restaurar y volver a aplicar
 
@@ -71,12 +79,12 @@ Antes de seguir, haz esta prueba corta. Sirve para comprobar que el segundo inte
 
 1. En la barra lateral pulsa **Restaurar e historial**.
 2. Busca el último lote (el del paso 5, «Lote N · fecha») y pulsa **Deshacer este lote**.
-3. Debe salir «Restaurados N cambios.» y «El móvil ha pasado la comprobación después de restaurar.». Cada ajuste pasa a «Restaurado».
+3. Debe salir «Restaurados N cambios.» y «El móvil ha pasado la comprobación después de restaurar.». Cada cambio pasa a «Restaurado».
 4. Pulsa **Cerrar el historial**. Globbie vuelve solo a la pantalla del paso 5 y lee otra vez el móvil (no hace falta tocar la barra lateral, que no se puede pulsar). Verás otra vez «Cambios que se van a hacer»: pulsa **Aplicar los cambios**. Debe volver a salir «Hecho».
 5. Abre otra vez **Restaurar e historial** y pulsa **Deshacer este lote** de nuevo. Debe restaurar al mismo valor de la copia original, no a un valor intermedio. Si algo no cuadra, anótalo y exporta los registros.
 6. Vuelve a **Aplicar los cambios** para dejarlo aplicado y sigue.
 
-Después pulsa **Continuar con la limpieza**.
+Cuando las tres guías estén «Hecha», pulsa **Continuar con la limpieza**. Si sale «Todavía no se puede continuar:», lee los motivos (por ejemplo «Falta confirmar la guía…»).
 
 ## 5. Paso 6: Limpieza
 
@@ -139,9 +147,7 @@ Quedan ajustes que **solo se pueden cambiar a mano**. Globbie te los enseña pas
    - **Poner la voz de Google en el móvil:** Ajustes › Gestión del sistema › Idioma e introducción de texto › Salida de texto a voz; cambia el motor chino (Baidu o iFlyTek) por Servicios de voz de Google. Globbie lo comprueba solo.
    - **Elegir las apps predeterminadas:** Ajustes › Aplicaciones y permisos › Aplicaciones predeterminadas. Navegador (Chrome o, como tú, Iceraven) y asistente (Google o Gemini). Cuidado con la doble SIM.
    - **Quitar los gestos chinos del escritorio:** en el escritorio, mantén pulsado un hueco vacío › Ajustes de pantalla de inicio › Deslizar hacia abajo: Centro de notificaciones; desactiva Jovi y el Super Pocket.
-   - **Quitar la contraseña al instalar apps:** Ajustes › Seguridad › Más ajustes de seguridad › Instalación de aplicaciones; apaga Verificar identidad / Contraseña al instalar aplicaciones desconocidas y Comprobación de seguridad de paquetes.
    - **Apagar el teclado seguro de Vivo:** Ajustes › Gestión del sistema › Idioma e introducción de texto, al final de la lista, Entrada segura.
-   - **Preparar InstallerX y Shevery:** autorizar InstallerX Revived en Shevery, elegir Shizuku como Authorizer en InstallerX Revived › Configuración › Perfiles (Config) › Default, y vincular con la Depuración inalámbrica (Opciones de desarrollador › Depuración inalámbrica › Vincular dispositivo con código).
    - **Las 4 reglas para recibir avisos al instante:** se repite para cada app blindada en el paso 7 («App N de M: nombre»): Inicio automático, Inicio asociado, Batería con alto consumo permitido, y fijar la app en Recientes con el candado. Si no hay apps, sale «Ninguna app necesita reglas manuales. Puedes dar esta guía por hecha.».
      Encima de las diapositivas de cada app sale su estado actual de inicio automático y asociado. Después de activarlos en el móvil, pulsa «Volver a mirar»: debe pasar de «falta» a «activado».
    - **Gestos globales: Circle to Search y Gemini:** SolCube, o la alternativa Vivid Gestures.
@@ -202,5 +208,6 @@ Si quieres dejar el móvil como estaba (no es obligatorio hacerlo en esta prueba
 - Si arrastrar un `.apk`/`.apkm` real funcionó.
 - Si el cambio de teclado (Gboard modificado) funcionó y nunca te dejó sin teclado.
 - Si Restaurar el último lote del paso 5 y volver a aplicar devolvió el valor original.
+- Si con ShizuWall encendido y el `.apk` abierto con InstallerX desapareció el escaneo de i Manager y la huella, y si ShizuWall enseñaba el «Instalador de paquetes».
 - Qué rutas de menú de los ajustes del paso 8 no coinciden con tu móvil.
 - Con todo ello se podrá pasar el perfil de Vivo a «probado».

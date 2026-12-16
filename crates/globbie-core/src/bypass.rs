@@ -1,6 +1,10 @@
 //! Paso 5: quitar el bloqueo del instalador. Los ajustes del verificador de paquetes, el
 //! congelado del filtro de instalación de Vivo (`com.vivo.appfilter`, solo `pm disable-user`) y
 //! el «blindaje» de InstallerX Revived para que el ahorro de batería no lo mate.
+//!
+//! Lo que la capa del fabricante no deja hacer sin root (`refused_by_rom` en el perfil, visto en
+//! un móvil real) se enseña como «no se puede» y no se intenta. En su lugar el perfil trae guías
+//! (`installer_bypass_guides`) que la app pide confirmar antes de seguir.
 
 use std::io;
 
@@ -10,7 +14,9 @@ use crate::adb::{Adb, AdbError, AppOp, AppOpMode, WriteCommand};
 use crate::debloat::{apply_debloat, ApplyOutcome, ItemStatus, Progress};
 use crate::journal::Journal;
 use crate::profiles::{Profile, SettingFlag};
-use crate::safety::{postcheck, precheck, precheck_tweak, Action, ChangeRequest, WriteContext};
+use crate::safety::{
+    postcheck, precheck, precheck_tweak, Action, ChangeRequest, Rejection, WriteContext,
+};
 use crate::session::StepId;
 use crate::snapshot::{SettingValue, Snapshot};
 use crate::tweaks::{apply_tweaks, Tweak, TweakOutcome};
@@ -93,11 +99,19 @@ fn tweak_status(ctx: &WriteContext, t: &Tweak, done: bool) -> ItemStatus {
     }
 }
 
+/// Los ajustes del verificador que el móvil sí guarda (los demás ni se intentan).
+fn usable_flags(profile: &Profile) -> impl Iterator<Item = &SettingFlag> {
+    profile
+        .settings
+        .installer_bypass_flags
+        .iter()
+        .filter(|f| !f.refused_by_rom)
+}
+
 /// Qué haría el paso con la copia actual. No toca el móvil.
 pub fn plan_bypass(ctx: &WriteContext) -> BypassPlan {
     let settings = &ctx.profile.settings;
-    let needed =
-        !settings.installer_bypass_flags.is_empty() || settings.vivo_appfilter_freeze.is_some();
+    let needed = ctx.profile.has_installer_step();
     let mut items = Vec::new();
     if !needed {
         return BypassPlan { items, needed };
@@ -110,10 +124,12 @@ pub fn plan_bypass(ctx: &WriteContext) -> BypassPlan {
                 && s.key == f.key
                 && s.value == SettingValue::Value(f.target_value.clone())
         });
-        items.push((
-            BypassItem::Flag(f.clone()),
-            tweak_status(ctx, &flag_tweak(f), done),
-        ));
+        let status = if f.refused_by_rom && !done {
+            ItemStatus::Blocked(Rejection::RefusedByRom)
+        } else {
+            tweak_status(ctx, &flag_tweak(f), done)
+        };
+        items.push((BypassItem::Flag(f.clone()), status));
     }
 
     if let Some(spec) = &settings.vivo_appfilter_freeze {
@@ -121,6 +137,8 @@ pub fn plan_bypass(ctx: &WriteContext) -> BypassPlan {
             ItemStatus::NotPresent
         } else if pkgs.disabled.contains(&spec.package) {
             ItemStatus::AlreadyDone
+        } else if spec.refused_by_rom {
+            ItemStatus::Blocked(Rejection::RefusedByRom)
         } else {
             let req = freeze_request(&spec.package);
             match precheck(ctx, &req, std::slice::from_ref(&req)) {
@@ -188,19 +206,13 @@ pub fn apply_bypass(
         tweaks: empty_outcome(),
         freeze: None,
     };
-    let needed =
-        !settings.installer_bypass_flags.is_empty() || settings.vivo_appfilter_freeze.is_some();
-    if !needed || !ctx.current.packages.all.contains(INSTALLERX) {
+    if !ctx.profile.has_installer_step() || !ctx.current.packages.all.contains(INSTALLERX) {
         return Ok(out);
     }
     let step = StepId::InstallerBypass;
 
     // 2. Ajustes del verificador de paquetes.
-    let flags: Vec<Tweak> = settings
-        .installer_bypass_flags
-        .iter()
-        .map(flag_tweak)
-        .collect();
+    let flags: Vec<Tweak> = usable_flags(ctx.profile).map(flag_tweak).collect();
     if !flags.is_empty() {
         out.tweaks = apply_tweaks(adb, ctx, journal, session, step, &flags, progress)?;
         if out.tweaks.stopped.is_some() {
@@ -209,7 +221,11 @@ pub fn apply_bypass(
     }
 
     // 3. Parar y congelar el filtro de instalación (solo `pm disable-user`, nunca `uninstall`).
-    if let Some(spec) = &settings.vivo_appfilter_freeze {
+    if let Some(spec) = settings
+        .vivo_appfilter_freeze
+        .as_ref()
+        .filter(|s| !s.refused_by_rom)
+    {
         let pkg = spec.package.as_str();
         let pkgs = &ctx.current.packages;
         let req = freeze_request(pkg);
@@ -247,13 +263,12 @@ fn read_or_empty(adb: &Adb, argv: &[&str]) -> Result<String, AdbError> {
 }
 
 /// ¿Se puede pasar al paso siguiente? Lee el móvil: InstallerX instalado, filtro de Vivo
-/// congelado, instalador del sistema intacto y post-check sin problemas.
+/// congelado (si el móvil deja), instalador del sistema intacto y post-check sin problemas.
+/// Las guías del paso las comprueba quien llama (están en el progreso guardado).
 pub fn bypass_gate(adb: &Adb, profile: &Profile, original: &Snapshot) -> Result<Gate, AdbError> {
     let settings = &profile.settings;
-    let needed =
-        !settings.installer_bypass_flags.is_empty() || settings.vivo_appfilter_freeze.is_some();
     let mut reasons = Vec::new();
-    if !needed {
+    if !profile.has_installer_step() {
         return Ok(Gate {
             open: true,
             reasons,
@@ -263,7 +278,11 @@ pub fn bypass_gate(adb: &Adb, profile: &Profile, original: &Snapshot) -> Result<
     if !adb.package_state(INSTALLERX)?.installed {
         reasons.push("Falta InstallerX Revived: instálalo en el paso 4.".to_string());
     }
-    if let Some(spec) = &settings.vivo_appfilter_freeze {
+    if let Some(spec) = settings
+        .vivo_appfilter_freeze
+        .as_ref()
+        .filter(|s| !s.refused_by_rom)
+    {
         let disabled =
             crate::adb::parse_package_list(&adb.shell_read(&["pm", "list", "packages", "-d"])?);
         if !disabled.contains(&spec.package) {
@@ -317,6 +336,18 @@ mod tests {
         _dir: tempfile::TempDir,
     }
 
+    /// El perfil de Vivo como si el móvil sí dejara cambiar el verificador y congelar el
+    /// filtro: así se prueba el mecanismo, que otros perfiles pueden usar.
+    fn rom_that_allows(mut p: Profile) -> Profile {
+        for f in &mut p.settings.installer_bypass_flags {
+            f.refused_by_rom = false;
+        }
+        if let Some(f) = &mut p.settings.vivo_appfilter_freeze {
+            f.refused_by_rom = false;
+        }
+        p
+    }
+
     impl Env {
         fn new(overrides: &[(&str, CommandOutput)], edit: impl FnOnce(&mut Snapshot)) -> Env {
             let base = fixture_runner(
@@ -337,7 +368,7 @@ mod tests {
             let sim = PhoneSim::new(base, SERIAL, &current.packages);
             let dir = tempfile::tempdir().unwrap();
             Env {
-                profile: vivo_profile(),
+                profile: rom_that_allows(vivo_profile()),
                 original,
                 current,
                 sim,
@@ -348,6 +379,13 @@ mod tests {
 
         fn x500() -> Env {
             Env::new(&[], |_| {})
+        }
+
+        /// El perfil tal cual: lo que OriginOS 7 hizo en el X500 real.
+        fn originos7() -> Env {
+            let mut env = Env::new(&[], |_| {});
+            env.profile = vivo_profile();
+            env
         }
 
         fn adb(&self) -> Adb<'_> {
@@ -544,6 +582,57 @@ mod tests {
         let gate = env.gate();
         assert!(gate.open, "{:?}", gate.reasons);
         assert!(gate.reasons.is_empty());
+    }
+
+    #[test]
+    fn originos7_shows_what_it_refuses_and_only_shields_installerx() {
+        let env = Env::originos7();
+        let plan = plan_bypass(&env.ctx());
+        assert!(plan.needed);
+        let refused: Vec<&BypassItem> = plan
+            .items
+            .iter()
+            .filter(|(_, s)| *s == ItemStatus::Blocked(Rejection::RefusedByRom))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(refused.len(), 4, "3 ajustes y el filtro de Vivo");
+        assert!(plan
+            .items
+            .iter()
+            .filter(|(i, _)| matches!(i, BypassItem::Shield { .. }))
+            .all(|(_, s)| *s == ItemStatus::Proposed { selected: true }));
+
+        let out = env.apply();
+        assert_eq!(out.freeze, None, "ni lo intenta");
+        assert_eq!(
+            env.sim.writes(),
+            vec![
+                "dumpsys deviceidle whitelist +com.rosan.installer.x.revived",
+                "cmd appops set com.rosan.installer.x.revived RUN_IN_BACKGROUND allow",
+                "cmd appops set com.rosan.installer.x.revived RUN_ANY_IN_BACKGROUND allow",
+            ]
+        );
+        // El filtro sigue activo, pero eso ya no cierra la puerta.
+        let gate = env.gate();
+        assert!(gate.open, "{:?}", gate.reasons);
+    }
+
+    #[test]
+    fn a_refused_flag_that_is_somehow_set_shows_as_done() {
+        let mut env = Env::new(&[], |s| {
+            s.settings.push(crate::snapshot::SettingSnapshot {
+                namespace: crate::profiles::Namespace::Global,
+                key: "package_verifier_enable".into(),
+                value: SettingValue::Value("0".into()),
+            });
+        });
+        env.profile = vivo_profile();
+        let plan = plan_bypass(&env.ctx());
+        let status = plan.items.iter().find_map(|(i, s)| match i {
+            BypassItem::Flag(f) if f.key == "package_verifier_enable" => Some(s),
+            _ => None,
+        });
+        assert_eq!(status, Some(&ItemStatus::AlreadyDone));
     }
 
     #[test]

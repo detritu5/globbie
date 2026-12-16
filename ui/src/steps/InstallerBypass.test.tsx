@@ -84,6 +84,8 @@ beforeEach(() => {
   vi.mocked(api.bypassPlan).mockResolvedValue(plan());
   vi.mocked(api.stepGate).mockResolvedValue({ open: true, reasons: [] });
   vi.mocked(api.markStep).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
+  vi.mocked(api.installerBypassGuides).mockResolvedValue([]);
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
   vi.mocked(api.onTweakProgress).mockImplementation(async (cb) => {
     emitProgress = cb;
     return unlisten;
@@ -202,4 +204,76 @@ test("con la puerta cerrada no se puede continuar y dice por qué", async () => 
   setup("novato");
   expect(await screen.findByText("Falta InstallerX Revived.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continuar con la limpieza" })).toBeDisabled();
+});
+
+const refusedStatus: api.ItemStatus = { kind: "blocked", detail: "refused_by_rom" };
+
+test("lo que OriginOS 7 no deja va aparte, sin intentarlo, y explica qué no se toca nunca", async () => {
+  vi.mocked(api.bypassPlan).mockResolvedValue({
+    needed: true,
+    items: [
+      [flag("package_verifier_enable", "Desactiva el escaneo de paquetes."), refusedStatus],
+      [{ kind: "freeze", detail: { package: "com.vivo.appfilter" } }, refusedStatus],
+      [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
+      [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
+      [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
+    ],
+  });
+  setup("intermedio");
+  const refused = await screen.findByRole("list", { name: "Lo que tu móvil no deja cambiar" });
+  expect(within(refused).getByText("Congelar el filtro de instalación de Vivo")).toBeInTheDocument();
+  expect(within(refused).getByText("Ajuste 1 del verificador de instalaciones")).toBeInTheDocument();
+  expect(within(refused).getAllByText("No se puede sin root")).toHaveLength(2);
+  expect(within(refused).getByText("adb shell pm disable-user --user 0 com.vivo.appfilter")).toBeInTheDocument();
+  expect(screen.getByText(/com\.android\.packageinstaller\) e i Manager \(com\.iqoo\.secure\) no se tocan nunca/)).toBeInTheDocument();
+  // La lista de cambios solo lleva lo que sí se hace.
+  const changes = screen.getAllByRole("list").find((l) => l !== refused)!;
+  expect(within(changes).queryByText("Congelar el filtro de instalación de Vivo")).not.toBeInTheDocument();
+  expect(within(changes).getByText("Blindar InstallerX: fuera del ahorro de batería")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Aplicar los cambios" })).toBeEnabled();
+});
+
+const guideDto = (id: string): api.GuideDto => ({
+  id,
+  title: id,
+  slides: [
+    {
+      illustration: "a.svg",
+      title: `Diapositiva de ${id}`,
+      body: ["Texto"],
+      highlight: null,
+      only_novato: false,
+      open: null,
+      check: null,
+      wait_minutes: null,
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    },
+  ],
+});
+
+test("las guías del paso se abren, se confirman y vuelven a mirar la puerta", async () => {
+  vi.mocked(api.installerBypassGuides).mockResolvedValue([
+    { id: "installerx-shevery", title: "Preparar InstallerX y Shevery" },
+    { id: "cortar-red-instalador", title: "Cortar internet al instalador con ShizuWall" },
+  ]);
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: ["installerx-shevery"], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
+  vi.mocked(api.getGuide).mockImplementation(async (_p, id) => guideDto(id));
+  vi.mocked(api.confirmGuide).mockResolvedValue({ steps: {}, guides_done: ["installerx-shevery", "cortar-red-instalador"], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
+  vi.mocked(api.stepGate).mockResolvedValue({ open: false, reasons: ["Falta confirmar la guía «Cortar internet al instalador con ShizuWall»."] });
+  setup("novato");
+  const list = await screen.findByRole("list", { name: "Guías para hacer en el móvil" });
+  const row = (title: string) => within(list).getByText(title).closest("li")!;
+  expect(within(row("Preparar InstallerX y Shevery")).getByText("Hecha")).toBeInTheDocument();
+  expect(within(row("Cortar internet al instalador con ShizuWall")).getByText("Pendiente")).toBeInTheDocument();
+  expect(screen.getByText("Falta confirmar la guía «Cortar internet al instalador con ShizuWall».")).toBeInTheDocument();
+
+  vi.mocked(api.stepGate).mockResolvedValue({ open: true, reasons: [] });
+  fireEvent.click(within(row("Cortar internet al instalador con ShizuWall")).getByRole("button", { name: "Abrir la guía" }));
+  expect(await screen.findByRole("heading", { name: "Diapositiva de cortar-red-instalador" })).toBeInTheDocument();
+  expect(api.getGuide).toHaveBeenCalledWith("vivo-originos7", "cortar-red-instalador");
+  fireEvent.click(screen.getByRole("button", { name: "Hecho" }));
+  await waitFor(() => expect(api.confirmGuide).toHaveBeenCalledWith("cortar-red-instalador"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Continuar con la limpieza" })).toBeEnabled());
+  const after = screen.getByRole("list", { name: "Guías para hacer en el móvil" });
+  expect(within(after).getAllByText("Hecha")).toHaveLength(2);
 });

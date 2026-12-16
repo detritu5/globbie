@@ -4,6 +4,7 @@ import {
   BUSY_ERROR,
   bypassPlan,
   DEVICE_LOST_PREFIX,
+  installerBypassGuides,
   markStep,
   onTweakProgress,
   stepGate,
@@ -24,6 +25,7 @@ import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
+import StepGuides from "../components/StepGuides";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
@@ -119,6 +121,8 @@ function rowOf(item: BypassItem, status: ItemStatus, i: number, n: number): Row 
 }
 
 const isProposed = (s: ItemStatus) => s.kind === "proposed";
+/** Lo que la capa del fabricante no deja cambiar sin root (visto en un móvil real). */
+const isRefused = (s: ItemStatus) => s.kind === "blocked" && s.detail === "refused_by_rom";
 
 function statusTag(s: ItemStatus): string {
   switch (s.kind) {
@@ -166,6 +170,11 @@ function stopOf(o: BypassOutcome): { stop: StopReason | null; lastBatch?: number
 
 export default function InstallerBypass() {
   const level = useStore((s) => s.level);
+  const profileId = useStore((s) =>
+    s.device && "profile_match" in s.device && s.device.profile_match.kind !== "no_profile"
+      ? s.device.profile_match.profile_id
+      : undefined,
+  );
   const lastStop = useStore((s) => s.lastStop);
   const [phase, setPhase] = useState<Phase>(() =>
     useStore.getState().lastStop ? { kind: "stopped" } : { kind: "loading" },
@@ -350,6 +359,16 @@ export default function InstallerBypass() {
 
       {phase.kind === "done" && <Results plan={phase.plan} outcome={phase.outcome} level={level} />}
 
+      {(phase.kind === "review" || phase.kind === "done") && (
+        <StepGuides
+          load={installerBypassGuides}
+          profileId={profileId}
+          level={level}
+          title={t("bypass.guides_title")}
+          onConfirmed={() => void refreshGate()}
+        />
+      )}
+
       {phase.kind !== "lost" && phase.kind !== "loading" && (
         <div className="debloat-actions">
           {gateError && (
@@ -397,7 +416,9 @@ function Review({
   disabled: boolean;
   onApply: () => void;
 }) {
-  const rows = buildRows(plan);
+  const all = buildRows(plan);
+  const rows = all.filter((r) => !isRefused(r.status));
+  const refused = all.filter((r) => isRefused(r.status));
   const shields = plan.items.filter(([it]) => it.kind === "shield");
   // Sin InstallerX el paso no hace nada: la puerta lo explica y hay que volver al paso 4.
   const missingInstallerX = shields.length > 0 && shields.every(([, s]) => s.kind === "not_present");
@@ -452,6 +473,31 @@ function Review({
             {t("bypass.apply")}
           </button>
         </div>
+      )}
+      {refused.length > 0 && (
+        <section className="tier-card refused">
+          <h3>{t("bypass.refused_title")}</h3>
+          <p className="muted">{t("bypass.refused_intro")}</p>
+          <ul className="plan-rows" aria-label={t("bypass.refused_title")}>
+            {refused.map((r) => (
+              <li key={r.key} className="plan-row blocked">
+                <div className="plan-main">
+                  <strong>{r.title}</strong>
+                  <p className="muted">{t("tweak.what", { what: r.what })}</p>
+                  {level !== "novato" && (
+                    <dl className="plan-tech">
+                      <dd>
+                        <code>{r.command}</code>
+                      </dd>
+                    </dl>
+                  )}
+                </div>
+                <span className="tag">{t("bypass.refused_tag")}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted">{t("bypass.never_touched")}</p>
+        </section>
       )}
     </>
   );

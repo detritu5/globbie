@@ -78,6 +78,7 @@ pub fn run() {
             commands::manual_rules,
             commands::autostart_states,
             commands::phone_settings_guides,
+            commands::installer_bypass_guides,
             commands::step_gate,
             commands::get_progress,
             commands::mark_step,

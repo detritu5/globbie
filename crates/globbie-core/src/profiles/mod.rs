@@ -126,12 +126,20 @@ pub struct SettingFlag {
     pub default_rollback_value: String,
     #[serde(default)]
     pub purpose: String,
+    /// La capa del fabricante acepta la orden pero no guarda el valor (visto en un móvil
+    /// real): el paso 5 lo enseña como «no se puede» y no lo intenta.
+    #[serde(default)]
+    pub refused_by_rom: bool,
 }
 
 /// Paquete que el paso 5 congela con `pm disable-user` (el filtro de instalación de Vivo).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreezeSpec {
     pub package: String,
+    /// La capa del fabricante no deja desactivarlo sin root (visto en un móvil real): el paso 5
+    /// lo enseña como «no se puede», no lo intenta y no lo exige para seguir.
+    #[serde(default)]
+    pub refused_by_rom: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +183,9 @@ pub struct Profile {
     /// Guías (en `guides/`) del paso 8, en el orden en que se enseñan.
     #[serde(default)]
     pub phone_settings_guides: Vec<String>,
+    /// Guías (en `guides/`) del paso 5, que hay que confirmar para seguir.
+    #[serde(default)]
+    pub installer_bypass_guides: Vec<String>,
 }
 
 impl Profile {
@@ -216,6 +227,13 @@ impl Profile {
             .collect();
         keys.push((Namespace::Secure, "default_input_method".to_string()));
         keys
+    }
+
+    /// ¿Tiene este perfil algo que hacer o enseñar en el paso 5?
+    pub fn has_installer_step(&self) -> bool {
+        !self.settings.installer_bypass_flags.is_empty()
+            || self.settings.vivo_appfilter_freeze.is_some()
+            || !self.installer_bypass_guides.is_empty()
     }
 
     /// Un perfil sin modelos confirmados no puede habilitar escrituras.
@@ -262,6 +280,8 @@ struct ProfileFile {
     soc_props: Vec<String>,
     #[serde(default)]
     phone_settings_guides: Vec<String>,
+    #[serde(default)]
+    installer_bypass_guides: Vec<String>,
     files: ProfileFiles,
 }
 
@@ -327,6 +347,7 @@ pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
             settings: read_json(&folder.join(&file.files.settings))?,
             apps: read_json(&folder.join(&file.files.apps))?,
             phone_settings_guides: file.phone_settings_guides,
+            installer_bypass_guides: file.installer_bypass_guides,
         };
         if let Some(issue) = validate_profile(&profile).into_iter().next() {
             return Err(ProfileError::Invalid {
@@ -649,6 +670,7 @@ pub(crate) fn test_profile() -> Profile {
         settings: SettingsFlags::default(),
         apps: serde_json::json!({}),
         phone_settings_guides: vec![],
+        installer_bypass_guides: vec![],
     }
 }
 
@@ -1278,6 +1300,7 @@ mod tests {
     fn every_phone_guide_loads() {
         let vivo = bundled("vivo-originos7");
         let mut ids: Vec<String> = vivo.phone_settings_guides.clone();
+        ids.extend(vivo.installer_bypass_guides.clone());
         ids.push("servicios-google".into());
         for id in &ids {
             let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
@@ -1361,7 +1384,40 @@ mod tests {
 
     #[test]
     fn vivo_profile_lists_phone_guides() {
-        assert_eq!(bundled("vivo-originos7").phone_settings_guides.len(), 9);
+        assert_eq!(bundled("vivo-originos7").phone_settings_guides.len(), 7);
         assert!(bundled("samsung-oneui").phone_settings_guides.is_empty());
+    }
+
+    #[test]
+    fn vivo_installer_step_guides_and_what_originos_refuses() {
+        let vivo = bundled("vivo-originos7");
+        assert_eq!(
+            vivo.installer_bypass_guides,
+            [
+                "instalador-seguridad",
+                "installerx-shevery",
+                "cortar-red-instalador"
+            ]
+        );
+        // Una guía va en un solo paso.
+        assert!(vivo
+            .installer_bypass_guides
+            .iter()
+            .all(|g| !vivo.phone_settings_guides.contains(g)));
+        // Visto en el X500 real (16 dic): ni los 3 ajustes ni el congelado se quedan.
+        assert!(vivo
+            .settings
+            .installer_bypass_flags
+            .iter()
+            .all(|f| f.refused_by_rom));
+        assert!(vivo
+            .settings
+            .vivo_appfilter_freeze
+            .as_ref()
+            .is_some_and(|f| f.refused_by_rom));
+        assert!(vivo.has_installer_step());
+        let samsung = bundled("samsung-oneui");
+        assert!(samsung.installer_bypass_guides.is_empty());
+        assert!(!samsung.has_installer_step());
     }
 }

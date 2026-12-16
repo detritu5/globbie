@@ -109,7 +109,8 @@ export type Rejection =
   | "qualcomm_on_media_tek"
   | "setting_not_in_profile"
   | "not_installed"
-  | "not_allowed_here";
+  | "not_allowed_here"
+  | "refused_by_rom";
 
 export interface PackageState {
   installed: boolean;
@@ -573,6 +574,8 @@ export interface GuideRef {
   title: string;
 }
 export const phoneSettingsGuides = () => invoke<GuideRef[]>("phone_settings_guides");
+/** Guías del paso 5: lo que el móvil no deja hacer por ADB se hace a mano con ellas. */
+export const installerBypassGuides = () => invoke<GuideRef[]>("installer_bypass_guides");
 /** Puerta de los pasos 4 a 8 (`install_apps` … `phone_settings`). */
 export const stepGate = (step: StepId) => invoke<Gate>("step_gate", { step });
 export const getProgress = () => invoke<DeviceProgress>("get_progress");

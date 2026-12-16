@@ -214,7 +214,7 @@ impl Snapshot {
         let supported = matches!(self.profile_match, MatchResult::Supported { .. });
         SnapshotSummary {
             writes_allowed: supported && profile.is_some_and(Profile::allows_writes),
-            installer_step: profile.is_some_and(|p| !p.settings.installer_bypass_flags.is_empty()),
+            installer_step: profile.is_some_and(Profile::has_installer_step),
             serial: self.serial.clone(),
             model: self.device.model.clone(),
             market_name: self.device.market_name.clone(),

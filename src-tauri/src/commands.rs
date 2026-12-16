@@ -1808,10 +1808,8 @@ pub async fn manual_rules(app: AppHandle) -> Result<Vec<ManualRules>, String> {
     .await
 }
 
-fn guide_titles(st: &AppState, profile: &Profile) -> Vec<(String, String)> {
-    profile
-        .phone_settings_guides
-        .iter()
+fn guide_titles(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<(String, String)> {
+    ids.iter()
         .map(|id| {
             let title = load_guide(&st.profiles_dir, &profile.id, id)
                 .map(|g| g.title)
@@ -1837,10 +1835,28 @@ pub async fn phone_settings_guides(app: AppHandle) -> Result<Vec<GuideRef>, Stri
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
         let profile = profile_of(&st, &original)?;
-        Ok(guide_titles(&st, profile)
-            .into_iter()
-            .map(|(id, title)| GuideRef { id, title })
-            .collect())
+        Ok(guide_refs(&st, profile, &profile.phone_settings_guides))
+    })
+    .await
+}
+
+fn guide_refs(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<GuideRef> {
+    guide_titles(st, profile, ids)
+        .into_iter()
+        .map(|(id, title)| GuideRef { id, title })
+        .collect()
+}
+
+/// Guías del paso 5 (lo que el móvil no deja hacer por ADB se hace a mano con ellas).
+#[tauri::command]
+pub async fn installer_bypass_guides(app: AppHandle) -> Result<Vec<GuideRef>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::InstallerBypass);
+        let serial = phone_serial(&st)?;
+        let original = original_of(&st, &serial)?;
+        let profile = profile_of(&st, &original)?;
+        Ok(guide_refs(&st, profile, &profile.installer_bypass_guides))
     })
     .await
 }
@@ -1862,7 +1878,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
         });
     }
     if step == StepId::PhoneSettings {
-        let guides = guide_titles(st, profile);
+        let guides = guide_titles(st, profile, &profile.phone_settings_guides);
         return Ok(StepState {
             gate: phone_settings_gate(&guides, &progress.guides_done),
             not_needed: guides.is_empty(),
@@ -1912,8 +1928,13 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                 current: &current,
                 original: Some(&original),
             };
+            let mut gate = bypass_gate(&adb, profile, &original).map_err(adb_error_es)?;
+            let guides = guide_titles(st, profile, &profile.installer_bypass_guides);
+            gate.reasons
+                .extend(phone_settings_gate(&guides, &progress.guides_done).reasons);
+            gate.open = gate.reasons.is_empty();
             Ok(StepState {
-                gate: bypass_gate(&adb, profile, &original).map_err(adb_error_es)?,
+                gate,
                 not_needed: !plan_bypass(&ctx).needed,
             })
         }
@@ -1974,7 +1995,16 @@ pub async fn mark_step(
     .await
 }
 
-/// Confirma una guía del paso 8 (solo las del perfil).
+/// ¿Es una guía que se confirma en el paso 5 o en el paso 8 de este perfil?
+pub fn is_step_guide(profile: &Profile, guide_id: &str) -> bool {
+    profile
+        .phone_settings_guides
+        .iter()
+        .chain(&profile.installer_bypass_guides)
+        .any(|g| g == guide_id)
+}
+
+/// Confirma una guía del paso 5 o del paso 8 (solo las del perfil).
 #[tauri::command]
 pub async fn confirm_guide(app: AppHandle, guide_id: String) -> Result<DeviceProgress, String> {
     blocking(&app, move |app| {
@@ -1983,7 +2013,7 @@ pub async fn confirm_guide(app: AppHandle, guide_id: String) -> Result<DevicePro
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
         let profile = profile_of(&st, &original)?;
-        if !profile.phone_settings_guides.contains(&guide_id) {
+        if !is_step_guide(profile, &guide_id) {
             return Err(NOT_IN_PLAN_ERROR.into());
         }
         update_progress(&st, &serial, |p| {
@@ -3141,6 +3171,20 @@ mod tests {
     }
 
     #[test]
+    fn step_guides_of_steps_5_and_8_can_be_confirmed() {
+        let vivo = vivo();
+        assert!(is_step_guide(&vivo, "cortar-red-instalador"));
+        assert!(is_step_guide(&vivo, "installerx-shevery"));
+        assert!(is_step_guide(&vivo, "launcher"));
+        assert!(!is_step_guide(&vivo, "servicios-google"));
+        assert!(!is_step_guide(&vivo, "../launcher"));
+        // Una guía del paso 5 que falta cierra la puerta igual que en el paso 8.
+        let guides = vec![("cortar-red-instalador".to_string(), "Cortar".to_string())];
+        let gate = phone_settings_gate(&guides, &BTreeSet::new());
+        assert_eq!(gate.reasons, ["Falta confirmar la guía «Cortar»."]);
+    }
+
+    #[test]
     fn rows_marked_by_hand_and_their_packages() {
         let vivo = vivo();
         let catalog = parse_catalog(&vivo.apps).unwrap();
@@ -3571,6 +3615,7 @@ mod tests {
             "manual_rules",
             "autostart_states",
             "phone_settings_guides",
+            "installer_bypass_guides",
             "step_gate",
             "get_progress",
             "mark_step",
