@@ -1,0 +1,12 @@
+--------- beginning of crash
+12-13 20:14:42.508   987   987 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 1000 (system_server), pid 1000 (system_server)
+12-13 20:14:42.941  3201  3201 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-13 20:14:42.941  3201  3201 F DEBUG   : Build fingerprint: 'samsung/a57xnaeea/a57x:16/BP2A.250605.031.A3/A576BXXU1AYL1:user/release-keys'
+12-13 20:14:42.941  3201  3201 F DEBUG   : Revision: '0'
+12-13 20:14:42.941  3201  3201 F DEBUG   : ABI: 'arm64'
+12-13 20:14:42.942  3201  3201 F DEBUG   : Timestamp: 2026-12-13 20:14:42.620981777+0100
+12-13 20:14:42.942  3201  3201 F DEBUG   : pid: 1000, tid: 1000, name: system_server  >>> system_server <<<
+12-13 20:14:42.942  3201  3201 F DEBUG   : uid: 1000
+12-13 20:14:42.942  3201  3201 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
+12-13 20:14:43.101  3201  3201 F DEBUG   : backtrace:
+12-13 20:14:43.101  3201  3201 F DEBUG   :       #00 pc 000000000005b2c4  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)

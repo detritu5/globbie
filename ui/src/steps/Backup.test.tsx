@@ -1,0 +1,271 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { beforeEach, vi } from "vitest";
+import { save } from "@tauri-apps/plugin-dialog";
+import Backup from "./Backup";
+import * as api from "../api";
+import { useStore, initialState } from "../state/store";
+
+vi.mock("../api");
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+
+const summary: api.SnapshotSummary = {
+  serial: "10AD5Z2",
+  brand: "vivo",
+  profile_name: null,
+  model: "V2507A",
+  market_name: "vivo X300",
+  rom_version: "OriginOS 6",
+  android_release: "16",
+  soc: "media_tek",
+  package_count: 512,
+  disabled_count: 7,
+  third_party_count: 31,
+  untouchable_present: 44,
+  profile_match: { kind: "supported", profile_id: "vivo-originos7", tested: false },
+  writes_allowed: false,
+  installer_step: true,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useStore.setState(initialState());
+  useStore.setState({ step: "backup" });
+});
+
+test("dice que solo va a leer antes de empezar", () => {
+  render(<Backup />);
+  expect(screen.getByText("Globbie solo va a leer. No cambia nada en tu móvil.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeEnabled();
+  expect(api.captureBackup).not.toHaveBeenCalled();
+});
+
+test("muestra el resumen y el estado del perfil en pruebas", async () => {
+  let resolve!: (s: api.SnapshotSummary) => void;
+  vi.mocked(api.captureBackup).mockReturnValue(new Promise((r) => (resolve = r)));
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+  expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeDisabled();
+  resolve(summary);
+  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(screen.getByText("V2507A (vivo X300)")).toBeInTheDocument();
+  expect(screen.getByText("MediaTek")).toBeInTheDocument();
+  expect(screen.getByText("512")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar para revisar" })).toBeInTheDocument();
+  expect(useStore.getState().stepStatus.backup).toBe("done");
+  expect(useStore.getState().stepStatus.install_apps).toBe("locked");
+  expect(useStore.getState().step).toBe("backup");
+  expect(useStore.getState().device).toEqual(summary);
+});
+
+test("si se pierde el móvil no da la copia por buena y vuelve al paso 2", async () => {
+  useStore.setState({ stepStatus: { ...initialState().stepStatus, connect: "done", backup: "active" } });
+  vi.mocked(api.captureBackup).mockRejectedValue(
+    "Se perdió la conexión con el móvil durante la copia; no se guardó nada. Vuelve a conectarlo y repite la copia.",
+  );
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(
+    await screen.findByText(
+      "Se ha perdido la conexión con el móvil. No se ha guardado nada. Vuelve a conectarlo y repite la copia.",
+    ),
+  ).toBeInTheDocument();
+  expect(useStore.getState().stepStatus.backup).not.toBe("done");
+  fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("connect");
+  expect(s.stepStatus.connect).toBe("active");
+  expect(s.stepStatus.backup).toBe("todo");
+  expect(s.device).toBeUndefined();
+});
+
+test("exportar abre el diálogo de guardar y llama a exportSession con la ruta elegida", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue(summary);
+  vi.mocked(api.exportSession).mockResolvedValue(undefined);
+  vi.mocked(save).mockResolvedValueOnce(null).mockResolvedValueOnce("C:\\x\\copia.zip");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  const exp = await screen.findByRole("button", { name: "Exportar para revisar" });
+
+  fireEvent.click(exp);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(api.exportSession).not.toHaveBeenCalled();
+
+  fireEvent.click(exp);
+  expect(await screen.findByText(/Copia exportada/)).toBeInTheDocument();
+  expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\copia.zip");
+  const opts = vi.mocked(save).mock.calls[1][0] as { defaultPath: string; filters: unknown };
+  expect(opts.defaultPath).toMatch(/^globbie-V2507A-\d{8}-\d{4}\.zip$/);
+  expect(opts.filters).toEqual([{ name: "ZIP", extensions: ["zip"] }]);
+});
+
+test("si la copia falla, novato puede exportar los registros para pedir ayuda", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("No se pudo leer el móvil: boom. No se guardó nada.");
+  vi.mocked(api.exportSession).mockResolvedValue(undefined);
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\registros.zip");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("No se ha podido hacer la copia.")).toBeInTheDocument();
+  expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" }));
+  expect(await screen.findByText("Registros exportados: C:\\x\\registros.zip")).toBeInTheDocument();
+  expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\registros.zip");
+  const opts = vi.mocked(save).mock.calls[0][0] as { defaultPath: string; filters: unknown };
+  expect(opts.defaultPath).toMatch(/^globbie-registros-\d{8}-\d{4}\.zip$/);
+  expect(opts.filters).toEqual([{ name: "ZIP", extensions: ["zip"] }]);
+});
+
+test("si se pierde el móvil también se pueden exportar los registros", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("Conecta el móvil antes de hacer la copia");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
+});
+
+test("si falla la exportación de los registros lo dice en el aviso", async () => {
+  vi.mocked(api.captureBackup).mockRejectedValue("No se pudo leer el móvil: boom. No se guardó nada.");
+  vi.mocked(api.exportSession).mockRejectedValue("disco lleno");
+  vi.mocked(save).mockResolvedValueOnce("C:\\x\\registros.zip");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Exportar registros para pedir ayuda" }));
+  await waitFor(() =>
+    expect(useStore.getState().error).toBe("No se pudieron exportar los registros: disco lleno"),
+  );
+  expect(screen.queryByText(/Registros exportados/)).not.toBeInTheDocument();
+});
+
+test("sin writes_allowed no aparece Continuar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue(summary);
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada."),
+  ).toBeInTheDocument();
+});
+
+test("con writes_allowed se continúa al paso 4, Instalar apps", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true, installer_step: false });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("install_apps");
+  expect(s.stepStatus.install_apps).toBe("active");
+  expect(s.stepStatus.installer_bypass).toBe("skipped");
+  expect(s.stepStatus.debloat).toBe("todo");
+  expect(s.stepStatus.notifications).toBe("todo");
+  expect(s.stepStatus.phone_settings).toBe("todo");
+  expect(s.stepStatus.backup).toBe("done");
+});
+
+test("un móvil con progress.json se reanuda donde lo dejó al continuar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({
+    steps: { install_apps: "done", installer_bypass: "done" },
+    guides_done: ["launcher"],
+    keyboard_chosen: true,
+    manual_installed: [],
+    forced_steps: [],
+    updated: "",
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  // Hasta pulsar «Continuar» se queda en el resumen de la copia.
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().step).toBe("backup");
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  const s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.stepStatus.install_apps).toBe("done");
+  expect(s.stepStatus.installer_bypass).toBe("done");
+  expect(s.stepStatus.debloat).toBe("active");
+  expect(s.progress?.guides_done).toEqual(["launcher"]);
+});
+
+test("si no se puede leer el progreso se ve el error y se empieza por el paso 4", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockRejectedValue("disco ilegible");
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar" }));
+  expect(useStore.getState().error).toContain("disco ilegible");
+  expect(useStore.getState().step).toBe("install_apps");
+});
+
+test("una alerta roja sin resolver del historial vuelve a mostrarse al reanudar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 3 });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toMatchObject({
+    serial: summary.serial,
+    stop: { kind: "red_alert" },
+    lastBatch: 3,
+  });
+});
+
+test("sin alerta en el historial no se inventa ninguna parada", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {}, guides_done: [], keyboard_chosen: false, manual_installed: [], forced_steps: [], updated: "" });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await screen.findByRole("button", { name: "Continuar" });
+  expect(useStore.getState().lastStop).toBeNull();
+});
+
+test("con una copia anterior no obliga a repetirla: lectura rápida y lo que cambió", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-16T10:00:00Z" });
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, profile_name: "Vivo · OriginOS 7" },
+    diff: {
+      since: "2026-12-16T10:00:00Z",
+      build_changed: ["PD2602C_A_17.0.15.22", "PD2602C_A_17.0.16.5"],
+      installed: ["com.arslan.shizuwall"],
+      removed: [],
+      disabled: [],
+      enabled: [],
+    },
+  });
+  vi.mocked(api.phoneInfo).mockResolvedValue([
+    { id: "battery", title: "Batería", rows: [{ label: "Ciclos de carga", value: "57" }] },
+  ]);
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+  expect(screen.getByRole("button", { name: "Hacer la copia completa otra vez" })).toBeInTheDocument();
+  expect(await screen.findByText(/El sistema se ha actualizado/)).toBeInTheDocument();
+  expect(screen.getByText("Apps nuevas (1)")).toBeInTheDocument();
+  expect(api.captureBackup).not.toHaveBeenCalled();
+  expect(screen.getByText(/Vivo · OriginOS 7 · elegido solo por marca y modelo/)).toBeInTheDocument();
+  // La ficha del móvil va por apartados desplegables.
+  expect(await screen.findByText("Batería")).toBeInTheDocument();
+  expect(screen.getByText("Ciclos de carga")).toBeInTheDocument();
+  expect(useStore.getState().stepStatus.backup).toBe("done");
+});
+
+test("sin copia anterior ofrece solo la copia completa", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue(null);
+  render(<Backup />);
+  await waitFor(() => expect(api.previousBackup).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Seguir con lectura rápida" })).not.toBeInTheDocument();
+});
+
+test("una marca sin perfil dice que todavía solo mira", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({
+    ...summary,
+    brand: "oppo",
+    profile_match: { kind: "no_profile" },
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(
+    await screen.findByText("Globbie aún no tiene perfil para Oppo: de momento solo mira, no cambia nada"),
+  ).toBeInTheDocument();
+});

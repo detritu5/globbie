@@ -1,0 +1,52 @@
+--------- beginning of crash
+12-14 15:48:52.191  1393  1393 I libpq_sec: mtk-brm-commit-id:79af53a6bf8040af2e589a5443942cfbd88673d1
+12-14 15:48:52.191  1393  1393 I libpq_sec: mtk-brm-change-id:Ie1180aa774167b04181e87ff0702c9fe838ccaf4
+12-14 15:48:52.191  1393  1393 I libpq_sec: mtk-brm-merge-id:none
+12-14 15:48:52.260  1396  1396 I libpq_sec: mtk-brm-commit-id:79af53a6bf8040af2e589a5443942cfbd88673d1
+12-14 15:48:52.260  1396  1396 I libpq_sec: mtk-brm-change-id:Ie1180aa774167b04181e87ff0702c9fe838ccaf4
+12-14 15:48:52.260  1396  1396 I libpq_sec: mtk-brm-merge-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-commit-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-change-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-merge-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-commit-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-change-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-merge-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-commit-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-change-id:none
+12-14 15:48:52.390  1545  1545 I libmtkgpuserv: mtk-brm-merge-id:none
+12-14 15:48:52.557  1641  1641 I thermal_core: mtk-brm-commit-id:2e5daeff5306a391f9ead1f550b629d65c4a4d92
+12-14 15:48:52.557  1641  1641 I thermal_core: mtk-brm-change-id:Ie132c1c533c15278653aead6c5496214a988f738
+12-14 15:48:52.557  1641  1641 I thermal_core: mtk-brm-merge-id:none
+12-14 15:48:52.594  1613  1613 I libimsma_adapt: mtk-brm-commit-id:none
+12-14 15:48:52.594  1613  1613 I libimsma_adapt: mtk-brm-change-id:none
+12-14 15:48:52.594  1613  1613 I libimsma_adapt: mtk-brm-merge-id:none
+12-14 15:48:52.714  1778  1778 I emdlogger: mtk-brm-commit-id:none
+12-14 15:48:52.714  1778  1778 I emdlogger: mtk-brm-change-id:none
+12-14 15:48:52.714  1778  1778 I emdlogger: mtk-brm-merge-id:none
+12-14 15:48:52.778  1844  1844 I libpq_sec: mtk-brm-commit-id:79af53a6bf8040af2e589a5443942cfbd88673d1
+12-14 15:48:52.778  1844  1844 I libpq_sec: mtk-brm-change-id:Ie1180aa774167b04181e87ff0702c9fe838ccaf4
+12-14 15:48:52.778  1844  1844 I libpq_sec: mtk-brm-merge-id:none
+12-14 15:48:52.845  1887  1887 I jxnosfastswitch: mtk-brm-commit-id:none
+12-14 15:48:52.845  1887  1887 I jxnosfastswitch: mtk-brm-change-id:none
+12-14 15:48:52.845  1887  1887 I jxnosfastswitch: mtk-brm-merge-id:none
+12-14 15:48:52.847  1846  1846 I libpq_sec: mtk-brm-commit-id:79af53a6bf8040af2e589a5443942cfbd88673d1
+12-14 15:48:52.848  1846  1846 I libpq_sec: mtk-brm-change-id:Ie1180aa774167b04181e87ff0702c9fe838ccaf4
+12-14 15:48:52.848  1846  1846 I libpq_sec: mtk-brm-merge-id:none
+12-14 15:48:52.864  1846  1846 I libaal_sec: mtk-brm-commit-id:ff50e46c7758c85b5ac78f686d1a0c9d6145688e
+12-14 15:48:52.864  1846  1846 I libaal_sec: mtk-brm-change-id:Iead414614c206f239cfc8530f113683fc45606f0
+12-14 15:48:52.864  1846  1846 I libaal_sec: mtk-brm-merge-id:none
+12-14 15:48:53.149  1500  1500 I libged  : mtk-brm-commit-id:none
+12-14 15:48:53.150  1500  1500 I libged  : mtk-brm-change-id:none
+12-14 15:48:53.150  1500  1500 I libged  : mtk-brm-merge-id:none
+12-14 15:48:53.151  1500  1500 I libGLES_mali: mtk-brm-commit-id:none
+12-14 15:48:53.151  1500  1500 I libGLES_mali: mtk-brm-change-id:none
+12-14 15:48:53.151  1500  1500 I libGLES_mali: mtk-brm-merge-id:none
+12-14 15:48:53.924  1824  1824 I libpq_sec: mtk-brm-commit-id:79af53a6bf8040af2e589a5443942cfbd88673d1
+12-14 15:48:53.924  1824  1824 I libpq_sec: mtk-brm-change-id:Ie1180aa774167b04181e87ff0702c9fe838ccaf4
+12-14 15:48:53.924  1824  1824 I libpq_sec: mtk-brm-merge-id:none
+07-01 02:00:03.145  7129  7129 I thermal_core: mtk-brm-commit-id:afe468483c63ee5a161a8f06a53a2802ce6e2c1f
+07-01 02:00:03.145  7129  7129 I thermal_core: mtk-brm-change-id:Id8e98d44f90a984df4ce864e9be1138c4b5b0a5d
+07-01 02:00:03.145  7129  7129 I thermal_core: mtk-brm-merge-id:none
+12-14 15:50:13.538 14804 14804 I liboemcrypto: mtk-brm-commit-id:none
+12-14 15:50:13.538 14804 14804 I liboemcrypto: mtk-brm-change-id:none
+12-14 15:50:13.538 14804 14804 I liboemcrypto: mtk-brm-merge-id:none

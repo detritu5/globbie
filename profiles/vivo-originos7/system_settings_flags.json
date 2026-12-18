@@ -1,0 +1,83 @@
+{
+  "meta": {
+    "schema_version": "2.0",
+    "description": "Flags seguros de Android 17 / OriginOS 7 para bypass del verificador de paquetes y politicas PEM/Doze.",
+    "refused_by_rom_note": "16 dic 2026, Vivo X500 Pro Max real (V2602A, PD2602C_A_17.0.16.3.W10): los 3 settings put salen con codigo 0 pero al releer siguen en null, y pm disable-user com.vivo.appfilter da 'Cannot disable ... no root permission'. Marcados refused_by_rom: el paso 5 no los intenta y guia con ShizuWall + InstallerX."
+  },
+  "installer_bypass_flags": [
+    {
+      "namespace": "global",
+      "key": "package_verifier_enable",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Desactiva el escaneo de paquetes en segundo plano al instalar APKs.",
+      "refused_by_rom": true
+    },
+    {
+      "namespace": "global",
+      "key": "verifier_verify_adb_installs",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Evita verificacion en la nube de instalaciones via ADB/Shizuku.",
+      "refused_by_rom": true
+    },
+    {
+      "namespace": "secure",
+      "key": "package_verifier_user_consent",
+      "target_value": "-1",
+      "default_rollback_value": "DELETE",
+      "purpose": "Rechaza el consentimiento del verificador de paquetes.",
+      "refused_by_rom": true
+    }
+  ],
+  "installer_verifier_freeze": [
+    {
+      "package": "com.vivo.appfilter",
+      "name": "el filtro de instalación de Vivo",
+      "stop_cmd": "adb shell am force-stop com.vivo.appfilter",
+      "disable_cmd": "adb shell pm disable-user --user 0 com.vivo.appfilter",
+      "verify_cmd": "adb shell pm list packages -d",
+      "rollback_cmd": "adb shell pm enable --user 0 com.vivo.appfilter",
+      "refused_by_rom": true
+    }
+  ],
+  "installer_network_block": [
+    {
+      "package": "com.android.packageinstaller",
+      "name": "el instalador de paquetes del sistema",
+      "why": "En OriginOS el escaneo del instalador va dentro de i Manager (intocable). Sin internet no hace el escaneo en la nube ni pide la huella. Solo se corta la red (cmd connectivity, cadena 3): el paquete no se toca y Android lo deshace al reiniciar."
+    }
+  ],
+  "pem_notification_whitelist_templates": [
+    "adb shell dumpsys deviceidle whitelist +{pkg}",
+    "adb shell cmd appops set {pkg} RUN_IN_BACKGROUND allow",
+    "adb shell cmd appops set {pkg} RUN_ANY_IN_BACKGROUND allow",
+    "adb shell cmd appops set {pkg} WAKE_LOCK allow"
+  ],
+  "default_pem_whitelist_candidates": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.google.android.googlequicksearchbox",
+    "com.hamondev.shevery",
+    "com.rosan.installer.x.revived",
+    "dev.bluehouse.bada",
+    "com.arslan.shizuwall",
+    "com.herrkaizer.solcube",
+    "com.parallelc.micts",
+    "com.parallelc.vistrigger",
+    "com.ivianuu.oneplusgestures",
+    "com.whatsapp",
+    "org.telegram.messenger",
+    "com.google.android.gm",
+    "com.mendhak.gpslogger",
+    "org.kde.kdeconnect_tp",
+    "org.emsc_csem.lastquake",
+    "com.teslacoilsw.launcher",
+    "bitpit.launcher",
+    "ginlemon.flowerfree"
+  ],
+  "autostart": {
+    "autostart_uri": "content://com.vivo.permissionmanager.provider.permission/bg_start_up_apps",
+    "associated_uri": "content://com.vivo.permissionmanager.provider.permission/start_bg_activity"
+  }
+}

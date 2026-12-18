@@ -1,0 +1,48 @@
+{
+  "id": "cortar-red-instalador",
+  "title": "Cortar internet al instalador con ShizuWall",
+  "slides": [
+    {
+      "illustration": "shizuwall-modo.svg",
+      "title": "Abre ShizuWall con Shevery en marcha",
+      "body": [
+        "OriginOS 7 no deja quitar ni congelar su instalador sin root. Lo que sí funciona es dejarlo sin internet: así no hace el escaneo profundo ni pide la huella. Globbie ya se lo ha cortado por cable, pero Android lo deshace al reiniciar. Con ShizuWall lo vuelves a cortar desde el móvil, sin el PC.",
+        "Con Shevery en marcha, abre ShizuWall y elige el modo Shizuku. Si Shevery pregunta, pulsa Permitir siempre."
+      ],
+      "highlight": { "x": 4.4, "y": 13.3, "w": 91.1, "h": 9.2 },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-sistema.svg",
+      "title": "Enseña las apps del sistema",
+      "body": [
+        "En los ajustes de ShizuWall activa Show system apps (Mostrar apps del sistema).",
+        "Sin esto el instalador de paquetes no aparece en la lista."
+      ],
+      "highlight": { "x": 4.4, "y": 13.3, "w": 91.1, "h": 9.2 },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-instalador.svg",
+      "title": "Marca el Instalador de paquetes",
+      "body": [
+        "Busca «instalador» y marca Instalador de paquetes. Si salen dos con ese nombre, marca los dos.",
+        "No marques i Manager, Google Play ni ninguna otra app del sistema.",
+        "Si no aparece, tu ShizuWall no lo puede bloquear: no pasa nada, confirma la guía y sigue."
+      ],
+      "highlight": { "x": 4.4, "y": 20.5, "w": 91.1, "h": 19.0 },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-activar.svg",
+      "title": "Enciende el cortafuegos",
+      "body": [
+        "Pulsa el botón grande para encender el cortafuegos.",
+        "Android borra la regla al reiniciar el móvil: después de cada reinicio abre Shevery y vuelve a encenderlo en ShizuWall (o conecta el móvil y repite este paso en Globbie).",
+        "A partir de ahora abre los .apk con InstallerX Revived, como en la guía anterior."
+      ],
+      "highlight": { "x": 30.0, "y": 17.9, "w": 40.0, "h": 18.0 },
+      "only_novato": false
+    }
+  ]
+}

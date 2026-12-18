@@ -1,0 +1,14 @@
+package:com.samsung.android.gallery.assistant.app
+package:com.mygalaxy.service
+package:com.google.android.verifier.overlay
+package:com.android.samsung.utilityapp
+package:com.example.userapp018
+package:com.google.android.apps.adm
+package:com.google.android.apps.maps
+package:com.google.android.verifier
+package:com.google.android.youtube
+package:com.samsung.android.knox.zt.framework
+package:com.example.userapp076
+package:com.google.android.gms.supervision
+package:com.samsung.android.themedesigner
+package:com.android.virtualization.terminal

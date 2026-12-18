@@ -1,0 +1,4 @@
+default_input_method=com.example.userapp083/com.android.inputmethod.latin.LatinIME
+enabled_input_methods=com.samsung.android.honeyboard/.service.HoneyBoardService;1179653:com.google.android.gms/.autofill.service.AutofillInputMethodServiceProxy:com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService:com.example.userapp083/com.android.inputmethod.latin.LatinIME;-858650562;1594443099
+install_non_market_apps=1
+selected_input_method_subtype=-858650562

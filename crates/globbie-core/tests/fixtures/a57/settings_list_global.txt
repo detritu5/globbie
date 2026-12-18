@@ -1,0 +1,11 @@
+adb_enabled=1
+airplane_mode_on=0
+auto_time=1
+auto_time_zone=0
+bluetooth_on=1
+development_settings_enabled=1
+low_power=0
+package_verifier_enable=1
+package_verifier_user_consent=-1
+verifier_verify_adb_installs=0
+wifi_on=1

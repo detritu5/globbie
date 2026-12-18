@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="780" viewBox="0 0 360 780" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="Vivid Navigation Gestures con acciones por gesto">
+<title>Vivid Navigation Gestures con acciones por gesto</title>
+<rect width="360" height="780" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<text x="20" y="84" font-size="28" font-weight="700" fill="#E6EDF3">Vivid Gestures</text>
+<rect x="16" y="108" width="328" height="216" rx="18" fill="#1A212C"/>
+<text x="32" y="140" font-size="15" fill="#E6EDF3">Mantener la barra inferior</text>
+<text x="32" y="158" font-size="12" fill="#8B97A6">MiCTS (Circle to Search)</text>
+<path d="M328 138l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="32" y1="180" x2="340" y2="180" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="212" font-size="15" fill="#E6EDF3">Deslizar desde el borde lateral</text>
+<text x="32" y="230" font-size="12" fill="#8B97A6">VISTrigger o Google Gemini</text>
+<path d="M328 210l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="32" y1="252" x2="340" y2="252" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="284" font-size="15" fill="#E6EDF3">Borde izquierdo en el escritorio</text>
+<text x="32" y="302" font-size="12" fill="#8B97A6">Google Noticias</text>
+<path d="M328 282l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="24" y="356" font-size="12.5" fill="#8B97A6">Necesita permiso de Accesibilidad.</text>
+<text x="24" y="374" font-size="12.5" fill="#8B97A6">Si choca con el borde del sistema, apaga la barra</text>
+<text x="24" y="392" font-size="12.5" fill="#8B97A6">de lanzamiento rápido en Navegación del sistema.</text>
+</svg>
