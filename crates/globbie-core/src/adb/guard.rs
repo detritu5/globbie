@@ -14,6 +14,14 @@ pub const READABLE_CONTENT_URIS: &[&str] = &[
     "content://com.vivo.permissionmanager.provider.permission/start_bg_activity",
 ];
 
+/// Archivos que se pueden leer con `cat` para la ficha del móvil (batería y memoria).
+pub const READABLE_FILES: &[&str] = &[
+    "/proc/meminfo",
+    "/sys/class/power_supply/battery/cycle_count",
+    "/sys/class/power_supply/battery/charge_full",
+    "/sys/class/power_supply/battery/charge_full_design",
+];
+
 fn is_key(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
@@ -82,6 +90,12 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
         // Cortafuegos de Android (cadena 3): si está encendido y si una app tiene internet.
         ["cmd", "connectivity", "get-chain3-enabled"] => true,
         ["cmd", "connectivity", "get-package-networking-enabled", pkg] => is_package(pkg),
+        // Ficha del móvil: batería, DRM, pantalla, memoria, almacenamiento y núcleo.
+        ["dumpsys", "battery"] | ["dumpsys", "media.drm"] => true,
+        ["cat", path] => READABLE_FILES.contains(path),
+        ["df", "/data"] | ["wm", "size"] | ["wm", "density"] | ["getenforce"] | ["uname", "-r"] => {
+            true
+        }
         _ => false,
     }
 }
@@ -116,6 +130,15 @@ mod tests {
             &["dumpsys", "package", "com.vivo.abe"],
             &["logcat", "-d", "-b", "crash"],
             &["pidof", "com.android.systemui"],
+            &["dumpsys", "battery"],
+            &["dumpsys", "media.drm"],
+            &["cat", "/proc/meminfo"],
+            &["cat", "/sys/class/power_supply/battery/cycle_count"],
+            &["df", "/data"],
+            &["wm", "size"],
+            &["wm", "density"],
+            &["getenforce"],
+            &["uname", "-r"],
             &[
                 "content",
                 "query",
@@ -215,7 +238,9 @@ mod tests {
             &["pidof", "a b"],
             &["pidof", "a\nreboot"],
             &["dumpsys", "package", "com.a|b"],
-            &["dumpsys", "battery"],
+            &["dumpsys", "battery", "set", "level", "5"],
+            &["cat", "/data/system/packages.xml"],
+            &["df", "/"],
         ];
         for argv in blocked {
             assert!(!is_read_only_shell(argv), "{argv:?}");

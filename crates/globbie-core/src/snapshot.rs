@@ -109,6 +109,8 @@ pub struct Snapshot {
 pub struct SnapshotSummary {
     /// Serial del móvil de la copia.
     pub serial: String,
+    /// Marca detectada (`ro.product.brand`).
+    pub brand: String,
     pub model: String,
     pub market_name: Option<String>,
     pub rom_version: Option<String>,
@@ -119,6 +121,8 @@ pub struct SnapshotSummary {
     pub third_party_count: usize,
     pub untouchable_present: usize,
     pub profile_match: MatchResult,
+    /// Nombre del perfil de limpieza elegido por marca y modelo (p. ej. «Vivo · OriginOS 7»).
+    pub profile_name: Option<String>,
     /// El perfil es compatible con este móvil y tiene modelos confirmados: se puede limpiar.
     pub writes_allowed: bool,
     /// El perfil tiene ajustes del instalador (paso 5). Samsung no los necesita.
@@ -216,6 +220,7 @@ impl Snapshot {
             writes_allowed: supported && profile.is_some_and(Profile::allows_writes),
             installer_step: profile.is_some_and(Profile::has_installer_step),
             serial: self.serial.clone(),
+            brand: self.device.brand.clone(),
             model: self.device.model.clone(),
             market_name: self.device.market_name.clone(),
             rom_version: self.device.rom_version.clone(),
@@ -226,6 +231,7 @@ impl Snapshot {
             third_party_count: self.packages.third_party.len(),
             untouchable_present: self.untouchable_present,
             profile_match: self.profile_match.clone(),
+            profile_name: profile.map(|p| p.display_name.clone()),
         }
     }
 }
@@ -454,6 +460,191 @@ pub fn capture_snapshot(
     })
 }
 
+/// Lectura rápida para un móvil que ya tiene copia: vuelve a leer las propiedades (por si hubo
+/// una actualización), las listas de apps, los teclados, los ajustes del perfil, Doze y los
+/// fallos; lo caro (`dumpsys package` de cada app de las listas y `settings list`) se toma de
+/// `base`. Igual que la copia completa: solo lee, no cambia nada.
+pub fn quick_snapshot(
+    adb: &Adb,
+    base: &Snapshot,
+    profiles: &[Profile],
+    now: OffsetDateTime,
+) -> Result<Snapshot, SnapshotError> {
+    let props = parse_getprop(&adb.shell_read(&["getprop"])?);
+    if props.is_empty() {
+        return Err(SnapshotError::Empty("getprop"));
+    }
+    let profile_match = match_profile(profiles, &props);
+    let profile = match &profile_match {
+        MatchResult::Supported { profile_id, .. }
+        | MatchResult::UnsupportedVersion { profile_id, .. } => {
+            profiles.iter().find(|p| &p.id == profile_id)
+        }
+        MatchResult::NoProfile => None,
+    };
+    let list = |flags: &[&str]| -> Result<BTreeSet<String>, SnapshotError> {
+        let mut argv = vec!["pm", "list", "packages"];
+        argv.extend_from_slice(flags);
+        Ok(parse_package_list(&adb.shell_read(&argv)?))
+    };
+    let all = list(&[])?;
+    if all.is_empty() {
+        return Err(SnapshotError::Empty("pm list packages"));
+    }
+    let system = list(&["-s"])?;
+    let disabled = list(&["-d"])?;
+    let third_party = list(&["-3"])?;
+    let with_uninstalled = list(&["-u"])?;
+    let uninstalled_user0 = with_uninstalled.difference(&all).cloned().collect();
+    let ime_enabled = adb
+        .shell_read(&["ime", "list", "-s"])?
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    let keys = match profile {
+        Some(p) => p.setting_keys(),
+        None => vec![(Namespace::Secure, "default_input_method".to_string())],
+    };
+    let mut settings = Vec::new();
+    for (ns, key) in keys {
+        let out = adb.shell_read(&["settings", "get", ns_str(ns), &key])?;
+        let v = out.trim();
+        let value = if v == "null" {
+            SettingValue::Absent
+        } else {
+            SettingValue::Value(v.to_string())
+        };
+        settings.push(SettingSnapshot {
+            namespace: ns,
+            key,
+            value,
+        });
+    }
+    let (listed, untouchable_present) = match profile {
+        Some(p) => {
+            let listed = p
+                .listed_packages()
+                .into_iter()
+                .map(|pkg| {
+                    let path = base
+                        .listed
+                        .iter()
+                        .find(|l| l.package == pkg)
+                        .and_then(|l| l.path.clone());
+                    PackagePresence {
+                        installed: all.contains(&pkg),
+                        disabled: disabled.contains(&pkg),
+                        path: path.filter(|_| all.contains(&pkg)),
+                        package: pkg,
+                    }
+                })
+                .collect();
+            (listed, p.all_untouchable().intersection(&all).count())
+        }
+        None => (Vec::new(), 0),
+    };
+    let deviceidle_whitelist =
+        best_effort(adb.shell_read(&["dumpsys", "deviceidle", "whitelist"]))?
+            .map(|out| parse_deviceidle(&out))
+            .unwrap_or_default();
+    let crash_log =
+        best_effort(adb.shell_read(&["logcat", "-d", "-b", "crash"]))?.unwrap_or_default();
+    Ok(Snapshot {
+        schema: 1,
+        captured_at: now
+            .format(&Rfc3339)
+            .map_err(|_| SnapshotError::Empty("fecha"))?,
+        serial: base.serial.clone(),
+        device: device_facts(&props, profile),
+        props,
+        packages: PackageLists {
+            all,
+            system,
+            disabled,
+            third_party,
+            uninstalled_user0,
+        },
+        ime_enabled,
+        settings,
+        listed,
+        deviceidle_whitelist,
+        crash_log,
+        profile_match,
+        untouchable_present,
+        settings_all: base.settings_all.clone(),
+        package_paths: base.package_paths.clone(),
+    })
+}
+
+/// Qué ha cambiado en el móvil desde una copia anterior.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SnapshotDiff {
+    /// Fecha de la copia con la que se compara.
+    pub since: String,
+    /// Compilación de antes y de ahora, si cambió (una actualización del sistema).
+    pub build_changed: Option<(String, String)>,
+    pub installed: Vec<String>,
+    pub removed: Vec<String>,
+    pub disabled: Vec<String>,
+    pub enabled: Vec<String>,
+}
+
+pub fn diff_snapshots(before: &Snapshot, now: &Snapshot) -> SnapshotDiff {
+    let (b, n) = (&before.packages, &now.packages);
+    let build = |s: &Snapshot| prop(&s.props, "ro.build.display.id").to_string();
+    let (bb, nb) = (build(before), build(now));
+    SnapshotDiff {
+        since: before.captured_at.clone(),
+        build_changed: (bb != nb).then_some((bb, nb)),
+        installed: n.all.difference(&b.all).cloned().collect(),
+        removed: b.all.difference(&n.all).cloned().collect(),
+        disabled: n
+            .disabled
+            .difference(&b.disabled)
+            .filter(|p| b.all.contains(*p))
+            .cloned()
+            .collect(),
+        enabled: b
+            .disabled
+            .difference(&n.disabled)
+            .filter(|p| n.all.contains(*p))
+            .cloned()
+            .collect(),
+    }
+}
+
+/// La copia más reciente guardada de este móvil (la de la última sesión con `snapshot.json`) o,
+/// si no hay ninguna, la original. `None` si el móvil nunca tuvo copia.
+pub fn latest_snapshot(store: &SessionStore, serial: &str) -> io::Result<Option<Snapshot>> {
+    let Some(original) = load_original(store, serial)? else {
+        return Ok(None);
+    };
+    let dir = store
+        .original_snapshot_path(serial)
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let mut sessions: Vec<PathBuf> = fs::read_dir(&dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().join("snapshot.json"))
+        .filter(|p| p.is_file())
+        .collect();
+    sessions.sort();
+    for path in sessions.iter().rev() {
+        if let Ok(snap) = fs::read(path)
+            .map_err(io::Error::other)
+            .and_then(|b| serde_json::from_slice::<Snapshot>(&b).map_err(io::Error::other))
+        {
+            if snap.serial == serial {
+                return Ok(Some(snap));
+            }
+        }
+    }
+    Ok(Some(original))
+}
+
 fn write_synced(path: &std::path::Path, data: &[u8]) -> io::Result<()> {
     let mut f = File::create(path)?;
     f.write_all(data)?;
@@ -545,6 +736,70 @@ mod tests {
             &profiles(),
             datetime!(2026-12-13 10:00:00 UTC),
         )
+    }
+
+    #[test]
+    fn quick_snapshot_rereads_lists_and_props_and_skips_the_slow_reads() {
+        let full = capture(&x500_runner(&fx("getprop.txt"), true)).unwrap();
+        let r = x500_runner_with(
+            &fx("getprop.txt").replace("PD2602C_A_17.0.15.22.W10", "PD2602C_A_17.0.16.5.W10"),
+            true,
+            &[],
+        );
+        let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        let mut base = full.clone();
+        // En la copia anterior había una app que ya no está y faltaba una que sí.
+        let gone = "com.example.gone".to_string();
+        base.packages.all.insert(gone.clone());
+        let new_one = base.packages.all.iter().next().unwrap().clone();
+        base.packages.all.remove(&new_one);
+        let quick =
+            quick_snapshot(&adb, &base, &profiles(), datetime!(2026-12-18 19:35:00 UTC)).unwrap();
+        assert_eq!(quick.packages.all, full.packages.all);
+        assert_eq!(quick.serial, full.serial);
+        assert_eq!(quick.profile_match, full.profile_match);
+        assert_eq!(quick.settings_all, base.settings_all);
+        assert_eq!(quick.untouchable_present, full.untouchable_present);
+        // Sin `dumpsys package` ni `settings list`: eso es lo que tarda.
+        assert!(r
+            .calls()
+            .iter()
+            .all(|c| !c.contains("dumpsys package") && !c.contains("settings list")));
+        let d = diff_snapshots(&base, &quick);
+        assert_eq!(
+            d.build_changed,
+            Some((
+                "PD2602C_A_17.0.15.22.W10".to_string(),
+                "PD2602C_A_17.0.16.5.W10".to_string()
+            ))
+        );
+        assert_eq!(d.installed, vec![new_one]);
+        assert_eq!(d.removed, vec![gone]);
+    }
+
+    #[test]
+    fn latest_snapshot_prefers_the_newest_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        assert!(latest_snapshot(&store, SERIAL).unwrap().is_none());
+        let first = capture(&x500_runner(&fx("getprop.txt"), true)).unwrap();
+        let s1 = store
+            .open_session(SERIAL, datetime!(2026-12-14 15:06:30 UTC))
+            .unwrap();
+        save_snapshot(&store, &s1, &first).unwrap();
+        let mut second = first.clone();
+        second.captured_at = "2026-12-18T19:35:23Z".into();
+        let s2 = store
+            .open_session(SERIAL, datetime!(2026-12-18 19:35:23 UTC))
+            .unwrap();
+        save_snapshot(&store, &s2, &second).unwrap();
+        let latest = latest_snapshot(&store, SERIAL).unwrap().unwrap();
+        assert_eq!(latest.captured_at, "2026-12-18T19:35:23Z");
+        // La original no cambia.
+        assert_eq!(
+            load_original(&store, SERIAL).unwrap().unwrap().captured_at,
+            first.captured_at
+        );
     }
 
     #[test]

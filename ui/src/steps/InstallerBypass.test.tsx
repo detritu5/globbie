@@ -68,7 +68,7 @@ const unlisten = vi.fn<() => void>();
 function setup(level: Level = "novato") {
   useStore.setState({ ...initialState(), level });
   const summary: api.SnapshotSummary = {
-    serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
+    serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
     soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0, untouchable_present: 0,
     profile_match: { kind: "supported", profile_id: "vivo-originos7", tested: false },
     writes_allowed: true, installer_step: true,

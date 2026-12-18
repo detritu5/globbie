@@ -94,9 +94,25 @@ button.primary { background: var(--accent); color: var(--bg); border: 0; border-
 
 .connect { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
 .connect-guide { flex: 2 1 560px; min-width: 0; }
-.brand-picker { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
-.brand-picker button { padding: 6px 16px; background: none; border: 0; }
-.brand-picker button.on { background: var(--accent); color: var(--bg); font-weight: 600; }
+.phone-info { margin: 16px 0; }
+.phone-info-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.phone-info-head h3 { margin: 0; }
+.info-section { border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; background: var(--surface); }
+.info-section > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
+.info-section[open] > summary { border-bottom: 1px solid var(--border); }
+.info-section dl { margin: 0; padding: 8px 12px; display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+.info-row { display: contents; }
+.info-row dt { color: var(--muted); }
+.info-row dd { margin: 0; word-break: break-word; }
+.info-hint { display: block; font-size: 0.85em; }
+.backup-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.backup-choice p { flex-basis: 100%; margin: 0 0 4px; }
+.backup-diff { margin: 16px 0; }
+.diff-list > summary { cursor: pointer; }
+.phone-card .info-open { background: none; border: 0; color: var(--accent); padding: 4px 0 0; display: block; }
+.info-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.6); display: flex; justify-content: center; align-items: flex-start; padding: 5vh 16px; z-index: 50; }
+.info-dialog { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; width: min(720px, 100%); max-height: 90vh; overflow: auto; }
+.info-dialog .close { float: right; }
 .connect-status { flex: 1 1 260px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
   padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .connect-status p { margin: 0; line-height: 1.5; }

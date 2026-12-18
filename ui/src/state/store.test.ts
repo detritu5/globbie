@@ -26,6 +26,8 @@ const redStop: AlertStop = {
 
 const a57: SnapshotSummary = {
   serial: "R5CT123",
+  brand: "vivo",
+  profile_name: null,
   model: "SM-A576B",
   market_name: "Galaxy A57",
   rom_version: "One UI 8",

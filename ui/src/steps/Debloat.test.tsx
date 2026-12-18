@@ -57,7 +57,7 @@ let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
 function setup(level: Level = "novato") {
   useStore.setState({ ...initialState(), level });
   const summary: api.SnapshotSummary = {
-    serial: "R5CT123", model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
+    serial: "R5CT123", brand: "x", profile_name: null, model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
     soc: "media_tek", package_count: 400, disabled_count: 3, third_party_count: 20, untouchable_present: 44,
     profile_match: { kind: "supported", profile_id: "samsung-oneui", tested: false },
     writes_allowed: true, installer_step: false,

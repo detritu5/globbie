@@ -74,6 +74,8 @@ export type MatchResult =
 export interface SnapshotSummary {
   /** Serial del móvil de la copia. */
   serial: string;
+  /** Marca detectada en el móvil. */
+  brand: string;
   model: string;
   market_name: string | null;
   rom_version: string | null;
@@ -84,6 +86,8 @@ export interface SnapshotSummary {
   third_party_count: number;
   untouchable_present: number;
   profile_match: MatchResult;
+  /** Perfil de limpieza elegido solo por marca y modelo (p. ej. «Vivo · OriginOS 7»). */
+  profile_name: string | null;
   /** Perfil compatible con modelos confirmados: se puede limpiar. */
   writes_allowed: boolean;
   /** El perfil tiene ajustes del instalador (paso 5); Samsung no. */
@@ -505,6 +509,43 @@ export const DEVICE_LOST_PREFIX = "Se perdió la conexión con el móvil";
 export const NOT_READY_ERROR = "Conecta el móvil antes de hacer la copia";
 
 export const captureBackup = () => invoke<SnapshotSummary>("capture_backup");
+
+/** Fecha (RFC 3339) de la copia más reciente de este móvil en el PC. */
+export interface PreviousBackup {
+  captured_at: string;
+}
+
+/** Qué cambió en el móvil desde la copia anterior. */
+export interface SnapshotDiff {
+  since: string;
+  /** Compilación de antes y de ahora, si hubo actualización del sistema. */
+  build_changed: [string, string] | null;
+  installed: string[];
+  removed: string[];
+  disabled: string[];
+  enabled: string[];
+}
+
+export interface QuickBackup {
+  summary: SnapshotSummary;
+  diff: SnapshotDiff;
+}
+
+export interface InfoRow {
+  label: string;
+  value: string;
+  hint?: string;
+}
+
+export interface InfoSection {
+  id: string;
+  title: string;
+  rows: InfoRow[];
+}
+
+export const previousBackup = () => invoke<PreviousBackup | null>("previous_backup");
+export const quickBackup = () => invoke<QuickBackup>("quick_backup");
+export const phoneInfo = () => invoke<InfoSection[]>("phone_info");
 export const exportSession = (dest: string) => invoke<void>("export_session", { dest });
 export const getGuide = (profileId: string, guideId: string) =>
   invoke<GuideDto>("get_guide", { profileId, guideId });

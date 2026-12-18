@@ -27,6 +27,7 @@ use globbie_core::journal::{ChangeEntry, Journal, TweakEntry};
 use globbie_core::notifications::{
     self as notif, notifications_gate, plan_notifications, ManualRules, NotifPlan,
 };
+use globbie_core::phone_info::{phone_info as core_phone_info, read_live, InfoSection};
 use globbie_core::profiles::{load_guide, GuideDto, OpenOnPhone, Profile, ProfileError};
 use globbie_core::progress::{
     load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
@@ -38,7 +39,8 @@ use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level};
 use globbie_core::snapshot::{
-    capture_snapshot, load_original, save_snapshot, Snapshot, SnapshotError, SnapshotSummary,
+    capture_snapshot, diff_snapshots, latest_snapshot, load_original, quick_snapshot,
+    save_snapshot, Snapshot, SnapshotDiff, SnapshotError, SnapshotSummary,
 };
 use globbie_core::toolchain::{
     discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
@@ -360,26 +362,103 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
 #[tauri::command]
 pub async fn capture_backup(app: AppHandle) -> Result<SnapshotSummary, String> {
     blocking(&app, |app| {
+        backup_blocking(app, false).map(|(summary, _)| summary)
+    })
+    .await
+}
+
+/// Copia anterior de este móvil en el PC: fecha de la más reciente, o `None` si nunca se copió.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviousBackup {
+    pub captured_at: String,
+}
+
+#[tauri::command]
+pub async fn previous_backup(app: AppHandle) -> Result<Option<PreviousBackup>, String> {
+    blocking(&app, |app| {
         let st = app.state::<AppState>();
-        st.runner.set_step(StepId::Backup);
-        let ConnectionState::Ready { serial, .. } = current_state(&st)? else {
-            return Err(NOT_READY_ERROR.into());
+        let Some((serial, _)) = session_info(&st) else {
+            return Ok(None);
         };
-        let exe = st.adb_exe.lock().unwrap().clone().ok_or(NOT_READY_ERROR)?;
-        st.ensure_session(&serial)?;
-        let adb = Adb::new(&*st.runner, exe).with_serial(serial.clone());
-        let snap = capture_snapshot(&adb, &serial, &st.profiles, OffsetDateTime::now_utc())
-            .map_err(snapshot_error_es)?;
-        // El bloqueo se toma después de capturar: el sink también lo usa al registrar órdenes.
-        {
-            let slot = st.session.lock().unwrap();
-            let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
-            save_snapshot(&st.store, dir, &snap)
-                .map_err(|e| format!("No se pudo guardar la copia: {e}"))?;
-        }
-        let summary = snap.summary(&st.profiles);
-        *st.snapshot.lock().unwrap() = Some(snap);
-        Ok(summary)
+        Ok(latest_snapshot(&st.store, &serial)
+            .map_err(|e| format!("No se pudo leer la copia anterior: {e}"))?
+            .map(|s| PreviousBackup {
+                captured_at: s.captured_at,
+            }))
+    })
+    .await
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QuickBackup {
+    pub summary: SnapshotSummary,
+    pub diff: SnapshotDiff,
+}
+
+/// Lectura rápida en lugar de la copia completa: compara con la copia anterior y guarda solo
+/// lo que se vuelve a leer. La copia original sigue siendo la referencia para restaurar.
+#[tauri::command]
+pub async fn quick_backup(app: AppHandle) -> Result<QuickBackup, String> {
+    blocking(&app, |app| {
+        let (summary, diff) = backup_blocking(app, true)?;
+        Ok(QuickBackup {
+            summary,
+            diff: diff.ok_or(NO_PREVIOUS_BACKUP_ERROR)?,
+        })
+    })
+    .await
+}
+
+const NO_PREVIOUS_BACKUP_ERROR: &str = "No hay copia anterior de este móvil: haz la copia completa";
+
+fn backup_blocking(
+    app: &AppHandle,
+    quick: bool,
+) -> Result<(SnapshotSummary, Option<SnapshotDiff>), String> {
+    let st = app.state::<AppState>();
+    st.runner.set_step(StepId::Backup);
+    let ConnectionState::Ready { serial, .. } = current_state(&st)? else {
+        return Err(NOT_READY_ERROR.into());
+    };
+    let exe = st.adb_exe.lock().unwrap().clone().ok_or(NOT_READY_ERROR)?;
+    st.ensure_session(&serial)?;
+    let adb = Adb::new(&*st.runner, exe).with_serial(serial.clone());
+    let now = OffsetDateTime::now_utc();
+    let (snap, diff) = if quick {
+        let base = latest_snapshot(&st.store, &serial)
+            .map_err(|e| format!("No se pudo leer la copia anterior: {e}"))?
+            .ok_or(NO_PREVIOUS_BACKUP_ERROR)?;
+        let snap = quick_snapshot(&adb, &base, &st.profiles, now).map_err(snapshot_error_es)?;
+        let diff = diff_snapshots(&base, &snap);
+        (snap, Some(diff))
+    } else {
+        let snap = capture_snapshot(&adb, &serial, &st.profiles, now).map_err(snapshot_error_es)?;
+        (snap, None)
+    };
+    // El bloqueo se toma después de capturar: el sink también lo usa al registrar órdenes.
+    {
+        let slot = st.session.lock().unwrap();
+        let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
+        save_snapshot(&st.store, dir, &snap)
+            .map_err(|e| format!("No se pudo guardar la copia: {e}"))?;
+    }
+    let summary = snap.summary(&st.profiles);
+    *st.snapshot.lock().unwrap() = Some(snap);
+    Ok((summary, diff))
+}
+
+/// Ficha completa del móvil por apartados: lo de la copia más unas lecturas en directo.
+#[tauri::command]
+pub async fn phone_info(app: AppHandle) -> Result<Vec<InfoSection>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        let snap = st.snapshot.lock().unwrap().clone().ok_or(NO_BACKUP_ERROR)?;
+        // Sin adb o sin móvil se enseña lo que hay en la copia.
+        let live = adb_for(&st, &snap.serial)
+            .ok()
+            .and_then(|adb| read_live(&adb).ok())
+            .unwrap_or_default();
+        Ok(core_phone_info(&snap, &live))
     })
     .await
 }

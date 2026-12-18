@@ -44,7 +44,7 @@ test("la ficha del móvil refleja el perfil", () => {
   expect(screen.getByText("Sin móvil conectado")).toBeInTheDocument();
   act(() => useStore.setState({
     device: {
-      serial: "10AD5Z1", model: "V2307A", market_name: null, rom_version: "OriginOS 7", android_release: "16",
+      serial: "10AD5Z1", brand: "x", profile_name: null, model: "V2307A", market_name: null, rom_version: "OriginOS 7", android_release: "16",
       soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
       untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: false },
       writes_allowed: false, installer_step: true,
@@ -67,7 +67,7 @@ test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
   render(<Sidebar />);
   act(() =>
     useStore.getState().continueAfterBackup({
-      serial: "R5CT123", model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
+      serial: "R5CT123", brand: "x", profile_name: null, model: "SM-A576B", market_name: "Galaxy A57", rom_version: "One UI 8", android_release: "16",
       soc: "media_tek", package_count: 400, disabled_count: 3, third_party_count: 20,
       untouchable_present: 44, profile_match: { kind: "supported", profile_id: "samsung-oneui", tested: false },
       writes_allowed: true, installer_step: false,
@@ -86,7 +86,7 @@ test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
 test("sidebar_shows_steps_4_to_8_enabled", () => {
   act(() =>
     useStore.getState().continueAfterBackup({
-      serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
+      serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
       soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
       untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: true },
       writes_allowed: true, installer_step: true,
@@ -142,7 +142,7 @@ test("el enlace al historial se bloquea mientras hay cambios en marcha", () => {
 test("tras la copia se abre a mano cualquier paso del 4 en adelante, sin seguir el orden", () => {
   act(() =>
     useStore.getState().continueAfterBackup({
-      serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
+      serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
       soc: "media_tek", package_count: 1, disabled_count: 0, third_party_count: 0,
       untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: true },
       writes_allowed: true, installer_step: true,
@@ -177,4 +177,29 @@ test("tras la copia se abre a mano cualquier paso del 4 en adelante, sin seguir 
   // Con cambios en marcha no se cambia de pantalla.
   act(() => useStore.getState().setWriting(true));
   expect(screen.queryByRole("button", { name: "Instalar apps" })).not.toBeInTheDocument();
+});
+
+test("tras la copia la tarjeta del móvil abre la ficha completa y se cierra con Escape", async () => {
+  vi.mocked(api.phoneInfo).mockResolvedValue([
+    {
+      id: "security",
+      title: "Seguridad y arranque",
+      rows: [{ label: "Bootloader", value: "Bloqueado" }],
+    },
+  ]);
+  act(() =>
+    useStore.getState().setDevice({
+      serial: "10AD5Z2", brand: "vivo", profile_name: "Vivo · OriginOS 7", model: "V2602A", market_name: null,
+      rom_version: null, android_release: "17", soc: "media_tek", package_count: 1, disabled_count: 0,
+      third_party_count: 0, untouchable_present: 0, profile_match: { kind: "supported", profile_id: "p", tested: true },
+      writes_allowed: true, installer_step: true,
+    }),
+  );
+  render(<Sidebar />);
+  fireEvent.click(screen.getByRole("button", { name: "Ficha completa" }));
+  const dialog = screen.getByRole("dialog", { name: "Ficha del móvil" });
+  expect(await within(dialog).findByText("Seguridad y arranque")).toBeInTheDocument();
+  expect(within(dialog).getByText("Bloqueado")).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });

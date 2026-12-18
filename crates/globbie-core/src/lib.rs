@@ -11,6 +11,7 @@ pub mod http;
 pub mod install_apps;
 pub mod journal;
 pub mod notifications;
+pub mod phone_info;
 pub mod profiles;
 pub mod progress;
 pub mod report;

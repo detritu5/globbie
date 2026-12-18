@@ -43,7 +43,7 @@ test("unauthorized pide pulsar Permitir", async () => {
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "unauthorized", serial: "ABC" });
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  expect(api.getGuide).toHaveBeenCalledWith("vivo-originos7", "connect-usb");
+  expect(api.getGuide).toHaveBeenCalledWith("_common", "connect-usb");
   expect(screen.getByRole("heading", { name: "Conecta el cable de datos" })).toBeInTheDocument();
   expect(screen.getByText("Mira el móvil y pulsa Permitir (marca Permitir siempre)")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Conectar sin cable/ })).toBeDisabled();
@@ -90,34 +90,20 @@ test("ready muestra el modelo y Continuar llama a onDone", async () => {
   expect(onDone).toHaveBeenCalledTimes(1);
 });
 
-test("elegir Samsung carga la guía de Samsung", async () => {
-  vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
+test("no pregunta la marca: enseña la guía común y el perfil se elige solo", async () => {
+  vi.mocked(api.deviceState).mockResolvedValue({
+    kind: "ready",
+    serial: "10AG9C04FN001L0",
+    model: "V2602A",
+    transport: "usb",
+  });
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  const picker = screen.getByRole("radiogroup", { name: "¿Qué móvil tienes?" });
-  expect(picker).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "Vivo" })).toHaveAttribute("aria-checked", "true");
-  expect(api.getGuide).toHaveBeenLastCalledWith("vivo-originos7", "connect-usb");
-
-  fireEvent.click(screen.getByRole("radio", { name: "Samsung" }));
-  await tick();
-  expect(screen.getByRole("radio", { name: "Samsung" })).toHaveAttribute("aria-checked", "true");
-  expect(api.getGuide).toHaveBeenLastCalledWith("samsung-oneui", "connect-usb");
-  expect(screen.getByRole("heading", { name: "Conecta el cable de datos" })).toBeInTheDocument();
-});
-
-test("una guía lenta de otra marca no pisa la elegida", async () => {
-  vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
-  let resolveVivo: (g: GuideDto) => void = () => {};
-  const samsung: GuideDto = { ...guide, title: "Samsung", slides: [{ ...guide.slides[0], title: "Paso de Samsung" }] };
-  vi.mocked(api.getGuide)
-    .mockImplementationOnce(() => new Promise((r) => (resolveVivo = r)))
-    .mockResolvedValueOnce(samsung);
-  render(<ConnectPhone onDone={vi.fn()} />);
-  fireEvent.click(screen.getByRole("radio", { name: "Samsung" }));
-  await tick();
-  resolveVivo(guide);
-  await tick();
-  expect(screen.getByRole("heading", { name: "Paso de Samsung" })).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Conecta el cable de datos" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  expect(api.getGuide).toHaveBeenCalledTimes(1);
+  expect(api.getGuide).toHaveBeenCalledWith("_common", "connect-usb");
+  expect(
+    screen.getByText("En la copia, Globbie lee la marca y el modelo y elige solo el perfil de limpieza que le toca."),
+  ).toBeInTheDocument();
 });

@@ -10,6 +10,8 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 const summary: api.SnapshotSummary = {
   serial: "10AD5Z2",
+  brand: "vivo",
+  profile_name: null,
   model: "V2507A",
   market_name: "vivo X300",
   rom_version: "OriginOS 6",
@@ -216,4 +218,54 @@ test("sin alerta en el historial no se inventa ninguna parada", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
   await screen.findByRole("button", { name: "Continuar" });
   expect(useStore.getState().lastStop).toBeNull();
+});
+
+test("con una copia anterior no obliga a repetirla: lectura rápida y lo que cambió", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-16T10:00:00Z" });
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, profile_name: "Vivo · OriginOS 7" },
+    diff: {
+      since: "2026-12-16T10:00:00Z",
+      build_changed: ["PD2602C_A_17.0.15.22", "PD2602C_A_17.0.16.5"],
+      installed: ["com.arslan.shizuwall"],
+      removed: [],
+      disabled: [],
+      enabled: [],
+    },
+  });
+  vi.mocked(api.phoneInfo).mockResolvedValue([
+    { id: "battery", title: "Batería", rows: [{ label: "Ciclos de carga", value: "57" }] },
+  ]);
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+  expect(screen.getByRole("button", { name: "Hacer la copia completa otra vez" })).toBeInTheDocument();
+  expect(await screen.findByText(/El sistema se ha actualizado/)).toBeInTheDocument();
+  expect(screen.getByText("Apps nuevas (1)")).toBeInTheDocument();
+  expect(api.captureBackup).not.toHaveBeenCalled();
+  expect(screen.getByText(/Vivo · OriginOS 7 · elegido solo por marca y modelo/)).toBeInTheDocument();
+  // La ficha del móvil va por apartados desplegables.
+  expect(await screen.findByText("Batería")).toBeInTheDocument();
+  expect(screen.getByText("Ciclos de carga")).toBeInTheDocument();
+  expect(useStore.getState().stepStatus.backup).toBe("done");
+});
+
+test("sin copia anterior ofrece solo la copia completa", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue(null);
+  render(<Backup />);
+  await waitFor(() => expect(api.previousBackup).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Seguir con lectura rápida" })).not.toBeInTheDocument();
+});
+
+test("una marca sin perfil dice que todavía solo mira", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({
+    ...summary,
+    brand: "oppo",
+    profile_match: { kind: "no_profile" },
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(
+    await screen.findByText("Globbie aún no tiene perfil para Oppo: de momento solo mira, no cambia nada"),
+  ).toBeInTheDocument();
 });

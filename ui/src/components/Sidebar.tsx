@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import type { Soc } from "../api";
 import { t } from "../i18n/t";
 import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
 import LevelPicker from "./LevelPicker";
+import PhoneInfo from "./PhoneInfo";
 import logoUrl from "../assets/globbie-logo.png";
 
 function socLabel(soc: Soc): string {
@@ -46,7 +48,44 @@ function PhoneCard({ device }: { device?: DeviceInfo }) {
         <dd>{socLabel(device.soc)}</dd>
       </dl>
       <span className={`badge ${tone}`}>{badge}</span>
+      <InfoButton />
     </div>
+  );
+}
+
+/** Abre la ficha completa del móvil (apartados desplegables) encima de la pantalla actual. */
+function InfoButton() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <>
+      <button type="button" className="info-open" onClick={() => setOpen(true)}>
+        {t("info.open")}
+      </button>
+      {open && (
+        <div className="info-overlay" onClick={() => setOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("info.title")}
+            className="info-dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button type="button" className="close" onClick={() => setOpen(false)}>
+              {t("info.close")}
+            </button>
+            <PhoneInfo />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

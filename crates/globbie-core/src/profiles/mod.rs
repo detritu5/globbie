@@ -617,14 +617,21 @@ fn check_name(profile_id: &str, what: &str, name: &str, svg: bool) -> Result<(),
     }
 }
 
+/// Carpeta de lo que vale para todas las marcas (intocables comunes y la guía para conectar,
+/// que se enseña antes de saber qué móvil es).
+pub const COMMON_PROFILE: &str = "_common";
+
 /// Lee `<profiles_dir>/<profile_id>/guides/<guide_id>.json` y añade a cada diapositiva
-/// el SVG de `<profiles_dir>/<profile_id>/illustrations/<illustration>`.
+/// el SVG de `<profiles_dir>/<profile_id>/illustrations/<illustration>`. `profile_id` puede ser
+/// [`COMMON_PROFILE`].
 pub fn load_guide(
     profiles_dir: &Path,
     profile_id: &str,
     guide_id: &str,
 ) -> Result<GuideDto, ProfileError> {
-    check_name(profile_id, "el perfil", profile_id, false)?;
+    if profile_id != COMMON_PROFILE {
+        check_name(profile_id, "el perfil", profile_id, false)?;
+    }
     check_name(profile_id, "la guía", guide_id, false)?;
     let folder = profiles_dir.join(profile_id);
     let guide: Guide = read_json(&folder.join("guides").join(format!("{guide_id}.json")))?;
@@ -1189,6 +1196,16 @@ mod tests {
     #[test]
     fn bundled_guides_load() {
         let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "connect-usb").unwrap();
+        let common = load_guide(Path::new(PROFILES_DIR), COMMON_PROFILE, "connect-usb").unwrap();
+        assert_eq!(common.slides.len(), 5);
+        assert!(common.slides.iter().all(|s| s.svg.contains("<svg")));
+        // Antes de conectar no se sabe la marca: la guía común las nombra todas.
+        let text: String = common.slides.iter().flat_map(|s| s.body.clone()).collect();
+        for brand in [
+            "Vivo", "Samsung", "Xiaomi", "OPPO", "OnePlus", "Realme", "Honor",
+        ] {
+            assert!(text.contains(brand), "{brand}");
+        }
         assert_eq!(g.id, "connect-usb");
         assert_eq!(g.slides.len(), 5);
         for s in &g.slides {
