@@ -37,6 +37,17 @@ pub fn validate_profile(p: &Profile) -> Vec<ProfileIssue> {
         }
     }
 
+    // Congelar es cambiar el paquete: nunca uno intocable (el instalador del sistema, i Manager…).
+    // A esos solo se les puede cortar internet (`installer_network_block`).
+    for f in &p.settings.installer_verifier_freeze {
+        if untouchable.contains(&f.package) {
+            issue(format!(
+                "{} es intocable pero aparece en installer_verifier_freeze",
+                f.package
+            ));
+        }
+    }
+
     let rule = Regex::new(PACKAGE_RULE).expect("regla de paquetes válida");
     for pkg in p.listed_packages() {
         if pkg != "android" && !rule.is_match(&pkg) {
@@ -91,6 +102,21 @@ mod tests {
         assert!(validate_profile(&p)
             .iter()
             .any(|i| i.message.contains("com.google.android.gms")));
+    }
+
+    #[test]
+    fn untouchable_verifier_freeze_is_rejected() {
+        let mut p = test_profile();
+        p.settings
+            .installer_verifier_freeze
+            .push(crate::profiles::FreezeSpec {
+                package: "com.vivo.abe".into(),
+                name: None,
+                refused_by_rom: false,
+            });
+        let issues = validate_profile(&p);
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0].message.contains("installer_verifier_freeze"));
     }
 
     #[test]

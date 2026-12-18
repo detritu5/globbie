@@ -59,19 +59,19 @@ Guía para Detri. Dura entre 1 hora y media y 2 horas, y necesitas tener el móv
 
 ## 4. Paso 5: Quitar bloqueo del instalador
 
-Vivo bloquea instalar apps de fuera de su tienda. En tu X500 (16 dic) OriginOS 7 **no deja** quitar, desactivar ni congelar su instalador ni su filtro sin root, y acepta los ajustes del verificador pero no los guarda. Por eso este paso hace por cable solo lo que sí funciona y te guía para el resto.
+Vivo bloquea instalar apps de fuera de su tienda. En tu X500 (16 dic) OriginOS 7 **no deja** quitar, desactivar ni congelar su instalador ni su filtro sin root, y acepta los ajustes del verificador pero no los guarda. Lo que sí funciona es dejar al instalador **sin internet**: desde ahora Globbie lo hace él mismo por cable con el cortafuegos de Android (el mismo que usa ShizuWall), sin tocar el paquete. Android lo deshace al reiniciar.
 
 1. Globbie lee el móvil y enseña dos bloques:
-   - «Cambios que se van a hacer»: los tres «Blindar InstallerX» (ahorro de batería y segundo plano). Si falta InstallerX Revived, verás «Falta InstallerX Revived» y el botón «Volver al paso 4».
-   - «Lo que tu móvil no deja cambiar»: los tres ajustes del verificador y «Congelar el filtro de instalación de Vivo», cada uno con «No se puede sin root». Globbie ya no los intenta. Debajo, el aviso de que el instalador del sistema e i Manager no se tocan nunca.
-2. Pulsa **Aplicar los cambios**. Verás «Aplicando los cambios» y luego «Resultado». Las tres filas deben decir «Hecho» o «Ya estaba hecho».
-3. Si alguna sale «No se ha tocado» o «Ha fallado», anótala con su motivo.
+   - «Cambios que se van a hacer»: «Encender el cortafuegos de Android», «Dejar sin internet a el instalador de paquetes del sistema» y los tres «Blindar InstallerX» (ahorro de batería y segundo plano). Si falta InstallerX Revived, verás «Falta InstallerX Revived» y el botón «Volver al paso 4».
+   - «Lo que tu móvil no deja cambiar»: los tres ajustes del verificador y «Congelar el filtro de instalación de Vivo», cada uno con «No se puede sin root». Globbie ya no los intenta. Debajo, el aviso de que el instalador del sistema e i Manager no se desactivan ni se quitan nunca.
+2. Pulsa **Aplicar los cambios**. Verás «Aplicando los cambios» y luego «Resultado». Las cinco filas deben decir «Hecho» o «Ya estaba hecho» (si ShizuWall ya tenía cortado el instalador, saldrá «Ya estaba hecho»).
+3. Si alguna sale «No se ha tocado» o «Ha fallado», anótala con su motivo. Si falla «Encender el cortafuegos de Android», Globbie no manda el corte de internet (no serviría) y sigue con InstallerX: en ese caso usa la guía de ShizuWall.
 4. Más abajo verás «Guías para hacer en el móvil», con tres guías. Ábrelas en orden con **Abrir la guía** y termina cada una con «Hecho»:
    - **Quitar la contraseña al instalar apps:** Ajustes › Seguridad › Más ajustes de seguridad › Instalación de aplicaciones; apaga Verificar identidad / Contraseña al instalar aplicaciones desconocidas y Comprobación de seguridad de paquetes.
    - **Preparar InstallerX y Shevery:** vincular Shevery con la Depuración inalámbrica, Shizuku como Authorizer en InstallerX Revived y abrir los `.apk` con InstallerX («Usar siempre»).
-   - **Cortar internet al instalador con ShizuWall:** con Shevery en marcha, abre ShizuWall en modo Shizuku, activa Show system apps, marca «Instalador de paquetes» (si salen dos, los dos; nunca i Manager ni Google Play) y enciende el cortafuegos. Android borra la regla al reiniciar: después de cada reinicio abre Shevery y vuelve a encenderlo.
+   - **Cortar internet al instalador con ShizuWall:** sirve para volver a cortarlo desde el móvil después de cada reinicio, sin el PC. Con Shevery en marcha, abre ShizuWall en modo Shizuku, activa Show system apps, marca «Instalador de paquetes» (si salen dos, los dos; nunca i Manager ni Google Play) y enciende el cortafuegos.
    Estas dos guías de InstallerX y de la contraseña estaban antes en el paso 8; si ya las habías hecho allí, salen como «Hecha».
-5. **Prueba que funciona:** abre un `.apk` desde el gestor de archivos con InstallerX Revived. No debería salir el escaneo de i Manager ni pedirte la huella. Si sale, anota qué pantalla ves.
+5. **Prueba que funciona:** abre un `.apk` desde el gestor de archivos con InstallerX Revived. No debería salir el escaneo de i Manager ni pedirte la huella. Si sale, anota qué pantalla ves. Prueba también a **desinstalar** una app de usuario desde los Ajustes y anota si sale alguna pantalla de i Manager.
 6. **Comprueba en el móvil** que no se ha roto nada (que el móvil responde, que la pantalla de inicio es la de siempre). **No lo reinicies.**
 7. Si el móvil se desconecta a mitad, la app vuelve al paso «Conectar el móvil». Los ajustes sin terminar quedan como «Sin confirmar» en el historial y **Restaurar** los termina al volver a conectar.
 

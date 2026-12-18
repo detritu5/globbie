@@ -210,6 +210,9 @@ pub(crate) struct PhoneSim {
     failing_prompts: Mutex<BTreeSet<String>>,
     /// Escrituras con respuesta fija (no cambian nada en el móvil).
     answers: Mutex<BTreeMap<String, CommandOutput>>,
+    /// Cortafuegos de Android (cadena 3) encendido y apps sin internet en él.
+    chain3: Mutex<bool>,
+    net_blocked: Mutex<BTreeSet<String>>,
 }
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
@@ -267,7 +270,23 @@ impl PhoneSim {
             accepted_prompts: Mutex::new(BTreeSet::new()),
             failing_prompts: Mutex::new(BTreeSet::new()),
             answers: Mutex::new(BTreeMap::new()),
+            chain3: Mutex::new(false),
+            net_blocked: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// Cortafuegos de la cadena 3 encendido y apps sin internet en él.
+    pub(crate) fn firewall(&self) -> (bool, BTreeSet<String>) {
+        (
+            *self.chain3.lock().unwrap(),
+            self.net_blocked.lock().unwrap().clone(),
+        )
+    }
+
+    /// Pone a mano el cortafuegos (como si lo hubiera hecho ShizuWall).
+    pub(crate) fn set_firewall(&self, on: bool, blocked: &[&str]) {
+        *self.chain3.lock().unwrap() = on;
+        *self.net_blocked.lock().unwrap() = blocked.iter().map(|p| p.to_string()).collect();
     }
 
     /// La ventana de desinstalar de `pkg` no se abre: `am start` sale con error.
@@ -637,6 +656,31 @@ impl CommandRunner for PhoneSim {
                 CommandOutput::ok(&out)
             }
             ["am", "force-stop", _] => CommandOutput::ok(""),
+            ["cmd", "connectivity", "get-chain3-enabled"] => {
+                CommandOutput::ok(if *self.chain3.lock().unwrap() {
+                    "chain:enabled\n"
+                } else {
+                    "chain:disabled\n"
+                })
+            }
+            ["cmd", "connectivity", "set-chain3-enabled", v @ ("true" | "false")] => {
+                *self.chain3.lock().unwrap() = *v == "true";
+                CommandOutput::ok("")
+            }
+            ["cmd", "connectivity", "get-package-networking-enabled", pkg] => {
+                let blocked = self.net_blocked.lock().unwrap().contains(*pkg);
+                CommandOutput::ok(&format!("{}\n", !blocked))
+            }
+            ["cmd", "connectivity", "set-package-networking-enabled", v @ ("true" | "false"), pkg] =>
+            {
+                let mut b = self.net_blocked.lock().unwrap();
+                if *v == "true" {
+                    b.remove(*pkg);
+                } else {
+                    b.insert(pkg.to_string());
+                }
+                CommandOutput::ok("")
+            }
             ["am", "start", "-a", "android.intent.action.DELETE", "-d", target] => {
                 let pkg = target.strip_prefix("package:").unwrap_or(target);
                 if self.failing_prompts.lock().unwrap().contains(pkg) {

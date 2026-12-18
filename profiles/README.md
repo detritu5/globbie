@@ -50,10 +50,25 @@ Las tres primeras filas son las de la limpieza; las demás las usan los pasos 4,
 | Ajuste (`Tweak`) | `settings put <espacio> <clave> <valor>`; solo los de `system_settings_flags.json` | Se restablece al valor de la copia inicial; si no existía, se borra con `settings delete` |
 | Doze | `dumpsys deviceidle whitelist +<paquete>` | `dumpsys deviceidle whitelist -<paquete>`, solo si no estaba en la lista de la copia original |
 | AppOps | `cmd appops set <paquete> <operación> allow` (paso 7) o `ignore` (capa 3 de la limpieza) | Se vuelve al valor que el móvil tenía justo antes del primer cambio (la copia no guarda AppOps); la segunda pasada no lo pisa |
-| Congelar el filtro de Vivo | `pm disable-user --user 0 com.vivo.appfilter` (nunca `uninstall`) | `pm enable --user 0` |
+| Congelar el verificador de la marca | `pm disable-user --user 0 <paquete>` de `installer_verifier_freeze` (Vivo: `com.vivo.appfilter`; OPPO: `com.oplus.stdsp`), nunca `uninstall` | `pm enable --user 0` |
+| Cortar internet a una app | `cmd connectivity set-chain3-enabled true` + `set-package-networking-enabled false <paquete>` de `installer_network_block`; no toca el paquete (vale aunque sea intocable) | `set-package-networking-enabled true <paquete>`, y el cortafuegos vuelve a como estaba la primera vez. Android lo quita solo al reiniciar |
 | Teclado | `ime enable <id>` + `ime set <id>` y se verifica `default_input_method`; solo si ya hay un teclado válido por defecto | Primero se reactiva y se pone el teclado original por defecto, y solo después se quita Gboard |
 | Instalar | `adb install -r` (con `-t` si `INSTALL_FAILED_TEST_ONLY`) o `adb install-multiple -r` para `.apkm/.apks` | `pm uninstall --user 0 <paquete>`, solo si el usuario marca «Desinstalar también las apps que instaló Globbie» al restaurar todo |
 | Abrir una pantalla o Play Store | `am start` con un intent o `market://details?id=<paquete>` | Nada: no cambia nada en el móvil y no entra en el historial |
+
+### Paso 5 en una marca nueva (verificador de instalaciones)
+
+En `system_settings_flags.json` del perfil:
+
+- `installer_verifier_freeze`: lista de verificadores que congelar, cada uno con `package`,
+  `name` (cómo se llama en pantalla, en minúscula: «el verificador StdSP de OPPO») y
+  `refused_by_rom: true` si en un móvil real la ROM no deja desactivarlo sin root. Ejemplo
+  OPPO/ColorOS: `{"package": "com.oplus.stdsp", "name": "el verificador StdSP de OPPO"}`.
+- `installer_network_block`: apps a las que cortar internet cuando la marca no deja congelar
+  su verificador (Vivo: `com.android.packageinstaller`, cuyo escaneo va dentro de i Manager).
+- El instalador del sistema (`com.android.packageinstaller`) nunca va en
+  `installer_verifier_freeze`: en Vivo congelarlo deja el móvil sin arrancar y además es el que
+  abre la ventana de desinstalar del paso 6.
 
 Restaurar solo devuelve lo que Globbie cambió desde la copia original; lo que ya
 estaba quitado antes no se reinstala.

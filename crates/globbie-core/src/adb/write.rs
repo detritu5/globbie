@@ -119,6 +119,16 @@ pub enum WriteCommand {
     UninstallPrompt {
         package: String,
     },
+    /// Enciende o apaga el cortafuegos de Android por apps (cadena 3, el que usa ShizuWall).
+    /// Android lo apaga al reiniciar.
+    FirewallChain3 {
+        enabled: bool,
+    },
+    /// Quita o devuelve internet a una app con la cadena 3. No cambia el paquete.
+    PackageNetworking {
+        package: String,
+        enabled: bool,
+    },
     /// Abre la ficha de Play Store; no cambia nada en el móvil.
     OpenMarket {
         package: String,
@@ -192,12 +202,15 @@ impl WriteCommand {
             | Self::AppOpsSet { package, .. }
             | Self::ForceStop { package }
             | Self::UninstallPrompt { package }
+            | Self::PackageNetworking { package, .. }
             | Self::OpenMarket { package } => Some(package),
             Self::ImeEnable { id } | Self::ImeDisable { id } | Self::ImeSet { id } => {
                 Some(id.split_once('/').map_or(id.as_str(), |(p, _)| p))
             }
             Self::OpenSettings { package, .. } => package.as_deref(),
-            Self::SettingsPut { .. } | Self::SettingsDelete { .. } => None,
+            Self::SettingsPut { .. }
+            | Self::SettingsDelete { .. }
+            | Self::FirewallChain3 { .. } => None,
         }
     }
 
@@ -223,6 +236,7 @@ impl WriteCommand {
                     return bad("teclado");
                 }
             }
+            Self::FirewallChain3 { .. } => {}
             Self::OpenSettings { action, package } => {
                 if !is_settings_action(action) {
                     return bad("acción");
@@ -292,6 +306,21 @@ impl WriteCommand {
             Self::ImeDisable { id } => with(&["ime", "disable"], format!("'{id}'")),
             Self::ImeSet { id } => with(&["ime", "set"], format!("'{id}'")),
             Self::ForceStop { package } => with(&["am", "force-stop"], package.clone()),
+            Self::FirewallChain3 { enabled } => words(&[
+                "cmd",
+                "connectivity",
+                "set-chain3-enabled",
+                if *enabled { "true" } else { "false" },
+            ]),
+            Self::PackageNetworking { package, enabled } => with(
+                &[
+                    "cmd",
+                    "connectivity",
+                    "set-package-networking-enabled",
+                    if *enabled { "true" } else { "false" },
+                ],
+                package.clone(),
+            ),
             Self::UninstallPrompt { package } => with(
                 &["am", "start", "-a", "android.intent.action.DELETE", "-d"],
                 format!("package:{package}"),
@@ -329,6 +358,38 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn firewall_commands_have_exact_argv() {
+        assert_eq!(
+            WriteCommand::FirewallChain3 { enabled: true }.argv(),
+            v(&["cmd", "connectivity", "set-chain3-enabled", "true"])
+        );
+        let block = WriteCommand::PackageNetworking {
+            package: "com.android.packageinstaller".into(),
+            enabled: false,
+        };
+        assert_eq!(
+            block.argv(),
+            v(&[
+                "cmd",
+                "connectivity",
+                "set-package-networking-enabled",
+                "false",
+                "com.android.packageinstaller"
+            ])
+        );
+        assert!(block.validate().is_ok());
+        assert!(WriteCommand::PackageNetworking {
+            package: "x;reboot".into(),
+            enabled: true
+        }
+        .validate()
+        .is_err());
+        assert!(WriteCommand::FirewallChain3 { enabled: false }
+            .validate()
+            .is_ok());
     }
 
     #[test]

@@ -37,6 +37,13 @@ pub enum Tweak {
     DefaultIme {
         id: String,
     },
+    /// Encender el cortafuegos de Android por app (cadena 3, la que usan ShizuWall y similares).
+    /// Android lo apaga al reiniciar.
+    Firewall,
+    /// Dejar sin internet a una app con el cortafuegos de la cadena 3, sin tocar el paquete.
+    NetworkBlock {
+        package: String,
+    },
 }
 
 /// Valor real leído del móvil, o el original guardado.
@@ -48,6 +55,8 @@ pub enum TweakState {
     AppOp { mode: String },
     Ime { enabled: bool },
     DefaultIme { id: Option<String> },
+    Firewall { enabled: bool },
+    Network { blocked: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -92,6 +101,10 @@ impl Tweak {
             }
             Tweak::EnableIme { id } => format!("Activar el teclado {id}"),
             Tweak::DefaultIme { id } => format!("Poner {id} como teclado predeterminado"),
+            Tweak::Firewall => "Encender el cortafuegos de Android (cadena 3)".to_string(),
+            Tweak::NetworkBlock { package } => {
+                format!("{package}: sin internet (cortafuegos de Android)")
+            }
         }
     }
 
@@ -117,6 +130,11 @@ impl Tweak {
             },
             Tweak::EnableIme { id } => WriteCommand::ImeEnable { id: id.clone() },
             Tweak::DefaultIme { id } => WriteCommand::ImeSet { id: id.clone() },
+            Tweak::Firewall => WriteCommand::FirewallChain3 { enabled: true },
+            Tweak::NetworkBlock { package } => WriteCommand::PackageNetworking {
+                package: package.clone(),
+                enabled: false,
+            },
         }
     }
 
@@ -132,6 +150,8 @@ impl Tweak {
             Tweak::DefaultIme { id } => TweakState::DefaultIme {
                 id: Some(id.clone()),
             },
+            Tweak::Firewall => TweakState::Firewall { enabled: true },
+            Tweak::NetworkBlock { .. } => TweakState::Network { blocked: true },
         }
     }
 }
@@ -168,6 +188,34 @@ fn parse_appop(out: &str, op: AppOp) -> Option<String> {
     (!mode.is_empty()).then(|| mode.to_string())
 }
 
+/// `cmd connectivity get-chain3-enabled` → `chain:enabled` / `chain:disabled`.
+fn parse_chain3(out: &str) -> Option<bool> {
+    let word = out.trim().rsplit([':', ' ']).next()?.to_ascii_lowercase();
+    match word.as_str() {
+        "enabled" | "true" => Some(true),
+        "disabled" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// `cmd connectivity get-package-networking-enabled <pkg>` dice si la app TIENE internet
+/// (`true`/`false`); se aceptan también `allow`/`deny`. Devuelve si está bloqueada.
+fn parse_package_blocked(out: &str) -> Option<bool> {
+    let word = out.trim().rsplit([':', ' ']).next()?.to_ascii_lowercase();
+    match word.as_str() {
+        "true" | "allow" => Some(false),
+        "false" | "deny" => Some(true),
+        _ => None,
+    }
+}
+
+fn unrecognized(what: &str, out: &str) -> AdbError {
+    AdbError::Failed {
+        exit_code: None,
+        stderr: format!("respuesta de {what} no reconocida: {}", out.trim()),
+    }
+}
+
 /// Lee del móvil el estado real que corresponde al ajuste.
 pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
     match t {
@@ -202,6 +250,23 @@ pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
                 SettingValue::Absent => None,
             },
         }),
+        Tweak::Firewall => {
+            let out = adb.shell_read(&["cmd", "connectivity", "get-chain3-enabled"])?;
+            parse_chain3(&out)
+                .map(|enabled| TweakState::Firewall { enabled })
+                .ok_or_else(|| unrecognized("cortafuegos", &out))
+        }
+        Tweak::NetworkBlock { package } => {
+            let out = adb.shell_read(&[
+                "cmd",
+                "connectivity",
+                "get-package-networking-enabled",
+                package,
+            ])?;
+            parse_package_blocked(&out)
+                .map(|blocked| TweakState::Network { blocked })
+                .ok_or_else(|| unrecognized("cortafuegos", &out))
+        }
     }
 }
 
@@ -240,6 +305,13 @@ pub fn original_state(t: &Tweak, original: &Snapshot, journal: &Journal) -> Opti
                 _ => None,
             })
         }
+        // Android quita los bloqueos al reiniciar: antes de Globbie la app tenía internet.
+        Tweak::NetworkBlock { .. } => Some(TweakState::Network { blocked: false }),
+        // El cortafuegos pudo encenderlo otra app (ShizuWall): vale lo que había la primera vez.
+        Tweak::Firewall => journal
+            .tweaks()
+            .into_iter()
+            .find_map(|e| matches!(e.tweak, Tweak::Firewall).then_some(e.original)),
     }
 }
 
@@ -472,6 +544,52 @@ mod tests {
         devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
     };
     use std::path::PathBuf;
+
+    #[test]
+    fn firewall_answers_are_parsed() {
+        assert_eq!(parse_chain3("chain:enabled\n"), Some(true));
+        assert_eq!(parse_chain3("chain:disabled"), Some(false));
+        assert_eq!(parse_chain3("Unknown command"), None);
+        assert_eq!(parse_package_blocked("true\n"), Some(false));
+        assert_eq!(parse_package_blocked("false"), Some(true));
+        assert_eq!(
+            parse_package_blocked("com.android.packageinstaller: deny"),
+            Some(true)
+        );
+        assert_eq!(
+            parse_package_blocked("com.android.packageinstaller: allow"),
+            Some(false)
+        );
+        assert_eq!(parse_package_blocked(""), None);
+        assert_eq!(parse_package_blocked("Error: unknown"), None);
+    }
+
+    #[test]
+    fn network_tweaks_have_labels_commands_and_targets() {
+        let block = Tweak::NetworkBlock {
+            package: "com.android.packageinstaller".into(),
+        };
+        assert_eq!(
+            block.command().argv(),
+            [
+                "cmd",
+                "connectivity",
+                "set-package-networking-enabled",
+                "false",
+                "com.android.packageinstaller"
+            ]
+        );
+        assert_eq!(block.target(), TweakState::Network { blocked: true });
+        assert!(block.label_es().contains("sin internet"));
+        assert_eq!(
+            Tweak::Firewall.command().argv(),
+            ["cmd", "connectivity", "set-chain3-enabled", "true"]
+        );
+        assert_eq!(
+            serde_json::to_value(&Tweak::Firewall).unwrap(),
+            serde_json::json!({"kind": "firewall"})
+        );
+    }
 
     struct Env {
         profile: crate::profiles::Profile,

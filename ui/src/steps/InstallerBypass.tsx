@@ -85,14 +85,37 @@ function rowOf(item: BypassItem, status: ItemStatus, i: number, n: number): Row 
     }
     case "freeze": {
       const pkg = item.detail.package;
+      const name = item.detail.name ?? t("bypass.freeze_default_name");
       return {
         key: `${i}`,
-        title: t("bypass.freeze"),
-        what: t("bypass.freeze_what"),
+        title: t("bypass.freeze", { name }),
+        what: t("bypass.freeze_what", { name }),
         command: `adb shell pm disable-user --user 0 ${pkg}`,
         undo: `adb shell pm enable --user 0 ${pkg}`,
         status,
         find: { freeze: pkg },
+      };
+    }
+    case "firewall":
+      return {
+        key: `${i}`,
+        title: t("bypass.firewall"),
+        what: t("bypass.firewall_what"),
+        command: "adb shell cmd connectivity set-chain3-enabled true",
+        undo: `adb shell cmd connectivity set-chain3-enabled <${t("bypass.undo_original")}>`,
+        status,
+        find: { tweak: { kind: "firewall" } },
+      };
+    case "network_block": {
+      const pkg = item.detail.package;
+      return {
+        key: `${i}`,
+        title: t("bypass.network_block", { name: item.detail.name ?? pkg }),
+        what: t("bypass.network_block_what"),
+        command: `adb shell cmd connectivity set-package-networking-enabled false ${pkg}`,
+        undo: `adb shell cmd connectivity set-package-networking-enabled true ${pkg}`,
+        status,
+        find: { tweak: { kind: "network_block", detail: { package: pkg } } },
       };
     }
     case "shield": {

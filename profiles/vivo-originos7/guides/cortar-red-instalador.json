@@ -6,7 +6,7 @@
       "illustration": "shizuwall-modo.svg",
       "title": "Abre ShizuWall con Shevery en marcha",
       "body": [
-        "OriginOS 7 no deja quitar ni congelar su instalador sin root. Lo que sí funciona es dejarlo sin internet: así no hace el escaneo profundo ni pide la huella.",
+        "OriginOS 7 no deja quitar ni congelar su instalador sin root. Lo que sí funciona es dejarlo sin internet: así no hace el escaneo profundo ni pide la huella. Globbie ya se lo ha cortado por cable, pero Android lo deshace al reiniciar. Con ShizuWall lo vuelves a cortar desde el móvil, sin el PC.",
         "Con Shevery en marcha, abre ShizuWall y elige el modo Shizuku. Si Shevery pregunta, pulsa Permitir siempre."
       ],
       "highlight": { "x": 4.4, "y": 13.3, "w": 91.1, "h": 9.2 },
@@ -38,7 +38,7 @@
       "title": "Enciende el cortafuegos",
       "body": [
         "Pulsa el botón grande para encender el cortafuegos.",
-        "Android borra la regla al reiniciar el móvil: después de cada reinicio abre Shevery y vuelve a encenderlo en ShizuWall.",
+        "Android borra la regla al reiniciar el móvil: después de cada reinicio abre Shevery y vuelve a encenderlo en ShizuWall (o conecta el móvil y repite este paso en Globbie).",
         "A partir de ahora abre los .apk con InstallerX Revived, como en la guía anterior."
       ],
       "highlight": { "x": 30.0, "y": 17.9, "w": 40.0, "h": 18.0 },

@@ -284,7 +284,9 @@ export type Tweak =
   | { kind: "doze_allow"; detail: { package: string } }
   | { kind: "app_op"; detail: { package: string; op: AppOp; mode: AppOpMode } }
   | { kind: "enable_ime"; detail: { id: string } }
-  | { kind: "default_ime"; detail: { id: string } };
+  | { kind: "default_ime"; detail: { id: string } }
+  | { kind: "firewall" }
+  | { kind: "network_block"; detail: { package: string } };
 
 export type SettingValue = { kind: "value"; value: string } | { kind: "absent" };
 
@@ -294,7 +296,9 @@ export type TweakState =
   | { kind: "doze"; detail: { whitelisted: boolean } }
   | { kind: "app_op"; detail: { mode: string } }
   | { kind: "ime"; detail: { enabled: boolean } }
-  | { kind: "default_ime"; detail: { id: string | null } };
+  | { kind: "default_ime"; detail: { id: string | null } }
+  | { kind: "firewall"; detail: { enabled: boolean } }
+  | { kind: "network"; detail: { blocked: boolean } };
 
 export type TweakResult =
   | { kind: "applied" }
@@ -419,7 +423,12 @@ export type BypassItem =
         purpose: string;
       };
     }
-  | { kind: "freeze"; detail: { package: string } }
+  /** Congelar el verificador de instalaciones de la marca (Vivo: appfilter; OPPO: StdSP). */
+  | { kind: "freeze"; detail: { package: string; name: string | null } }
+  /** Encender el cortafuegos de Android (cadena 3). */
+  | { kind: "firewall" }
+  /** Dejar una app sin internet con ese cortafuegos (sin tocar el paquete). */
+  | { kind: "network_block"; detail: { package: string; name: string | null } }
   | { kind: "shield"; detail: { package: string } };
 
 export interface BypassPlan {

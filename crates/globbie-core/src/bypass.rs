@@ -1,6 +1,9 @@
-//! Paso 5: quitar el bloqueo del instalador. Los ajustes del verificador de paquetes, el
-//! congelado del filtro de instalación de Vivo (`com.vivo.appfilter`, solo `pm disable-user`) y
-//! el «blindaje» de InstallerX Revived para que el ahorro de batería no lo mate.
+//! Paso 5: quitar el bloqueo del instalador, antes de la limpieza. Por marca, según el perfil:
+//! los ajustes del verificador de paquetes, congelar el verificador de instalaciones de la marca
+//! (Vivo: `com.vivo.appfilter`; OPPO/ColorOS: `com.oplus.stdsp`; solo `pm disable-user`), dejar
+//! sin internet al instalador cuando la marca no deja congelar nada (Vivo: el cortafuegos de
+//! Android, cadena 3, sin tocar el paquete) y el «blindaje» de InstallerX Revived para que el
+//! ahorro de batería no lo mate.
 //!
 //! Lo que la capa del fabricante no deja hacer sin root (`refused_by_rom` en el perfil, visto en
 //! un móvil real) se enseña como «no se puede» y no se intenta. En su lugar el perfil trae guías
@@ -13,25 +16,39 @@ use serde::Serialize;
 use crate::adb::{Adb, AdbError, AppOp, AppOpMode, WriteCommand};
 use crate::debloat::{apply_debloat, ApplyOutcome, ItemStatus, Progress};
 use crate::journal::Journal;
-use crate::profiles::{Profile, SettingFlag};
+use crate::profiles::{FreezeSpec, Profile, SettingFlag};
 use crate::safety::{
     postcheck, precheck, precheck_tweak, Action, ChangeRequest, Rejection, WriteContext,
 };
 use crate::session::StepId;
 use crate::snapshot::{SettingValue, Snapshot};
-use crate::tweaks::{apply_tweaks, Tweak, TweakOutcome};
+use crate::tweaks::{apply_tweaks, Tweak, TweakOutcome, TweakResult};
 
-/// El instalador que sustituye al de Vivo una vez congelado el filtro.
+/// El instalador que sustituye al del sistema.
 pub const INSTALLERX: &str = "com.rosan.installer.x.revived";
-/// El instalador del sistema: no se toca nunca, solo se comprueba que sigue ahí.
+/// El instalador del sistema: no se desactiva ni se quita nunca, solo se comprueba que sigue ahí
+/// (y, si el perfil lo pide, se le corta internet).
 const PACKAGE_INSTALLER: &str = "com.android.packageinstaller";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
 pub enum BypassItem {
     Flag(SettingFlag),
-    Freeze { package: String },
-    Shield { package: String },
+    /// Congelar el verificador de instalaciones de la marca.
+    Freeze {
+        package: String,
+        name: Option<String>,
+    },
+    /// Encender el cortafuegos de Android (cadena 3).
+    Firewall,
+    /// Dejar una app sin internet con ese cortafuegos.
+    NetworkBlock {
+        package: String,
+        name: Option<String>,
+    },
+    Shield {
+        package: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -82,6 +99,19 @@ fn shield_tweaks() -> [Tweak; 3] {
     ]
 }
 
+/// Los bloqueos de red del perfil para las apps instaladas (sin ninguna, nada que hacer).
+fn network_tweaks(ctx: &WriteContext) -> Vec<Tweak> {
+    ctx.profile
+        .settings
+        .installer_network_block
+        .iter()
+        .filter(|b| ctx.current.packages.all.contains(&b.package))
+        .map(|b| Tweak::NetworkBlock {
+            package: b.package.clone(),
+        })
+        .collect()
+}
+
 fn freeze_request(package: &str) -> ChangeRequest {
     ChangeRequest {
         package: package.to_string(),
@@ -108,7 +138,34 @@ fn usable_flags(profile: &Profile) -> impl Iterator<Item = &SettingFlag> {
         .filter(|f| !f.refused_by_rom)
 }
 
-/// Qué haría el paso con la copia actual. No toca el móvil.
+/// Los verificadores que la marca deja congelar.
+fn usable_freezes(profile: &Profile) -> impl Iterator<Item = &FreezeSpec> {
+    profile
+        .settings
+        .installer_verifier_freeze
+        .iter()
+        .filter(|f| !f.refused_by_rom)
+}
+
+fn freeze_status(ctx: &WriteContext, spec: &FreezeSpec) -> ItemStatus {
+    let pkgs = &ctx.current.packages;
+    if !pkgs.all.contains(&spec.package) {
+        ItemStatus::NotPresent
+    } else if pkgs.disabled.contains(&spec.package) {
+        ItemStatus::AlreadyDone
+    } else if spec.refused_by_rom {
+        ItemStatus::Blocked(Rejection::RefusedByRom)
+    } else {
+        let req = freeze_request(&spec.package);
+        match precheck(ctx, &req, std::slice::from_ref(&req)) {
+            Ok(()) => ItemStatus::Proposed { selected: true },
+            Err(r) => ItemStatus::Blocked(r),
+        }
+    }
+}
+
+/// Qué haría el paso con la copia actual. No toca el móvil (el estado del cortafuegos no está
+/// en la copia: si ya estaba hecho, al aplicar sale «ya estaba»).
 pub fn plan_bypass(ctx: &WriteContext) -> BypassPlan {
     let settings = &ctx.profile.settings;
     let needed = ctx.profile.has_installer_step();
@@ -132,26 +189,44 @@ pub fn plan_bypass(ctx: &WriteContext) -> BypassPlan {
         items.push((BypassItem::Flag(f.clone()), status));
     }
 
-    if let Some(spec) = &settings.vivo_appfilter_freeze {
-        let status = if !pkgs.all.contains(&spec.package) {
-            ItemStatus::NotPresent
-        } else if pkgs.disabled.contains(&spec.package) {
-            ItemStatus::AlreadyDone
-        } else if spec.refused_by_rom {
-            ItemStatus::Blocked(Rejection::RefusedByRom)
-        } else {
-            let req = freeze_request(&spec.package);
-            match precheck(ctx, &req, std::slice::from_ref(&req)) {
-                Ok(()) => ItemStatus::Proposed { selected: true },
-                Err(r) => ItemStatus::Blocked(r),
-            }
-        };
+    for spec in &settings.installer_verifier_freeze {
         items.push((
             BypassItem::Freeze {
                 package: spec.package.clone(),
+                name: spec.name.clone(),
             },
-            status,
+            freeze_status(ctx, spec),
         ));
+    }
+
+    if !settings.installer_network_block.is_empty() {
+        let any_installed = !network_tweaks(ctx).is_empty();
+        let status = if any_installed {
+            tweak_status(ctx, &Tweak::Firewall, false)
+        } else {
+            ItemStatus::NotPresent
+        };
+        items.push((BypassItem::Firewall, status));
+        for b in &settings.installer_network_block {
+            let status = if pkgs.all.contains(&b.package) {
+                tweak_status(
+                    ctx,
+                    &Tweak::NetworkBlock {
+                        package: b.package.clone(),
+                    },
+                    false,
+                )
+            } else {
+                ItemStatus::NotPresent
+            };
+            items.push((
+                BypassItem::NetworkBlock {
+                    package: b.package.clone(),
+                    name: b.name.clone(),
+                },
+                status,
+            ));
+        }
     }
 
     let installed = pkgs.all.contains(INSTALLERX);
@@ -192,8 +267,9 @@ fn merge(into: &mut TweakOutcome, next: TweakOutcome) {
 }
 
 /// Hace el paso 5 en el orden de `plan.md` (fase 2): ajustes del verificador, congelar el
-/// filtro de Vivo y blindar InstallerX Revived. Sin InstallerX instalado no hace nada (la puerta
-/// lo explica). Si una fase se para (alerta roja, móvil perdido…) no sigue con la siguiente.
+/// verificador de la marca, cortar internet al instalador y blindar InstallerX Revived. Sin
+/// InstallerX instalado no hace nada (la puerta lo explica). Si una fase se para (alerta roja,
+/// móvil perdido…) no sigue con la siguiente.
 pub fn apply_bypass(
     adb: &Adb,
     ctx: &WriteContext,
@@ -201,7 +277,6 @@ pub fn apply_bypass(
     session: &str,
     progress: &mut dyn FnMut(&Progress),
 ) -> io::Result<BypassOutcome> {
-    let settings = &ctx.profile.settings;
     let mut out = BypassOutcome {
         tweaks: empty_outcome(),
         freeze: None,
@@ -220,26 +295,26 @@ pub fn apply_bypass(
         }
     }
 
-    // 3. Parar y congelar el filtro de instalación (solo `pm disable-user`, nunca `uninstall`).
-    if let Some(spec) = settings
-        .vivo_appfilter_freeze
-        .as_ref()
-        .filter(|s| !s.refused_by_rom)
-    {
-        let pkg = spec.package.as_str();
+    // 3. Parar y congelar el verificador de la marca (solo `pm disable-user`, nunca `uninstall`).
+    let freezes: Vec<String> = usable_freezes(ctx.profile)
+        .map(|f| f.package.clone())
+        .collect();
+    if !freezes.is_empty() {
         let pkgs = &ctx.current.packages;
-        let req = freeze_request(pkg);
-        if pkgs.all.contains(pkg)
-            && !pkgs.disabled.contains(pkg)
-            && precheck(ctx, &req, std::slice::from_ref(&req)).is_ok()
-        {
-            // Parar el proceso no cambia nada que haya que deshacer: queda en la consola,
-            // no en el historial. Si falla, `apply_debloat` lo notará (móvil perdido).
-            let _ = adb.shell_write(&WriteCommand::ForceStop {
-                package: pkg.to_string(),
-            });
+        for pkg in &freezes {
+            let req = freeze_request(pkg);
+            if pkgs.all.contains(pkg)
+                && !pkgs.disabled.contains(pkg)
+                && precheck(ctx, &req, std::slice::from_ref(&req)).is_ok()
+            {
+                // Parar el proceso no cambia nada que haya que deshacer: queda en la consola,
+                // no en el historial. Si falla, `apply_debloat` lo notará (móvil perdido).
+                let _ = adb.shell_write(&WriteCommand::ForceStop {
+                    package: pkg.clone(),
+                });
+            }
         }
-        let freeze = apply_debloat(adb, ctx, journal, session, &[pkg.to_string()], progress)?;
+        let freeze = apply_debloat(adb, ctx, journal, session, &freezes, progress)?;
         let stopped = freeze.stopped.is_some();
         out.freeze = Some(freeze);
         if stopped {
@@ -247,7 +322,39 @@ pub fn apply_bypass(
         }
     }
 
-    // 4. Blindar InstallerX Revived para que Doze no lo duerma.
+    // 4. Cortar internet al instalador: primero el cortafuegos; si no se enciende, los bloqueos
+    //    no servirían de nada y no se mandan.
+    let blocks = network_tweaks(ctx);
+    if !blocks.is_empty() {
+        let firewall = apply_tweaks(
+            adb,
+            ctx,
+            journal,
+            session,
+            step,
+            &[Tweak::Firewall],
+            progress,
+        )?;
+        let on = firewall
+            .results
+            .iter()
+            .any(|(_, r)| matches!(r, TweakResult::Applied | TweakResult::AlreadyDone));
+        let stop = firewall.stopped.is_some();
+        merge(&mut out.tweaks, firewall);
+        if stop {
+            return Ok(out);
+        }
+        if on {
+            let net = apply_tweaks(adb, ctx, journal, session, step, &blocks, progress)?;
+            let stop = net.stopped.is_some();
+            merge(&mut out.tweaks, net);
+            if stop {
+                return Ok(out);
+            }
+        }
+    }
+
+    // 5. Blindar InstallerX Revived para que Doze no lo duerma.
     let shield = apply_tweaks(adb, ctx, journal, session, step, &shield_tweaks(), progress)?;
     merge(&mut out.tweaks, shield);
     Ok(out)
@@ -262,11 +369,11 @@ fn read_or_empty(adb: &Adb, argv: &[&str]) -> Result<String, AdbError> {
     }
 }
 
-/// ¿Se puede pasar al paso siguiente? Lee el móvil: InstallerX instalado, filtro de Vivo
-/// congelado (si el móvil deja), instalador del sistema intacto y post-check sin problemas.
+/// ¿Se puede pasar al paso siguiente? Lee el móvil: InstallerX instalado, verificador de la
+/// marca congelado (si el móvil deja), instalador del sistema intacto y post-check sin
+/// problemas. El corte de internet no se exige: Android lo quita al reiniciar.
 /// Las guías del paso las comprueba quien llama (están en el progreso guardado).
 pub fn bypass_gate(adb: &Adb, profile: &Profile, original: &Snapshot) -> Result<Gate, AdbError> {
-    let settings = &profile.settings;
     let mut reasons = Vec::new();
     if !profile.has_installer_step() {
         return Ok(Gate {
@@ -278,18 +385,23 @@ pub fn bypass_gate(adb: &Adb, profile: &Profile, original: &Snapshot) -> Result<
     if !adb.package_state(INSTALLERX)?.installed {
         reasons.push("Falta InstallerX Revived: instálalo en el paso 4.".to_string());
     }
-    if let Some(spec) = settings
-        .vivo_appfilter_freeze
-        .as_ref()
-        .filter(|s| !s.refused_by_rom)
-    {
+    let freezes: Vec<&FreezeSpec> = usable_freezes(profile).collect();
+    if !freezes.is_empty() {
+        let all = crate::adb::parse_package_list(&adb.shell_read(&["pm", "list", "packages"])?);
         let disabled =
             crate::adb::parse_package_list(&adb.shell_read(&["pm", "list", "packages", "-d"])?);
-        if !disabled.contains(&spec.package) {
-            reasons.push(format!(
-                "El filtro de instalación de Vivo ({}) sigue activo: falta congelarlo.",
-                spec.package
-            ));
+        for spec in freezes {
+            if all.contains(&spec.package) && !disabled.contains(&spec.package) {
+                let name = spec
+                    .name
+                    .as_deref()
+                    .unwrap_or("El verificador de instalaciones");
+                reasons.push(format!(
+                    "{} ({}) sigue activo: falta congelarlo.",
+                    capitalize(name),
+                    spec.package
+                ));
+            }
         }
     }
     if read_or_empty(adb, &["pm", "path", PACKAGE_INSTALLER])?
@@ -312,6 +424,14 @@ pub fn bypass_gate(adb: &Adb, profile: &Profile, original: &Snapshot) -> Result<
         open: reasons.is_empty(),
         reasons,
     })
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -342,7 +462,7 @@ mod tests {
         for f in &mut p.settings.installer_bypass_flags {
             f.refused_by_rom = false;
         }
-        if let Some(f) = &mut p.settings.vivo_appfilter_freeze {
+        for f in &mut p.settings.installer_verifier_freeze {
             f.refused_by_rom = false;
         }
         p
@@ -417,6 +537,21 @@ mod tests {
         }
     }
 
+    /// Al instalador del sistema solo se le corta internet: nunca se desactiva, se quita ni se
+    /// para.
+    fn assert_no_package_change_to_installer(writes: &[String]) {
+        let touching: Vec<&String> = writes
+            .iter()
+            .filter(|w| w.contains(PACKAGE_INSTALLER))
+            .collect();
+        assert!(
+            touching
+                .iter()
+                .all(|w| w.starts_with("cmd connectivity set-package-networking-enabled")),
+            "{touching:?}"
+        );
+    }
+
     #[test]
     fn plan_bypass_lists_flags_freeze_and_shield() {
         let env = Env::x500();
@@ -428,12 +563,24 @@ mod tests {
             .map(|(i, _)| match i {
                 BypassItem::Flag(_) => "flag",
                 BypassItem::Freeze { .. } => "freeze",
+                BypassItem::Firewall => "firewall",
+                BypassItem::NetworkBlock { .. } => "network_block",
                 BypassItem::Shield { .. } => "shield",
             })
             .collect();
         assert_eq!(
             kinds,
-            ["flag", "flag", "flag", "freeze", "shield", "shield", "shield"]
+            [
+                "flag",
+                "flag",
+                "flag",
+                "freeze",
+                "firewall",
+                "network_block",
+                "shield",
+                "shield",
+                "shield"
+            ]
         );
         let flag_keys: Vec<&str> = plan
             .items
@@ -452,7 +599,10 @@ mod tests {
             ]
         );
         assert!(plan.items.iter().any(|(i, _)| matches!(i,
-            BypassItem::Freeze { package } if package == "com.vivo.appfilter")));
+            BypassItem::Freeze { package, name: Some(n) }
+                if package == "com.vivo.appfilter" && n == "el filtro de instalación de Vivo")));
+        assert!(plan.items.iter().any(|(i, _)| matches!(i,
+            BypassItem::NetworkBlock { package, .. } if package == PACKAGE_INSTALLER)));
         assert!(plan.items.iter().all(|(i, _)| match i {
             BypassItem::Shield { package } => package == INSTALLERX,
             _ => true,
@@ -502,7 +652,7 @@ mod tests {
         let env = Env::x500();
         let out = env.apply();
         assert_eq!(out.tweaks.stopped, None);
-        assert_eq!(out.tweaks.results.len(), 6);
+        assert_eq!(out.tweaks.results.len(), 8);
         assert!(out
             .tweaks
             .results
@@ -526,15 +676,21 @@ mod tests {
                 "settings put secure package_verifier_user_consent -1",
                 "am force-stop com.vivo.appfilter",
                 "pm disable-user --user 0 com.vivo.appfilter",
+                "cmd connectivity set-chain3-enabled true",
+                "cmd connectivity set-package-networking-enabled false com.android.packageinstaller",
                 "dumpsys deviceidle whitelist +com.rosan.installer.x.revived",
                 "cmd appops set com.rosan.installer.x.revived RUN_IN_BACKGROUND allow",
                 "cmd appops set com.rosan.installer.x.revived RUN_ANY_IN_BACKGROUND allow",
             ]
         );
-        assert!(writes.iter().all(|w| !w.contains("packageinstaller")));
+        assert_no_package_change_to_installer(&writes);
+        assert_eq!(
+            env.sim.firewall(),
+            (true, [PACKAGE_INSTALLER.to_string()].into())
+        );
         // El historial lleva los ajustes y el congelado.
         let journal = Journal::open(&env.store, SERIAL).unwrap();
-        assert_eq!(journal.tweaks().len(), 6);
+        assert_eq!(journal.tweaks().len(), 8);
         assert!(journal
             .changes()
             .iter()
@@ -596,6 +752,12 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(refused.len(), 4, "3 ajustes y el filtro de Vivo");
+        // Cortar internet al instalador sí se propone.
+        assert!(plan
+            .items
+            .iter()
+            .filter(|(i, _)| matches!(i, BypassItem::Firewall | BypassItem::NetworkBlock { .. }))
+            .all(|(_, s)| *s == ItemStatus::Proposed { selected: true }));
         assert!(plan
             .items
             .iter()
@@ -607,6 +769,8 @@ mod tests {
         assert_eq!(
             env.sim.writes(),
             vec![
+                "cmd connectivity set-chain3-enabled true",
+                "cmd connectivity set-package-networking-enabled false com.android.packageinstaller",
                 "dumpsys deviceidle whitelist +com.rosan.installer.x.revived",
                 "cmd appops set com.rosan.installer.x.revived RUN_IN_BACKGROUND allow",
                 "cmd appops set com.rosan.installer.x.revived RUN_ANY_IN_BACKGROUND allow",
@@ -633,6 +797,110 @@ mod tests {
             _ => None,
         });
         assert_eq!(status, Some(&ItemStatus::AlreadyDone));
+    }
+
+    #[test]
+    fn network_block_already_done_by_shizuwall_is_not_redone() {
+        let env = Env::originos7();
+        env.sim.set_firewall(true, &[PACKAGE_INSTALLER]);
+        let out = env.apply();
+        let net: Vec<&TweakResult> = out
+            .tweaks
+            .results
+            .iter()
+            .filter(|(t, _)| matches!(t, Tweak::Firewall | Tweak::NetworkBlock { .. }))
+            .map(|(_, r)| r)
+            .collect();
+        assert_eq!(net, [&TweakResult::AlreadyDone, &TweakResult::AlreadyDone]);
+        assert!(env.sim.writes().iter().all(|w| !w.contains("connectivity")));
+        // Nada que deshacer: no queda en el historial.
+        let journal = Journal::open(&env.store, SERIAL).unwrap();
+        assert!(journal
+            .tweaks()
+            .iter()
+            .all(|e| !matches!(e.tweak, Tweak::Firewall | Tweak::NetworkBlock { .. })));
+    }
+
+    #[test]
+    fn without_firewall_the_installer_keeps_internet_and_the_step_goes_on() {
+        let env = Env::originos7();
+        env.sim.answer_write(
+            "cmd connectivity set-chain3-enabled true",
+            CommandOutput::fail(255, "Unknown command: set-chain3-enabled\n"),
+        );
+        let out = env.apply();
+        assert!(matches!(
+            out.tweaks.results.first(),
+            Some((Tweak::Firewall, TweakResult::Failed(_)))
+        ));
+        let writes = env.sim.writes();
+        assert!(
+            writes
+                .iter()
+                .all(|w| !w.contains("set-package-networking-enabled")),
+            "{writes:?}"
+        );
+        // InstallerX se blinda igual y la puerta no depende del corte de red.
+        assert_eq!(out.tweaks.stopped, None);
+        assert!(writes.iter().any(|w| w.contains("deviceidle whitelist +")));
+        assert!(env.gate().open);
+    }
+
+    #[test]
+    fn network_block_is_skipped_if_the_installer_is_missing() {
+        let env = Env::new(&[], |s| {
+            s.packages.all.remove(PACKAGE_INSTALLER);
+        });
+        let plan = plan_bypass(&env.ctx());
+        assert!(plan
+            .items
+            .iter()
+            .filter(|(i, _)| matches!(i, BypassItem::Firewall | BypassItem::NetworkBlock { .. }))
+            .all(|(_, s)| *s == ItemStatus::NotPresent));
+    }
+
+    #[test]
+    fn brand_verifier_freeze_works_for_any_listed_package() {
+        // Como haría un perfil de OPPO con `com.oplus.stdsp`: el mecanismo no es de Vivo.
+        let mut env = Env::new(&[], |s| {
+            s.packages.all.insert("com.oplus.stdsp".into());
+        });
+        env.original.packages.all.insert("com.oplus.stdsp".into());
+        env.sim.set_state(
+            "com.oplus.stdsp",
+            crate::adb::PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        env.profile
+            .settings
+            .installer_verifier_freeze
+            .push(crate::profiles::FreezeSpec {
+                package: "com.oplus.stdsp".into(),
+                name: Some("StdSP core".into()),
+                refused_by_rom: false,
+            });
+        let out = env.apply();
+        let mut freeze = out.freeze.expect("congela los dos");
+        freeze.results.sort_by(|a, b| b.0.cmp(&a.0));
+        assert_eq!(
+            freeze.results,
+            vec![
+                (
+                    "com.vivo.appfilter".to_string(),
+                    crate::debloat::ItemResult::Disabled
+                ),
+                (
+                    "com.oplus.stdsp".to_string(),
+                    crate::debloat::ItemResult::Disabled
+                ),
+            ]
+        );
+        assert!(env
+            .sim
+            .writes()
+            .contains(&"pm disable-user --user 0 com.oplus.stdsp".to_string()));
     }
 
     #[test]

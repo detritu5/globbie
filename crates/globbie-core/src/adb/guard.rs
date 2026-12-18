@@ -79,6 +79,9 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
         ["logcat", "-d", "-b", "crash"] => true,
         ["pidof", name] => is_pidof_name(name),
         ["content", "query", "--uri", uri] => READABLE_CONTENT_URIS.contains(uri),
+        // Cortafuegos de Android (cadena 3): si está encendido y si una app tiene internet.
+        ["cmd", "connectivity", "get-chain3-enabled"] => true,
+        ["cmd", "connectivity", "get-package-networking-enabled", pkg] => is_package(pkg),
         _ => false,
     }
 }
@@ -98,6 +101,13 @@ mod tests {
             &["pm", "path", "com.vivo.abe"],
             &["ime", "list", "-s"],
             &["ime", "list", "-a", "-s"],
+            &["cmd", "connectivity", "get-chain3-enabled"],
+            &[
+                "cmd",
+                "connectivity",
+                "get-package-networking-enabled",
+                "com.android.packageinstaller",
+            ],
             &["cmd", "appops", "get", "com.a.b", "WAKE_LOCK"],
             &["settings", "get", "global", "package_verifier_enable"],
             &["settings", "get", "secure", "default_input_method"],

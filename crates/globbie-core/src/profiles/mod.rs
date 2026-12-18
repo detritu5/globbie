@@ -132,14 +132,27 @@ pub struct SettingFlag {
     pub refused_by_rom: bool,
 }
 
-/// Paquete que el paso 5 congela con `pm disable-user` (el filtro de instalación de Vivo).
+/// Verificador de instalaciones de la marca que el paso 5 congela con `pm disable-user`
+/// (Vivo: `com.vivo.appfilter`; OPPO/ColorOS: `com.oplus.stdsp`). Nunca se desinstala.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreezeSpec {
     pub package: String,
+    /// Cómo se llama en la pantalla («el filtro de instalación de Vivo»).
+    #[serde(default)]
+    pub name: Option<String>,
     /// La capa del fabricante no deja desactivarlo sin root (visto en un móvil real): el paso 5
     /// lo enseña como «no se puede», no lo intenta y no lo exige para seguir.
     #[serde(default)]
     pub refused_by_rom: bool,
+}
+
+/// App a la que el paso 5 deja sin internet (p. ej. el instalador de Vivo, para que no haga el
+/// escaneo en la nube ni pida la huella).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkBlockSpec {
+    pub package: String,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,8 +161,13 @@ pub struct SettingsFlags {
     pub installer_bypass_flags: Vec<SettingFlag>,
     #[serde(default)]
     pub default_pem_whitelist_candidates: Vec<String>,
+    /// Verificadores de instalación de la marca que el paso 5 congela antes de la limpieza.
     #[serde(default)]
-    pub vivo_appfilter_freeze: Option<FreezeSpec>,
+    pub installer_verifier_freeze: Vec<FreezeSpec>,
+    /// Apps a las que el paso 5 corta internet por ADB (cortafuegos de Android, cadena 3) cuando
+    /// el verificador no se puede congelar. No cambia el paquete; Android lo deshace al reiniciar.
+    #[serde(default)]
+    pub installer_network_block: Vec<NetworkBlockSpec>,
     /// Dónde lee la app el inicio automático y el asociado de la capa de la marca (OriginOS).
     #[serde(default)]
     pub autostart: Option<crate::autostart::AutostartProviders>,
@@ -213,8 +231,36 @@ impl Profile {
         {
             set.insert("com.vivo.appfilter".to_string());
         }
+        set.extend(
+            self.settings
+                .installer_verifier_freeze
+                .iter()
+                .map(|f| f.package.clone()),
+        );
+        set.extend(
+            self.settings
+                .installer_network_block
+                .iter()
+                .map(|f| f.package.clone()),
+        );
         collect_packages(&self.apps, &mut set);
         set
+    }
+
+    /// El verificador de instalaciones que el paso 5 congela, si `pkg` es uno.
+    pub fn verifier_freeze(&self, pkg: &str) -> Option<&FreezeSpec> {
+        self.settings
+            .installer_verifier_freeze
+            .iter()
+            .find(|f| f.package == pkg)
+    }
+
+    /// ¿Es `pkg` una app a la que el paso 5 corta internet?
+    pub fn blocks_network_of(&self, pkg: &str) -> bool {
+        self.settings
+            .installer_network_block
+            .iter()
+            .any(|f| f.package == pkg)
     }
 
     /// Ajustes que la app puede tocar (y por tanto debe guardar para restaurar).
@@ -232,7 +278,8 @@ impl Profile {
     /// ¿Tiene este perfil algo que hacer o enseñar en el paso 5?
     pub fn has_installer_step(&self) -> bool {
         !self.settings.installer_bypass_flags.is_empty()
-            || self.settings.vivo_appfilter_freeze.is_some()
+            || !self.settings.installer_verifier_freeze.is_empty()
+            || !self.settings.installer_network_block.is_empty()
             || !self.installer_bypass_guides.is_empty()
     }
 
@@ -1040,16 +1087,27 @@ mod tests {
     }
 
     #[test]
-    fn appfilter_freeze_is_only_in_vivo() {
+    fn installer_verifier_and_network_block_are_per_brand() {
         let vivo = bundled("vivo-originos7");
-        assert_eq!(
-            vivo.settings.vivo_appfilter_freeze.map(|f| f.package),
-            Some("com.vivo.appfilter".to_string())
-        );
-        assert_eq!(
-            bundled("samsung-oneui").settings.vivo_appfilter_freeze,
-            None
-        );
+        let freeze: Vec<&str> = vivo
+            .settings
+            .installer_verifier_freeze
+            .iter()
+            .map(|f| f.package.as_str())
+            .collect();
+        assert_eq!(freeze, ["com.vivo.appfilter"]);
+        assert!(vivo.verifier_freeze("com.vivo.appfilter").is_some());
+        // En Vivo el instalador solo se queda sin internet: el paquete sigue siendo intocable.
+        assert!(vivo.blocks_network_of("com.android.packageinstaller"));
+        assert!(vivo
+            .all_untouchable()
+            .contains("com.android.packageinstaller"));
+        assert!(vivo
+            .verifier_freeze("com.android.packageinstaller")
+            .is_none());
+        let samsung = bundled("samsung-oneui");
+        assert!(samsung.settings.installer_verifier_freeze.is_empty());
+        assert!(samsung.settings.installer_network_block.is_empty());
     }
 
     #[test]
@@ -1412,9 +1470,9 @@ mod tests {
             .all(|f| f.refused_by_rom));
         assert!(vivo
             .settings
-            .vivo_appfilter_freeze
-            .as_ref()
-            .is_some_and(|f| f.refused_by_rom));
+            .installer_verifier_freeze
+            .iter()
+            .all(|f| f.refused_by_rom));
         assert!(vivo.has_installer_step());
         let samsung = bundled("samsung-oneui");
         assert!(samsung.installer_bypass_guides.is_empty());

@@ -328,6 +328,15 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
         (Tweak::DefaultIme { .. }, TweakState::DefaultIme { id: None }) => {
             return Err("En la copia original no había teclado predeterminado.".to_string())
         }
+        (Tweak::Firewall, TweakState::Firewall { enabled }) => {
+            vec![WriteCommand::FirewallChain3 { enabled: *enabled }]
+        }
+        (Tweak::NetworkBlock { package }, TweakState::Network { blocked }) => {
+            vec![WriteCommand::PackageNetworking {
+                package: package.clone(),
+                enabled: !*blocked,
+            }]
+        }
         _ => return Err("El valor original guardado no corresponde a este ajuste.".to_string()),
     })
 }
@@ -1436,6 +1445,47 @@ mod tests {
             writes_after_sim(&env.sim, n),
             ["cmd appops set com.vivo.epm RUN_IN_BACKGROUND default"]
         );
+    }
+
+    #[test]
+    fn restore_gives_internet_back_to_the_installer() {
+        let env = Vivo::new();
+        const INSTALLER: &str = "com.android.packageinstaller";
+        let block = Tweak::NetworkBlock {
+            package: INSTALLER.into(),
+        };
+        env.apply(StepId::InstallerBypass, &[Tweak::Firewall, block.clone()]);
+        assert_eq!(env.state(&block), TweakState::Network { blocked: true });
+        let n = env.sim.writes().len();
+        let out = env.restore_all();
+        assert!(out.failed.is_empty(), "{:?}", out.failed);
+        assert_eq!(
+            writes_after_sim(&env.sim, n),
+            [
+                format!("cmd connectivity set-package-networking-enabled true {INSTALLER}"),
+                "cmd connectivity set-chain3-enabled false".to_string(),
+            ]
+        );
+        assert_eq!(env.state(&block), TweakState::Network { blocked: false });
+    }
+
+    #[test]
+    fn restore_keeps_a_firewall_that_was_already_on() {
+        let env = Vivo::new();
+        // ShizuWall ya lo tenía encendido para otras apps.
+        env.sim.set_firewall(true, &["com.example.game"]);
+        let block = Tweak::NetworkBlock {
+            package: "com.android.packageinstaller".into(),
+        };
+        env.apply(StepId::InstallerBypass, &[block]);
+        let n = env.sim.writes().len();
+        env.restore_all();
+        let after = writes_after_sim(&env.sim, n);
+        assert!(
+            after.iter().all(|w| !w.contains("set-chain3-enabled")),
+            "{after:?}"
+        );
+        assert!(env.sim.firewall().0);
     }
 
     #[test]

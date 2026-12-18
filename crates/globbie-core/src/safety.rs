@@ -71,7 +71,7 @@ impl Rejection {
                 "Esta app no estaba en el móvil cuando se hizo la copia de seguridad."
             }
             Rejection::AppfilterOnlyDisable => {
-                "El filtro de instalación de Vivo solo se puede desactivar, nunca quitar."
+                "El verificador de instalaciones de la marca solo se puede desactivar, nunca quitar."
             }
             Rejection::NoOtherBrowser => {
                 "Es tu único navegador: primero instala otro navegador y vuelve a intentarlo."
@@ -196,14 +196,8 @@ pub fn precheck(
     if ctx.profile.all_untouchable().contains(pkg) {
         return Err(Rejection::Untouchable);
     }
-    // El filtro de instalación de Vivo se congela aunque no esté en ningún Tier.
-    if ctx
-        .profile
-        .settings
-        .vivo_appfilter_freeze
-        .as_ref()
-        .is_some_and(|f| f.package == pkg)
-    {
+    // El verificador de instalaciones de la marca se congela aunque no esté en ningún Tier.
+    if ctx.profile.verifier_freeze(pkg).is_some() {
         if is_removal(req.action) {
             return Err(Rejection::AppfilterOnlyDisable);
         }
@@ -332,6 +326,27 @@ pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(),
             }
             // Instalado y activo: un Gboard desactivado no puede hacer de teclado.
             if usable_now(ctx.current, pkg) {
+                Ok(())
+            } else {
+                Err(Rejection::NotInstalled)
+            }
+        }
+        // Cortar internet no toca ningún paquete (ni el instalador del sistema, que es
+        // intocable): solo vale en el paso 5 y para lo que el perfil nombra.
+        Tweak::Firewall => {
+            if step == StepId::InstallerBypass
+                && !ctx.profile.settings.installer_network_block.is_empty()
+            {
+                Ok(())
+            } else {
+                Err(Rejection::NotAllowedHere)
+            }
+        }
+        Tweak::NetworkBlock { package } => {
+            if step != StepId::InstallerBypass || !ctx.profile.blocks_network_of(package) {
+                return Err(Rejection::NotAllowedHere);
+            }
+            if usable_now(ctx.current, package) {
                 Ok(())
             } else {
                 Err(Rejection::NotInstalled)
@@ -863,6 +878,45 @@ mod tests {
         assert_eq!(
             precheck_tweak(&f.ctx(), &t, StepId::InstallerBypass),
             Err(Rejection::ReadOnlyDevice)
+        );
+    }
+
+    #[test]
+    fn network_block_only_in_step_5_and_only_what_the_profile_lists() {
+        let f = Fixture::x500();
+        let block = |p: &str| Tweak::NetworkBlock { package: p.into() };
+        const INSTALLER: &str = "com.android.packageinstaller";
+        // Intocable como paquete, pero cortarle internet no lo cambia.
+        assert!(f.profile.all_untouchable().contains(INSTALLER));
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &block(INSTALLER), StepId::InstallerBypass),
+            Ok(())
+        );
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &Tweak::Firewall, StepId::InstallerBypass),
+            Ok(())
+        );
+        for step in [StepId::Debloat, StepId::Notifications, StepId::InstallApps] {
+            assert_eq!(
+                precheck_tweak(&f.ctx(), &block(INSTALLER), step),
+                Err(Rejection::NotAllowedHere)
+            );
+            assert_eq!(
+                precheck_tweak(&f.ctx(), &Tweak::Firewall, step),
+                Err(Rejection::NotAllowedHere)
+            );
+        }
+        // Una app que el perfil no nombra, no.
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &block("com.iqoo.secure"), StepId::InstallerBypass),
+            Err(Rejection::NotAllowedHere)
+        );
+        // Sin bloqueos en el perfil, tampoco se enciende el cortafuegos.
+        let mut f = Fixture::x500();
+        f.profile.settings.installer_network_block.clear();
+        assert_eq!(
+            precheck_tweak(&f.ctx(), &Tweak::Firewall, StepId::InstallerBypass),
+            Err(Rejection::NotAllowedHere)
         );
     }
 

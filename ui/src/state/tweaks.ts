@@ -5,8 +5,9 @@ import { t } from "../i18n/t";
 /** Mismo ajuste: igual tipo y mismos datos (el orden de las claves no cuenta). */
 export function sameTweak(a: Tweak, b: Tweak): boolean {
   if (a.kind !== b.kind) return false;
-  const x = a.detail as Record<string, string>;
-  const y = b.detail as Record<string, string>;
+  // `firewall` no lleva datos.
+  const x = ("detail" in a ? a.detail : {}) as Record<string, string>;
+  const y = ("detail" in b ? b.detail : {}) as Record<string, string>;
   const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
   return [...keys].every((k) => x[k] === y[k]);
 }

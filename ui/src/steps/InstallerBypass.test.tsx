@@ -9,6 +9,7 @@ vi.mock("../api");
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 const INSTALLERX = "com.rosan.installer.x.revived";
+const PKG_INSTALLER = "com.android.packageinstaller";
 const proposed: api.ItemStatus = { kind: "proposed", detail: { selected: true } };
 
 function flag(key: string, purpose: string): api.BypassItem {
@@ -21,7 +22,7 @@ function flag(key: string, purpose: string): api.BypassItem {
 const items = (status: api.ItemStatus = proposed): [api.BypassItem, api.ItemStatus][] => [
   [flag("package_verifier_enable", "Desactiva el escaneo de paquetes."), status],
   [flag("verifier_verify_adb_installs", "Evita la verificación en la nube."), status],
-  [{ kind: "freeze", detail: { package: "com.vivo.appfilter" } }, status],
+  [{ kind: "freeze", detail: { package: "com.vivo.appfilter", name: "el filtro de instalación de Vivo" } }, status],
   [{ kind: "shield", detail: { package: INSTALLERX } }, status],
   [{ kind: "shield", detail: { package: INSTALLERX } }, status],
   [{ kind: "shield", detail: { package: INSTALLERX } }, status],
@@ -213,7 +214,9 @@ test("lo que OriginOS 7 no deja va aparte, sin intentarlo, y explica qué no se 
     needed: true,
     items: [
       [flag("package_verifier_enable", "Desactiva el escaneo de paquetes."), refusedStatus],
-      [{ kind: "freeze", detail: { package: "com.vivo.appfilter" } }, refusedStatus],
+      [{ kind: "freeze", detail: { package: "com.vivo.appfilter", name: "el filtro de instalación de Vivo" } }, refusedStatus],
+      [{ kind: "firewall" }, proposed],
+      [{ kind: "network_block", detail: { package: PKG_INSTALLER, name: "el instalador de paquetes del sistema" } }, proposed],
       [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
       [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
       [{ kind: "shield", detail: { package: INSTALLERX } }, proposed],
@@ -225,12 +228,50 @@ test("lo que OriginOS 7 no deja va aparte, sin intentarlo, y explica qué no se 
   expect(within(refused).getByText("Ajuste 1 del verificador de instalaciones")).toBeInTheDocument();
   expect(within(refused).getAllByText("No se puede sin root")).toHaveLength(2);
   expect(within(refused).getByText("adb shell pm disable-user --user 0 com.vivo.appfilter")).toBeInTheDocument();
-  expect(screen.getByText(/com\.android\.packageinstaller\) e i Manager \(com\.iqoo\.secure\) no se tocan nunca/)).toBeInTheDocument();
+  expect(screen.getByText(/com\.android\.packageinstaller\) e i Manager \(com\.iqoo\.secure\) no se desactivan ni se quitan nunca/)).toBeInTheDocument();
   // La lista de cambios solo lleva lo que sí se hace.
   const changes = screen.getAllByRole("list").find((l) => l !== refused)!;
   expect(within(changes).queryByText("Congelar el filtro de instalación de Vivo")).not.toBeInTheDocument();
   expect(within(changes).getByText("Blindar InstallerX: fuera del ahorro de batería")).toBeInTheDocument();
+  // Cortar internet al instalador sí se hace, con su orden y la de deshacer.
+  expect(within(changes).getByText("Encender el cortafuegos de Android")).toBeInTheDocument();
+  expect(within(changes).getByText("Dejar sin internet a el instalador de paquetes del sistema")).toBeInTheDocument();
+  expect(
+    within(changes).getByText(`adb shell cmd connectivity set-package-networking-enabled false ${PKG_INSTALLER}`),
+  ).toBeInTheDocument();
+  expect(
+    within(changes).getByText(`adb shell cmd connectivity set-package-networking-enabled true ${PKG_INSTALLER}`, { exact: false }),
+  ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Aplicar los cambios" })).toBeEnabled();
+});
+
+test("el resultado del corte de internet se casa con su fila", async () => {
+  const net: api.Tweak = { kind: "network_block", detail: { package: PKG_INSTALLER } };
+  vi.mocked(api.bypassPlan).mockResolvedValue({
+    needed: true,
+    items: [
+      [{ kind: "firewall" }, proposed],
+      [{ kind: "network_block", detail: { package: PKG_INSTALLER, name: null } }, proposed],
+    ],
+  });
+  vi.mocked(api.applyBypass).mockResolvedValue({
+    tweaks: {
+      results: [
+        [net, { kind: "applied" }],
+        [{ kind: "firewall" }, { kind: "already_done" }],
+      ],
+      batches: [1],
+      stopped: null,
+      last_postcheck: { problems: [] },
+    },
+    freeze: null,
+  });
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Aplicar los cambios" }));
+  const fw = (await screen.findByText("Encender el cortafuegos de Android")).closest("li")!;
+  expect(within(fw).getByText(/ya estaba/i)).toBeInTheDocument();
+  const row = screen.getByText(`Dejar sin internet a ${PKG_INSTALLER}`).closest("li")!;
+  expect(within(row).getByText(/hecho|aplicado/i)).toBeInTheDocument();
 });
 
 const guideDto = (id: string): api.GuideDto => ({
