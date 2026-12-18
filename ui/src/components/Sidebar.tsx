@@ -72,15 +72,11 @@ export default function Sidebar() {
           {STEP_ORDER.map((id, i) => {
             const status = stepStatus[id];
             const here = id === step && !historyOpen;
-            // Tras la copia, «Instalar apps» se puede abrir siempre; y desde él (o el historial)
-            // se vuelve al paso en el que ibas.
+            // Tras la copia se puede abrir a mano cualquier paso del 4 en adelante, sin seguir el
+            // orden. Cada paso comprueba lo suyo antes de tocar el móvil.
             const jump =
-              hasBackup && !writing && !here
-                ? id === "install_apps" && status !== "locked"
-                  ? () => useStore.getState().openInstallApps()
-                  : status === "active" && i > STEP_ORDER.indexOf("backup")
-                    ? () => useStore.getState().resumeFlow()
-                    : undefined
+              hasBackup && !writing && !here && i > STEP_ORDER.indexOf("backup") && status !== "locked"
+                ? () => useStore.getState().openStep(id)
                 : undefined;
             return (
               <li key={id} data-status={status} aria-current={here ? "step" : undefined}>

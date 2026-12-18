@@ -16,7 +16,7 @@ use crate::profiles::{Namespace, Profile};
 use crate::safety::{Action, PostCheck};
 use crate::session::now_rfc3339;
 use crate::snapshot::{SettingValue, Snapshot};
-use crate::tweaks::{original_state, read_setting, read_state, Tweak, TweakState};
+use crate::tweaks::{original_state, read_raw_state, read_setting, Tweak, TweakState};
 
 /// Qué se restaura: un cambio (`id`), un lote o todo lo que Globbie cambió.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,7 +346,7 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
 fn restore_tweak(adb: &Adb, original: &Snapshot, journal: &Journal, entry: &TweakEntry) -> Step {
     let t = &entry.tweak;
     let target = original_state(t, original, journal).unwrap_or_else(|| entry.original.clone());
-    let now = match read_state(adb, t) {
+    let now = match read_raw_state(adb, t) {
         Ok(s) => s,
         Err(AdbError::DeviceLost(_)) => return Step::Lost,
         Err(e) => {
@@ -393,7 +393,7 @@ fn restore_tweak(adb: &Adb, original: &Snapshot, journal: &Journal, entry: &Twea
             Err(e) => said.push(e.to_string()),
         }
     }
-    match read_state(adb, t) {
+    match read_raw_state(adb, t) {
         Ok(s) if s == target => finished(true, "Restaurado como en la copia original.", true),
         Ok(_) => finished(
             false,
@@ -1250,7 +1250,7 @@ mod tests {
         }
 
         fn state(&self, t: &Tweak) -> TweakState {
-            read_state(&self.adb(), t).unwrap()
+            crate::tweaks::read_state(&self.adb(), t).unwrap()
         }
     }
 
@@ -1422,6 +1422,39 @@ mod tests {
         assert_eq!(
             env.state(&installer),
             TweakState::Doze { whitelisted: false }
+        );
+    }
+
+    #[test]
+    fn android17_allow_counts_as_done_and_restores_to_what_was_saved() {
+        let env = Vivo::new();
+        env.sim.appops_like_android17();
+        let allow = |pkg: &str| Tweak::AppOp {
+            package: pkg.into(),
+            op: crate::adb::AppOp::RunInBackground,
+            mode: AppOpMode::Allow,
+        };
+        // Sin modo guardado y por defecto «allow»: ya está como se quería (no se anota).
+        assert_eq!(
+            env.state(&allow("com.whatsapp")),
+            TweakState::AppOp {
+                mode: "allow".into()
+            }
+        );
+        // Con «ignore» guardado: se aplica, aunque Android no guarde nada después.
+        env.sim.set_appop(
+            "com.rosan.installer.x.revived",
+            "RUN_IN_BACKGROUND",
+            "ignore",
+        );
+        let t = allow("com.rosan.installer.x.revived");
+        env.apply(StepId::Notifications, std::slice::from_ref(&t));
+        let n = env.sim.writes().len();
+        let out = env.restore_all();
+        assert!(out.failed.is_empty(), "{:?}", out.failed);
+        assert_eq!(
+            writes_after_sim(&env.sim, n),
+            ["cmd appops set com.rosan.installer.x.revived RUN_IN_BACKGROUND ignore"]
         );
     }
 

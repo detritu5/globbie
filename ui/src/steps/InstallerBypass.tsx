@@ -26,6 +26,7 @@ import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
 import StepGuides from "../components/StepGuides";
+import ForceContinue from "../components/ForceContinue";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
@@ -420,6 +421,13 @@ export default function InstallerBypass() {
           <button type="button" className="primary" disabled={!canContinue} onClick={() => void proceed()}>
             {t("bypass.continue")}
           </button>
+          {gate && !gate.open && !alerted && (
+            <ForceContinue
+              step="installer_bypass"
+              disabled={working || phase.kind === "applying"}
+              onDone={() => useStore.getState().completeInstallerBypass()}
+            />
+          )}
         </div>
       )}
     </div>

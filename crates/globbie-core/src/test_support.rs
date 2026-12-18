@@ -213,6 +213,9 @@ pub(crate) struct PhoneSim {
     /// Cortafuegos de Android (cadena 3) encendido y apps sin internet en él.
     chain3: Mutex<bool>,
     net_blocked: Mutex<BTreeSet<String>>,
+    /// Como Android 17: `cmd appops get` sin modo guardado añade `Default mode: allow`, y
+    /// `set … allow` no guarda nada (es el de por defecto).
+    appops_android17: Mutex<bool>,
 }
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
@@ -272,7 +275,13 @@ impl PhoneSim {
             answers: Mutex::new(BTreeMap::new()),
             chain3: Mutex::new(false),
             net_blocked: Mutex::new(BTreeSet::new()),
+            appops_android17: Mutex::new(false),
         }
+    }
+
+    /// AppOps como en Android 17 (ver `appops_android17`).
+    pub(crate) fn appops_like_android17(&self) {
+        *self.appops_android17.lock().unwrap() = true;
     }
 
     /// Cortafuegos de la cadena 3 encendido y apps sin internet en él.
@@ -620,13 +629,24 @@ impl CommandRunner for PhoneSim {
                     .unwrap()
                     .get(&(pkg.to_string(), op.to_string()))
                     .cloned();
+                let a17 = *self.appops_android17.lock().unwrap();
                 CommandOutput::ok(&match mode {
                     Some(m) => format!("{op}: {m}; time=+1d2h ago\n"),
+                    None if a17 => "No operations.\r\nDefault mode: allow\r\n".to_string(),
                     None => "No operations.\n".to_string(),
                 })
             }
             ["cmd", "appops", "set", pkg, op, mode] => {
-                self.set_appop(pkg, op, mode);
+                let a17 = *self.appops_android17.lock().unwrap();
+                self.set_appop(
+                    pkg,
+                    op,
+                    if a17 && *mode == "allow" {
+                        "default"
+                    } else {
+                        mode
+                    },
+                );
                 CommandOutput::ok("")
             }
             ["ime", "list", "-s"] => {

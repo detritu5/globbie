@@ -216,6 +216,37 @@ fn unrecognized(what: &str, out: &str) -> AdbError {
     }
 }
 
+/// `Default mode: allow` de la salida de `cmd appops get` (Android 16+), si viene.
+fn appop_default_mode(out: &str) -> Option<&str> {
+    out.lines()
+        .find_map(|l| l.trim().strip_prefix("Default mode:"))
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+}
+
+/// Modo guardado (`default` si no hay ninguno) y modo por defecto de la operación.
+fn read_appop(adb: &Adb, package: &str, op: AppOp) -> Result<(String, Option<String>), AdbError> {
+    let out = adb.shell_read(&["cmd", "appops", "get", package, op.as_str()])?;
+    match parse_appop(&out, op) {
+        Some(mode) => Ok((mode, appop_default_mode(&out).map(str::to_string))),
+        None => Err(AdbError::Failed {
+            exit_code: None,
+            stderr: format!("respuesta de appops no reconocida: {}", out.trim()),
+        }),
+    }
+}
+
+/// Como `read_state`, pero un AppOp sin modo guardado sale siempre como `default`: para
+/// restaurar hace falta saber si de verdad está en el modo de fábrica.
+pub fn read_raw_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
+    match t {
+        Tweak::AppOp { package, op, .. } => Ok(TweakState::AppOp {
+            mode: read_appop(adb, package, *op)?.0,
+        }),
+        _ => read_state(adb, t),
+    }
+}
+
 /// Lee del móvil el estado real que corresponde al ajuste.
 pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
     match t {
@@ -228,15 +259,20 @@ pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
                 package,
             ),
         }),
-        Tweak::AppOp { package, op, .. } => {
-            let out = adb.shell_read(&["cmd", "appops", "get", package, op.as_str()])?;
-            match parse_appop(&out, *op) {
-                Some(mode) => Ok(TweakState::AppOp { mode }),
-                None => Err(AdbError::Failed {
-                    exit_code: None,
-                    stderr: format!("respuesta de appops no reconocida: {}", out.trim()),
-                }),
-            }
+        Tweak::AppOp {
+            package, op, mode, ..
+        } => {
+            let state = read_appop(adb, package, *op)?;
+            // Android 17 no guarda un modo igual al de por defecto: `set … allow` deja
+            // «No operations. Default mode: allow». Para este ajuste eso ya es lo que se quería.
+            Ok(match state {
+                (m, Some(default)) if m == "default" && default == mode.as_str() => {
+                    TweakState::AppOp {
+                        mode: default.to_string(),
+                    }
+                }
+                (m, _) => TweakState::AppOp { mode: m },
+            })
         }
         Tweak::EnableIme { id } => Ok(TweakState::Ime {
             enabled: adb
@@ -930,5 +966,10 @@ mod tests {
         );
         assert_eq!(parse_appop("No operations.\n", op), Some("default".into()));
         assert_eq!(parse_appop("Error: unknown\n", op), None);
+        // Android 17 (Vivo X500, 18 dic): sin modo guardado dice también el de por defecto.
+        let out = "No operations.\r\nDefault mode: allow\r\n";
+        assert_eq!(parse_appop(out, op), Some("default".into()));
+        assert_eq!(appop_default_mode(out), Some("allow"));
+        assert_eq!(appop_default_mode("No operations.\n"), None);
     }
 }

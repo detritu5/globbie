@@ -134,6 +134,8 @@ interface Actions {
   openInstallApps: () => void;
   /** Vuelve al paso en el que iba el recorrido (el activo), p. ej. tras abrir «Instalar apps». */
   resumeFlow: () => void;
+  /** Abre a mano cualquier paso del 4 al 9 tras la copia (sin seguir el orden). */
+  openStep: (step: StepId) => void;
   /**
    * Tras un «Restaurar todo» limpio (el PC ya olvidó los pasos marcados): se empieza otra vez por
    * el paso 4. Antes de la copia no cambia nada.
@@ -290,6 +292,20 @@ export const useStore = create<State & Actions>((set) => ({
       const afterBackup = STEP_ORDER.slice(STEP_ORDER.indexOf("install_apps"));
       const active = afterBackup.find((id) => s.stepStatus[id] === "active");
       return active ? { step: active, historyOpen: false } : {};
+    }),
+  openStep: (step) =>
+    set((s) => {
+      if (s.writing || s.stepStatus.backup !== "done") return {};
+      if (STEP_ORDER.indexOf(step) < STEP_ORDER.indexOf("install_apps")) return {};
+      if (s.stepStatus[step] === "locked") return {};
+      // El paso abierto pasa a ser el actual; los que estaban «en curso» y no se terminaron
+      // vuelven a «pendiente» (siguen abiertos desde la barra lateral).
+      const status = { ...s.stepStatus };
+      for (const id of STEP_ORDER.slice(STEP_ORDER.indexOf("install_apps"))) {
+        if (status[id] === "active" && id !== step) status[id] = "todo";
+      }
+      if (status[step] === "todo") status[step] = "active";
+      return { step, historyOpen: false, stepStatus: status };
     }),
   startOver: () =>
     set((s) => {

@@ -19,6 +19,7 @@ import {
   type TweakOutcome,
 } from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
+import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
@@ -436,6 +437,9 @@ export default function Debloat() {
       <button type="button" className="primary" disabled={disabled} onClick={() => void proceed()}>
         {t("debloat.report")}
       </button>
+      {notReady.length > 0 && !lastStop && (
+        <ForceContinue step="debloat" disabled={disabled} onDone={() => useStore.getState().completeDebloat()} />
+      )}
     </>
   );
 

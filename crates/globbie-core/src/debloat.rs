@@ -1191,8 +1191,8 @@ pub fn last_phone_batch(journal: &Journal) -> Option<u64> {
 const GATE_FIX_ES: &str = "Restáuralos en «Restaurar e historial» o vuelve a intentarlo.";
 
 /// Puerta del paso 6 «Limpieza»: abierta si no queda nada a medias. Cierran la puerta una
-/// alerta roja sin resolver y los cambios (o ajustes del paso 6) sin confirmar o fallidos que
-/// no se han restaurado. Sin cambios también está abierta: puede no haber nada que quitar.
+/// alerta roja sin resolver, los cambios de paquetes sin confirmar o fallidos y los ajustes del
+/// paso 6 sin confirmar que no se han restaurado. Sin cambios también está abierta: puede no haber nada que quitar.
 pub fn debloat_gate(journal: &Journal) -> Gate {
     let mut reasons = Vec::new();
     if let Some(batch) = unresolved_alert(journal) {
@@ -1221,10 +1221,11 @@ pub fn debloat_gate(journal: &Journal) -> Gate {
         if t.step != StepId::Debloat || journal.restored(t.id) {
             continue;
         }
-        match t.status {
-            TweakStatus::Pending => add(&mut pending, t.tweak.label_es()),
-            TweakStatus::Failed { .. } => add(&mut failed, t.tweak.label_es()),
-            TweakStatus::Done => {}
+        // Un permiso de la capa 3 que el móvil no acepta no deja nada a medias: Globbie lee el
+        // valor después de mandarlo y «falló» quiere decir que sigue como estaba (OriginOS 7
+        // ignora `appops set … ignore` en sus apps, visto en el X500 el 18 dic). No cierra.
+        if t.status == TweakStatus::Pending {
+            add(&mut pending, t.tweak.label_es());
         }
     }
     if !pending.is_empty() {
@@ -2684,6 +2685,48 @@ pub(crate) mod tests {
                 .unwrap();
         }
         assert!(debloat_gate(&env.journal()).open);
+    }
+
+    #[test]
+    fn a_layer3_permission_the_phone_refused_does_not_close_the_gate() {
+        let env = Env::a57();
+        let entry = |id: u64, status: TweakStatus| crate::journal::TweakEntry {
+            id,
+            batch: 1,
+            ts: "2026-12-18T19:39:11Z".into(),
+            session: "s".into(),
+            step: StepId::Debloat,
+            tweak: Tweak::AppOp {
+                package: "com.vivo.magazine".into(),
+                op: AppOp::RunInBackground,
+                mode: AppOpMode::Ignore,
+            },
+            original: crate::tweaks::TweakState::AppOp {
+                mode: "default".into(),
+            },
+            status,
+        };
+        // Como en el X500: `appops set … ignore` sale bien pero el valor no cambia.
+        env.journal()
+            .record_tweak(&entry(
+                60,
+                TweakStatus::Failed {
+                    detail: "el móvil no ha cambiado el valor".into(),
+                },
+            ))
+            .unwrap();
+        assert!(debloat_gate(&env.journal()).open);
+        // Uno sin confirmar (se perdió el móvil a mitad) sí la cierra.
+        env.journal()
+            .record_tweak(&entry(61, TweakStatus::Pending))
+            .unwrap();
+        let g = debloat_gate(&env.journal());
+        assert!(!g.open);
+        assert!(
+            g.reasons[0].contains("com.vivo.magazine"),
+            "{:?}",
+            g.reasons
+        );
     }
 
     #[test]

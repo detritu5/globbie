@@ -356,6 +356,7 @@
   "install.force_warn": "Faltan cosas de este paso (mira la lista de arriba). Si sigues igualmente, los pasos siguientes comprueban lo que necesitan antes de tocar nada en el móvil y no harán lo que dependa de lo que falta.",
   "install.force_yes": "Sí, continuar igualmente",
   "install.force_cancel": "Cancelar",
+  "force.warn": "Queda algo pendiente en este paso (mira la lista de arriba). Si sigues igualmente, no se toca nada en el móvil: los pasos siguientes comprueban lo que necesitan antes de cada cambio. Puedes volver a este paso cuando quieras desde la barra lateral.",
   "install.mark_installed": "Ya está instalada",
   "install.unmark": "Quitar la marca",
   "install.marked": "Marcada por ti como instalada",

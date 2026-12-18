@@ -359,6 +359,22 @@ test("si el PC no deja dar la limpieza por hecha, enseña por qué y no avanza",
   expect(useStore.getState().stepStatus.debloat).not.toBe("done");
 });
 
+test("con la limpieza a medias se puede continuar igualmente, avisando antes", async () => {
+  vi.mocked(api.applyDebloat).mockResolvedValue(ok(["com.facebook.appmanager"]));
+  vi.mocked(api.markStep).mockRejectedValue(api.STEP_NOT_READY_ERROR);
+  vi.mocked(api.stepGate).mockResolvedValue({ open: false, reasons: ["Hay cambios que fallaron: Consejos."] });
+  vi.mocked(api.forceStep).mockResolvedValue({} as api.DeviceProgress);
+  setup("novato");
+  await applyAndConfirm(3);
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar con las notificaciones" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar igualmente" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("no se toca nada en el móvil");
+  expect(api.forceStep).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Sí, continuar igualmente" }));
+  await waitFor(() => expect(useStore.getState().step).toBe("notifications"));
+  expect(api.forceStep).toHaveBeenCalledWith("debloat");
+});
+
 function layer3Outcome(layer3: api.TweakOutcome | null): api.ApplyOutcome {
   return { ...ok(["com.facebook.appmanager"]), layer3 };
 }

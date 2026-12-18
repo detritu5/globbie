@@ -15,6 +15,7 @@ import {
 } from "../api";
 import AutostartList from "../components/AutostartList";
 import ExportLogsButton from "../components/ExportLogsButton";
+import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
 import SlideViewer from "../guides/SlideViewer";
 import type { GuideDto } from "../guides/types";
@@ -348,6 +349,13 @@ export default function PhoneSettings() {
           >
             {t("ps.continue")}
           </button>
+          {gate && !gate.open && (
+            <ForceContinue
+              step="phone_settings"
+              disabled={confirming || !!viewer}
+              onDone={() => useStore.getState().completePhoneSettings()}
+            />
+          )}
         </div>
       )}
     </div>

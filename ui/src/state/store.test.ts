@@ -247,3 +247,25 @@ test("antes de la copia o con cambios en marcha no se abre el paso 4", () => {
   useStore.getState().openInstallApps();
   expect(useStore.getState().step).toBe("installer_bypass");
 });
+
+test("cualquier paso del 4 al 9 se abre a mano tras la copia, nunca antes ni con cambios en marcha", () => {
+  useStore.setState(initialState());
+  useStore.getState().openStep("notifications");
+  expect(useStore.getState().step).toBe("prepare_pc");
+  useStore.getState().continueAfterBackup({ serial: "S", installer_step: true, writes_allowed: true } as never);
+  useStore.getState().openStep("backup");
+  expect(useStore.getState().step).toBe("install_apps");
+  useStore.getState().openStep("report");
+  let s = useStore.getState();
+  expect(s.step).toBe("report");
+  expect(s.stepStatus.report).toBe("active");
+  expect(s.stepStatus.install_apps).toBe("todo");
+  useStore.setState({ writing: true });
+  useStore.getState().openStep("debloat");
+  expect(useStore.getState().step).toBe("report");
+  useStore.setState({ writing: false, historyOpen: true });
+  useStore.getState().openStep("debloat");
+  s = useStore.getState();
+  expect(s.step).toBe("debloat");
+  expect(s.historyOpen).toBe(false);
+});

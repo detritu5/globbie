@@ -20,6 +20,7 @@ import {
 } from "../api";
 import AutostartList from "../components/AutostartList";
 import ExportLogsButton from "../components/ExportLogsButton";
+import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
@@ -511,6 +512,13 @@ export default function Notifications() {
           <button type="button" className="primary" disabled={!canContinue} onClick={() => void proceed()}>
             {t("notif.continue")}
           </button>
+          {gate && !gate.open && !alerted && (
+            <ForceContinue
+              step="notifications"
+              disabled={working || phase.kind === "applying"}
+              onDone={() => useStore.getState().completeNotifications()}
+            />
+          )}
         </div>
       )}
     </div>

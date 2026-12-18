@@ -1459,15 +1459,16 @@ pub async fn mark_app_installed(
     .await
 }
 
-/// Paso 4: el usuario sigue aunque la puerta esté cerrada («Continuar igualmente»). Queda
-/// anotado como forzado. Los pasos siguientes siguen comprobando lo suyo antes de tocar nada.
-/// Nunca con una alerta roja sin resolver.
+/// Pasos 4 a 8: el usuario sigue aunque la puerta esté cerrada («Continuar igualmente»). Queda
+/// anotado como forzado. No toca el móvil: los pasos siguientes siguen comprobando lo suyo
+/// (verificador, intocables, copia original) antes de cada cambio. Nunca con una alerta roja
+/// sin resolver.
 #[tauri::command]
 pub async fn force_step(app: AppHandle, step: StepId) -> Result<DeviceProgress, String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
         st.runner.set_step(step);
-        if step != StepId::InstallApps {
+        if !has_gate(step) {
             return Err(FORCE_NOT_ALLOWED_ERROR.into());
         }
         let _turn = take_write_lock(&st.write_lock)?;

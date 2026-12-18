@@ -139,7 +139,7 @@ test("el enlace al historial se bloquea mientras hay cambios en marcha", () => {
   expect(link).toBeEnabled();
 });
 
-test("tras la copia «Instalar apps» se abre desde cualquier paso y se puede volver", () => {
+test("tras la copia se abre a mano cualquier paso del 4 en adelante, sin seguir el orden", () => {
   act(() =>
     useStore.getState().continueAfterBackup({
       serial: "10AD5Z2", model: "V2507A", market_name: null, rom_version: null, android_release: "16",
@@ -156,9 +156,16 @@ test("tras la copia «Instalar apps» se abre desde cualquier paso y se puede vo
   );
   render(<Sidebar />);
   expect(screen.getByText("Limpieza").closest("li")).toHaveAttribute("aria-current", "step");
-  // Los pasos ya hechos o pendientes que no son el 4 no se abren desde aquí.
-  expect(screen.queryByRole("button", { name: "Quitar bloqueo del instalador" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Notificaciones" })).not.toBeInTheDocument();
+  // Los pasos de antes de la copia no se abren; el resto sí, hechos o pendientes.
+  expect(screen.queryByRole("button", { name: "Copia de seguridad" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar bloqueo del instalador" })).toBeInTheDocument();
+
+  // Saltar al 7 con la limpieza sin terminar: la limpieza queda pendiente, no se pierde.
+  fireEvent.click(screen.getByRole("button", { name: "Notificaciones" }));
+  expect(useStore.getState().step).toBe("notifications");
+  expect(useStore.getState().stepStatus.notifications).toBe("active");
+  expect(useStore.getState().stepStatus.debloat).toBe("todo");
+  expect(screen.getByRole("button", { name: "Limpieza" })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Instalar apps" }));
   expect(useStore.getState().step).toBe("install_apps");
