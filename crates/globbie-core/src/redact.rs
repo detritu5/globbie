@@ -196,8 +196,9 @@ static WIN_USER: LazyLock<Regex> =
 /// MAC: también pegada a un nombre (`bluetooth_..._3C:5A:B4:01:02:0F`).
 static MAC: LazyLock<Regex> =
     LazyLock::new(|| re(r"(^|[^0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b"));
+/// Correo: el dominio acaba en letras (`@CP2A.260605.016` de las rutas de APEX no lo es).
 static EMAIL: LazyLock<Regex> =
-    LazyLock::new(|| re(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"));
+    LazyLock::new(|| re(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\b"));
 /// IMEI (15), IMSI (15), ICCID (19-20)...
 static LONG_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"\b\d{14,20}\b"));
 static PHONE: LazyLock<Regex> = LazyLock::new(|| re(r"\+\d{8,15}\b"));
@@ -884,6 +885,10 @@ mod tests {
             assert!(!out.contains(s), "{s} sigue en:\n{out}");
         }
         assert!(out.contains("usb:1-1"));
+        // Las rutas de APEX llevan `@<compilación>` y no son correos.
+        let apex =
+            "/apex/com.android.permission/priv-app/PermissionController@CP2A.260605.016/x.apk";
+        assert_eq!(r.text(apex), apex);
         assert!(
             out.contains("C:\\Users\\usuario\\AppData\\Local\\Globbie\\platform-tools\\adb.exe")
         );
@@ -1111,5 +1116,105 @@ mod tests {
         ] {
             assert!(all.contains(kept), "falta {kept}");
         }
+    }
+
+    /// Copia real (fixtures del Vivo X500 y del A57) con datos personales sembrados: el zip
+    /// no los lleva y la app sigue reconociendo el móvil con lo que queda.
+    fn real_capture_round_trip(dir: &str, profile_id: &str) {
+        use crate::adb::Adb;
+        use crate::profiles::match_profile;
+        use crate::runner::{CommandOutput, LoggingRunner};
+        use crate::snapshot::{capture_snapshot, save_snapshot, Snapshot};
+        use crate::test_support::{fixture_runner, fx_in, profiles, SERIAL};
+        use std::sync::Arc;
+
+        let getprop = format!(
+            "{}[ro.serialno]: [{SERIAL}]\n[ro.ril.oem.imei]: [356938035643809]\n\
+             [persist.sys.device_name]: [Móvil de Ana]\n[ro.boot.cpuid]: [0x9f8e7d6c5b4a]\n",
+            fx_in(dir, "getprop.txt")
+        );
+        let secure = format!(
+            "{}android_id=f00dfeedcafe1234\nbluetooth_name=Móvil de Ana\n",
+            fx_in(dir, "settings_list_secure.txt")
+        );
+        let global = format!(
+            "{}device_name=Móvil de Ana\nbluetooth_a2dp_sink_priority_3C:5A:B4:01:02:0F=100\n",
+            fx_in(dir, "settings_list_global.txt")
+        );
+        let fake = fixture_runner(
+            dir,
+            profile_id,
+            &getprop,
+            true,
+            &[
+                ("getprop", CommandOutput::ok(&getprop)),
+                ("settings list secure", CommandOutput::ok(&secure)),
+                ("settings list global", CommandOutput::ok(&global)),
+            ],
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().join("Globbie"));
+        let session = Arc::new(
+            store
+                .open_session(SERIAL, datetime!(2026-12-19 10:00:00 UTC))
+                .unwrap(),
+        );
+        let runner = LoggingRunner::new(fake, session.clone());
+        let adb = Adb::new(&runner, "adb".into()).with_serial(SERIAL.to_string());
+        let ps = profiles();
+        let snap = capture_snapshot(&adb, SERIAL, &ps, datetime!(2026-12-19 10:00:00 UTC)).unwrap();
+        save_snapshot(&store, &session, &snap).unwrap();
+
+        let dest = tmp.path().join("export.zip");
+        export_redacted_zip(&session.path, &names(), &dest).unwrap();
+        let mut z = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+        let mut read = |name: &str| {
+            let mut t = String::new();
+            z.by_name(name).unwrap().read_to_string(&mut t).unwrap();
+            t
+        };
+        let red: Snapshot = serde_json::from_str(&read("snapshot.json")).unwrap();
+        let all = format!(
+            "{}{}{}",
+            read("commands.jsonl"),
+            read("getprop.txt"),
+            read("snapshot.json")
+        );
+        for secret in [
+            SERIAL,
+            "356938035643809",
+            "Móvil de Ana",
+            "f00dfeedcafe1234",
+            "9f8e7d6c5b4a",
+            "3C:5A:B4",
+            "david",
+        ] {
+            assert!(!all.contains(secret), "{dir}: {secret} sigue en el zip");
+        }
+        // Con lo que queda la app reconoce igual el móvil y su perfil.
+        assert_eq!(match_profile(&ps, &red.props), snap.profile_match);
+        assert_eq!(red.device, snap.device);
+        assert_eq!(red.packages.system, snap.packages.system);
+        assert_eq!(red.packages.all.len(), snap.packages.all.len());
+        assert_eq!(red.listed, snap.listed);
+        assert_eq!(red.ime_enabled, snap.ime_enabled);
+        assert_eq!(red.settings, snap.settings);
+        assert_eq!(
+            read("commands.jsonl").lines().count(),
+            fs::read_to_string(session.path.join("commands.jsonl"))
+                .unwrap()
+                .lines()
+                .count()
+        );
+    }
+
+    #[test]
+    fn real_vivo_capture_exports_without_personal_data() {
+        real_capture_round_trip("x500", "vivo-originos7");
+    }
+
+    #[test]
+    fn real_samsung_capture_exports_without_personal_data() {
+        real_capture_round_trip("a57", "samsung-oneui");
     }
 }
