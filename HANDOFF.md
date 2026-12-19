@@ -27,7 +27,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
 | #4 | `claude/project-thread-9bepni` | rama de la PR 1 | Borrador, sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
 | #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | Borrador | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
-| la del traspaso | `claude/project-thread-4vslvn` | rama de la PR 1 | Borrador | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
+| #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | Borrador | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
 | por abrir | rama `claude/...` del hilo «Preparar versión para testers» | rama de la PR 1 | **En curso en Claude** (19 dic) | Quitar datos personales al «Exportar para revisar» y ver cómo dar el instalador a testers |
 
 - Las PR 4 y 5 se fusionan sin conflictos entre sí sobre la rama de la PR 1 (comprobado el 19 dic).
@@ -148,4 +148,4 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Fusionar esta PR en la rama de la PR 1 para que Antigravity vea las reglas al abrir esa rama |
+| 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Fusionar la PR 6 en la rama de la PR 1 para que Antigravity vea las reglas al abrir esa rama |
