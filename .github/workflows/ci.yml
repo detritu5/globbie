@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["claude/**"]
+    branches: ["claude/**", "antigravity/**"]
   pull_request:
   workflow_dispatch:
 
