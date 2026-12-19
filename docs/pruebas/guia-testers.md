@@ -8,8 +8,8 @@ Dura unos 15 minutos. Necesitas un PC con Windows 10 u 11, tu móvil y un cable 
 
 ## 1. Instalar Globbie
 
-1. Descarga el instalador `Globbie_<versión>_x64-setup.exe` del enlace que te ha pasado Detri.
-2. Haz doble clic en él. Windows avisará de que no reconoce la aplicación, porque el instalador todavía no está firmado. Es lo esperado: pulsa **Más información** y después **Ejecutar de todas formas**.
+1. Guarda el instalador `Globbie_<versión>_x64-setup.exe` que te ha mandado Detri. Si te llega dentro de un `.zip`, descomprímelo (clic derecho › Extraer todo).
+2. Haz doble clic en el `.exe`. Windows avisará de que no reconoce la aplicación, porque el instalador todavía no está firmado. Es lo esperado: pulsa **Más información** y después **Ejecutar de todas formas**.
 3. Sigue el instalador. Se instala solo para tu usuario y **no pide permisos de administrador**.
 4. Abre Globbie desde el menú Inicio.
 
