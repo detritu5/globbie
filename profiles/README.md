@@ -16,6 +16,15 @@ Perfiles actuales:
 - `samsung-oneui`: Samsung con One UI 9 y Android 17 (móvil global). Modelo confirmado:
   Galaxy A57 (SM-A576B). Listas escritas con la copia real del A57 y cruzadas con
   UAD-ng; teóricas hasta probarlas en el móvil.
+- `honor-magicos`: Honor con MagicOS 11 y Android 17 (ROM china). Sin modelo confirmado:
+  solo mira hasta tener la copia de un Honor real. Listas del manual de Detri del Magic 9 Pro
+  Max (WKL-AN20) cruzadas con UAD-ng, XDA, Honor Club y otros scripts. YOYO se congela; el
+  instalador de Honor es intocable y solo se le corta internet en el paso 5.
+- `oppo-coloros`: OPPO y OnePlus con ColorOS 17 y Android 17 (ROM china). Sin modelo
+  confirmado: solo mira hasta tener la copia de un OPPO real. Listas del manual universal de
+  Detri cruzadas con UAD-ng, XDA y un script probado en ColorOS 16. Las apps del sistema de
+  OPPO solo se desactivan (quitarlas rompió el panel de notificaciones en ColorOS 16); solo
+  se desinstalan las apps chinas de usuario.
 
 Las claves de las listas de intocables son las mismas en todos los perfiles aunque
 alguna lleve el nombre de Vivo (`critical_ui_hardware_originos` = interfaz y hardware
@@ -52,7 +61,7 @@ Las tres primeras filas son las de la limpieza; las demás las usan los pasos 4,
 | Ajuste (`Tweak`) | `settings put <espacio> <clave> <valor>`; solo los de `system_settings_flags.json` | Se restablece al valor de la copia inicial; si no existía, se borra con `settings delete` |
 | Doze | `dumpsys deviceidle whitelist +<paquete>` | `dumpsys deviceidle whitelist -<paquete>`, solo si no estaba en la lista de la copia original |
 | AppOps | `cmd appops set <paquete> <operación> allow` (paso 7) o `ignore` (capa 3 de la limpieza) | Se vuelve al valor que el móvil tenía justo antes del primer cambio (la copia no guarda AppOps); la segunda pasada no lo pisa |
-| Congelar el verificador de la marca | `pm disable-user --user 0 <paquete>` de `installer_verifier_freeze` (Vivo: `com.vivo.appfilter`; OPPO: `com.oplus.stdsp`), nunca `uninstall` | `pm enable --user 0` |
+| Congelar el verificador de la marca | `pm disable-user --user 0 <paquete>` de `installer_verifier_freeze` (Vivo: `com.vivo.appfilter`; OPPO: `com.oplus.appdetail`), nunca `uninstall` | `pm enable --user 0` |
 | Cortar internet a una app | `cmd connectivity set-chain3-enabled true` + `set-package-networking-enabled false <paquete>` de `installer_network_block`; no toca el paquete (vale aunque sea intocable) | `set-package-networking-enabled true <paquete>`, y el cortafuegos vuelve a como estaba la primera vez. Android lo quita solo al reiniciar |
 | Teclado | `ime enable <id>` + `ime set <id>` y se verifica `default_input_method`; solo si ya hay un teclado válido por defecto | Primero se reactiva y se pone el teclado original por defecto, y solo después se quita Gboard |
 | Instalar | `adb install -r` (con `-t` si `INSTALL_FAILED_TEST_ONLY`) o `adb install-multiple -r` para `.apkm/.apks` | `pm uninstall --user 0 <paquete>`, solo si el usuario marca «Desinstalar también las apps que instaló Globbie» al restaurar todo |
@@ -63,11 +72,14 @@ Las tres primeras filas son las de la limpieza; las demás las usan los pasos 4,
 En `system_settings_flags.json` del perfil:
 
 - `installer_verifier_freeze`: lista de verificadores que congelar, cada uno con `package`,
-  `name` (cómo se llama en pantalla, en minúscula: «el verificador StdSP de OPPO») y
+  `name` (cómo se llama en pantalla, en minúscula: «la instalación segura de OPPO») y
   `refused_by_rom: true` si en un móvil real la ROM no deja desactivarlo sin root. Ejemplo
-  OPPO/ColorOS: `{"package": "com.oplus.stdsp", "name": "el verificador StdSP de OPPO"}`.
+  OPPO/ColorOS: `{"package": "com.oplus.appdetail", "name": "la instalación segura de OPPO"}`.
+  `com.oplus.stdsp` no es el instalador (es un servicio de seguridad que detecta Xposed): va
+  en el Tier 3.
 - `installer_network_block`: apps a las que cortar internet cuando la marca no deja congelar
-  su verificador (Vivo: `com.android.packageinstaller`, cuyo escaneo va dentro de i Manager).
+  su verificador (Vivo: `com.android.packageinstaller`, cuyo escaneo va dentro de i Manager;
+  Honor: `com.hihonor.packageinstaller`, que no se puede quitar).
 - El instalador del sistema (`com.android.packageinstaller`) nunca va en
   `installer_verifier_freeze`: en Vivo congelarlo deja el móvil sin arrancar y además es el que
   abre la ventana de desinstalar del paso 6.
