@@ -1,0 +1,35 @@
+{
+  "id": "oppo-coloros",
+  "display_name": "OPPO / OnePlus · ColorOS 17 (China)",
+  "tested": false,
+  "match": {
+    "brand": [
+      "OPPO",
+      "OnePlus"
+    ],
+    "models": [],
+    "android_major": 17,
+    "rom_props": [
+      "ro.build.version.oplusrom",
+      "ro.build.version.oplusrom.display",
+      "ro.build.version.opporom"
+    ],
+    "rom_pattern": "(?i)(coloros\\s*v?17(\\.|$|\\s)|^v?17(\\.|$))"
+  },
+  "soc_props": [
+    "ro.soc.manufacturer",
+    "ro.hardware",
+    "ro.board.platform"
+  ],
+  "phone_settings_guides": [],
+  "installer_bypass_guides": [
+    "supervision-permisos",
+    "installerx-shevery"
+  ],
+  "files": {
+    "untouchable": "packages_untouchable_oppo.json",
+    "debloat": "packages_debloat_oppo_cn.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

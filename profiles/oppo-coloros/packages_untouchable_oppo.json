@@ -1,0 +1,194 @@
+{
+  "_nota": "Escrita el 18 dic 2026 sin copia de un OPPO real: con el manual universal de Detri (Find X9 Pro, X9 Ultra, X10 Pro Max y OnePlus 15 con ColorOS 17 CN), UAD-ng (la base de Canta), XDA (ColorOS 14, 15 y 16 China), aiy365/oneplus-coloros-debloat (ColorOS 16 real en OnePlus Ace) y blogs chinos. Se suma a los intocables de _common. Todo lo que UAD-ng marca 'Unsafe' en OPPO está aquí, también lo que alguien rompió al quitarlo (bootloop, panel de notificaciones). Ante la duda, un paquete se queda aquí.",
+  "critical_bootloop_and_permissions": [
+    {
+      "package": "com.oplus.appplatform",
+      "reason": "Plataforma de apps de ColorOS: quitarlo da bootloop (XDA, ColorOS 15) o pantalla negra (blogs chinos). UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.heytap.appplatform",
+      "reason": "Plataforma de apps de HeyTap: bootloop al quitarlo. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.bootreg",
+      "reason": "Registro de arranque: bootloop al quitarlo. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.oplus.exsystemservice",
+      "reason": "Servicios extra del sistema: bootloop al quitarlo. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.exsystemservice",
+      "reason": "Servicios extra del sistema (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.securitypermission",
+      "reason": "Gestor de permisos de ColorOS. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.securitypermission",
+      "reason": "Gestor de permisos de ColorOS (nombre antiguo). UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.oplus.safecenter",
+      "reason": "Centro de seguridad: lleva las Opciones de desarrollador; al quitarlo se apaga la depuración inalámbrica (manual de Detri). UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.safecenter",
+      "reason": "Centro de seguridad (nombre antiguo). UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.phonemanager",
+      "reason": "Gestor del teléfono: el manual de Detri lo prohíbe (seguridad y estadísticas de batería), aunque UAD-ng lo dé por quitable. UAD-ng: Recomendado."
+    },
+    {
+      "package": "com.oplus.phonemanager",
+      "reason": "Gestor del teléfono (nombre nuevo): misma regla. UAD-ng: Recomendado."
+    },
+    {
+      "package": "com.google.android.permissioncontroller.overlay.oplus",
+      "reason": "Capa de ColorOS sobre el gestor de permisos. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.notificationmanager",
+      "reason": "Gestor de notificaciones de ColorOS. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.notificationmanager",
+      "reason": "Gestor de notificaciones (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.smartengine",
+      "reason": "Al quitarlo, ColorOS 16 desinstaló en cadena apps del usuario (calendario, calculadora, reloj, tiempo...) (aiy365, OnePlus Ace real). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.metis",
+      "reason": "Mismo problema que smartengine: quitarlo arrastra apps del usuario (aiy365). Aunque recoja datos de uso, no se toca. UAD-ng: Recomendado."
+    },
+    {
+      "package": "com.oplus.wirelesssettings",
+      "reason": "Ajustes de redes inalámbricas. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.wirelesssettings",
+      "reason": "Ajustes de redes inalámbricas (nombre antiguo). UAD-ng: Experto."
+    }
+  ],
+  "critical_ui_hardware_originos": [
+    {
+      "package": "com.android.launcher",
+      "reason": "Escritorio de ColorOS. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oppo.launcher",
+      "reason": "Escritorio de ColorOS (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.coloros.recents",
+      "reason": "Pantalla de apps recientes. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.screenshot",
+      "reason": "Capturas de pantalla. UAD-ng: Experto."
+    },
+    {
+      "package": "com.coloros.screenshot",
+      "reason": "Capturas de pantalla (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.coloros.sceneservice",
+      "reason": "Al quitarlo se rompió el fondo de los botones rápidos y no se pudo devolver (aiy365, ColorOS 16). UAD-ng: Recomendado."
+    },
+    {
+      "package": "com.oplus.behavior",
+      "reason": "Ligado a la barra de estado y notificaciones (aiy365)."
+    },
+    {
+      "package": "com.coloros.lockassistant",
+      "reason": "Asistente de la pantalla de bloqueo. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.coloros.pictorial",
+      "reason": "Fondos de la pantalla de bloqueo del sistema. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.oplus.uxdesign",
+      "reason": "Recursos de diseño de la interfaz de ColorOS. UAD-ng: Avanzado."
+    },
+    {
+      "package": "com.coloros.uxdesign",
+      "reason": "Recursos de diseño (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.wallpapers",
+      "reason": "Fondos del sistema. UAD-ng: Avanzado."
+    },
+    {
+      "package": "com.coloros.wallpapers",
+      "reason": "Fondos del sistema (nombre antiguo). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.keyguard.clock.base",
+      "reason": "Reloj de la pantalla de bloqueo. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oppo.webview",
+      "reason": "WebView de OPPO: lo usan otras apps para mostrar páginas. UAD-ng: Experto."
+    },
+    {
+      "package": "com.coloros.weather.service",
+      "reason": "Servicio del tiempo: en algunos móviles da bootloop al quitarlo. UAD-ng: Experto."
+    },
+    {
+      "package": "com.coloros.simsettings",
+      "reason": "Ajustes de la SIM. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.nhs",
+      "reason": "Red: selección de red y 5G. UAD-ng: Experto."
+    },
+    {
+      "package": "com.oplus.nrMode",
+      "reason": "Modos de 5G (NR). UAD-ng: Experto."
+    },
+    {
+      "package": "com.oppo.em5g",
+      "reason": "Ajustes de 5G. UAD-ng: Experto."
+    },
+    {
+      "package": "com.android.bluetooth.oplus.overlay",
+      "reason": "Capa de ColorOS para el Bluetooth. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.oplus.framework_bluetooth.overlay",
+      "reason": "Capa de ColorOS para el Bluetooth del sistema. UAD-ng: Experto."
+    },
+    {
+      "package": "com.android.wifi.resources.overlay.oplus",
+      "reason": "Capa de ColorOS para el Wi-Fi. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.google.android.connectivity.resources.overlay.oplus",
+      "reason": "Capa de ColorOS para la conectividad. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.android.cellbroadcastreceiver",
+      "reason": "Alertas de emergencia (ES-Alert): XDA avisa de no tocarlas."
+    },
+    {
+      "package": "com.google.android.cellbroadcastreceiver",
+      "reason": "Alertas de emergencia (ES-Alert), versión de Google."
+    },
+    {
+      "package": "com.oplus.sos",
+      "reason": "SOS de emergencia (aiy365 lo desactiva, pero es para emergencias). UAD-ng: Avanzado."
+    }
+  ],
+  "critical_google_gms": [
+    {
+      "package": "com.oplus.android.overlay.gmsconfig.common",
+      "reason": "Configuración de los servicios de Google en ColorOS. UAD-ng: Avanzado."
+    }
+  ],
+  "conditional_hardware_keep": []
+}

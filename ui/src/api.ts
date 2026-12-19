@@ -427,7 +427,7 @@ export type BypassItem =
         purpose: string;
       };
     }
-  /** Congelar el verificador de instalaciones de la marca (Vivo: appfilter; OPPO: StdSP). */
+  /** Congelar el verificador de instalaciones de la marca (Vivo: appfilter; OPPO: appdetail). */
   | { kind: "freeze"; detail: { package: string; name: string | null } }
   /** Encender el cortafuegos de Android (cadena 3). */
   | { kind: "firewall" }
