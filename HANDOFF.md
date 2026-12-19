@@ -28,9 +28,12 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #4 | `claude/project-thread-9bepni` | rama de la PR 1 | Borrador, sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
 | #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | Borrador | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
 | #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | Borrador | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
-| por abrir | rama `claude/...` del hilo «Preparar versión para testers» | rama de la PR 1 | **En curso en Claude** (19 dic) | Quitar datos personales al «Exportar para revisar» y ver cómo dar el instalador a testers |
+| #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
 
 - Las PR 4 y 5 se fusionan sin conflictos entre sí sobre la rama de la PR 1 (comprobado el 19 dic).
+- **Ojo al fusionar la 4 y la 7:** la 7 cambia 5 textos de `es.json` (`backup.export_hint`,
+  `backup.exported`, `export_logs.hint`, `export_logs.done`, `report.export_hint`). La 4 añade
+  `en.json` y una prueba que exige las mismas claves: al juntarlas hay que traducir esos 5 en `en.json`.
 - Ramas viejas ya fusionadas en la de la PR 1, no usar: `claude/project-thread-qjl7hg` (PR 2,
   README) y `claude/project-thread-wmfcc4` (PR 3, logo).
 - `main` solo tiene el README inicial.
@@ -62,11 +65,10 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 ## 3. Pendientes, por prioridad
 
-1. **Versión para testers** (en curso en Claude). Decisión de Detri (19 dic): los testers **solo
-   hacen la copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar.
-   Falta: que «Exportar para revisar» (paso 3) quite datos personales (base:
-   `tools/redact_capture.py`) y decidir cómo hacerles llegar el instalador sin abrir el repo
-   privado.
+1. **Versión para testers** (PR 7). Decisión de Detri (19 dic): los testers **solo hacen la
+   copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar. El exportar
+   anonimizado ya está hecho. Falta que Detri elija cómo hacer llegar el instalador a los
+   testers sin abrir el repo privado (no se ha publicado nada fuera).
 2. **Pruebas de Detri con móviles reales:** hito 3 en el Vivo; PR 4 (Ajustes); cambios del 16-18
    dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
@@ -148,4 +150,5 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 | Claude | `claude/project-thread-g0pq75` | Exportar sin datos personales y guía para testers (PR 7) | Cómo repartir el instalador; traducir 5 textos en `en.json` si se fusiona la PR 4 |
 | 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Fusionar la PR 6 en la rama de la PR 1 para que Antigravity vea las reglas al abrir esa rama |
