@@ -14,6 +14,7 @@ pub mod notifications;
 pub mod phone_info;
 pub mod profiles;
 pub mod progress;
+pub mod redact;
 pub mod report;
 pub mod restore;
 pub mod runner;
