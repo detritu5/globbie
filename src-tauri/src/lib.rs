@@ -48,6 +48,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::set_level,
+            commands::set_preferences,
             commands::toolchain_status,
             commands::accept_sdk_license,
             commands::install_platform_tools,

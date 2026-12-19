@@ -16,7 +16,7 @@ Hoy todo esto existe como un paquete de instrucciones para que Claude Code dirij
 
 ## 2. Para quién
 
-Para **principiantes** (decisión de Detri). La app tiene tres niveles de usuario que se pueden cambiar en cualquier momento:
+Para **principiantes** (decisión de Detri). La app tiene tres niveles de usuario que se pueden cambiar en cualquier momento desde **Ajustes › Perfil de usuario**:
 
 | Nivel | Qué ve y qué puede hacer |
 | :--- | :--- |
@@ -81,8 +81,9 @@ Maquetas de referencia: [Globbie: maquetas de la app](https://claude.ai/artifact
 
 ### 6.1 Disposición general
 
-- **Tema oscuro**, tarjetas redondeadas, un color de acento verde y etiquetas de riesgo (Recomendado, Opcional, Intocable con candado, Desconocido).
-- **Barra lateral** con: logo, ficha del móvil (modelo, ROM, Android, SoC y si está "Soportado y probado"), los 9 pasos con su estado, el nivel actual y el enlace a **Restaurar e historial**.
+- **Tres temas** a elegir en Ajustes, con los colores del logo (rojo, cian, rosa y amarillo): **Tinta** (oscuro, el de por defecto), **Viñeta** (cómic claro con contornos gruesos y trama de puntos) y **Globo** (claro y redondeado). En los tres el rojo es solo para peligro y el botón principal nunca es rojo. Etiquetas de riesgo: Recomendado, Opcional, Intocable con candado, Desconocido.
+- **Barra lateral** con: logo, ficha del móvil (modelo, ROM, Android, SoC y si está "Soportado y probado"), los 9 pasos con su estado, el enlace a **Restaurar e historial** y el botón **Ajustes**.
+- **Ajustes** (pantalla propia): **Perfil de usuario** (Novato, Intermedio, Avanzado), **Tema**, **Idioma** (igual que Windows, español o inglés) y **Accesibilidad** (tipo de letra: la del tema, lectura fácil con Atkinson Hyperlegible o la de Windows; tamaño del texto en cuatro pasos). Se guarda en `settings.json` junto al nivel y se aplica al momento. En inglés se traduce toda la interfaz; las guías del móvil, las notas de cada paquete y algunos mensajes del núcleo siguen en español por ahora.
 - **Zona central** con el paso actual.
 - **Consola desplegable** abajo según el nivel (sección 6.9).
 
