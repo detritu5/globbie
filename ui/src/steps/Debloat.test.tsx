@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within, act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import Debloat from "./Debloat";
-import LevelPicker from "../components/LevelPicker";
+import Settings from "../settings/Settings";
 import * as api from "../api";
 import { useStore, initialState, type LastStop } from "../state/store";
 import type { Level } from "../api";
@@ -146,7 +146,7 @@ test("Mantener excluye un paquete de la orden apply_debloat", async () => {
   ]);
 });
 
-test("al cambiar de nivel en la revisión vuelve a pedir la lista cuando el nivel ya está guardado", async () => {
+test("al cambiar de nivel en Ajustes vuelve a pedir la lista cuando el nivel ya está guardado", async () => {
   const novatoPlan: api.DebloatPlan = { ...plan, items: plan.items.filter((it) => it.tier < 3) };
   vi.mocked(api.debloatPlan).mockResolvedValueOnce(novatoPlan).mockResolvedValueOnce(plan);
   let saved!: () => void;
@@ -154,7 +154,7 @@ test("al cambiar de nivel en la revisión vuelve a pedir la lista cuando el nive
   useStore.setState({ ...initialState(), level: "novato" });
   render(
     <>
-      <LevelPicker />
+      <Settings />
       <Debloat />
     </>,
   );
