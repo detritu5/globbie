@@ -326,6 +326,15 @@ fn best_effort(r: Result<String, AdbError>) -> Result<Option<String>, SnapshotEr
     }
 }
 
+/// Avance de una copia de seguridad o lectura rápida (paso 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupProgress {
+    pub done: usize,
+    pub total: usize,
+    /// Fase estable para la interfaz: `props`, `packages`, `settings`, `profile`, `logs`, `saving`.
+    pub stage: &'static str,
+}
+
 /// Lee el estado del móvil sin escribir nada. Todo queda en memoria hasta `save_snapshot`.
 pub fn capture_snapshot(
     adb: &Adb,
@@ -333,6 +342,22 @@ pub fn capture_snapshot(
     profiles: &[Profile],
     now: OffsetDateTime,
 ) -> Result<Snapshot, SnapshotError> {
+    capture_snapshot_with_progress(adb, serial, profiles, now, |_| {})
+}
+
+/// Igual que `capture_snapshot`, avisando en cada fase por `on_progress`.
+pub fn capture_snapshot_with_progress(
+    adb: &Adb,
+    serial: &str,
+    profiles: &[Profile],
+    now: OffsetDateTime,
+    mut on_progress: impl FnMut(BackupProgress),
+) -> Result<Snapshot, SnapshotError> {
+    on_progress(BackupProgress {
+        done: 1,
+        total: 6,
+        stage: "props",
+    });
     let props = parse_getprop(&adb.shell_read(&["getprop"])?);
     if props.is_empty() {
         return Err(SnapshotError::Empty("getprop"));
@@ -346,6 +371,11 @@ pub fn capture_snapshot(
         MatchResult::NoProfile => None,
     };
 
+    on_progress(BackupProgress {
+        done: 2,
+        total: 6,
+        stage: "packages",
+    });
     let list = |flags: &[&str]| -> Result<BTreeSet<String>, SnapshotError> {
         let mut argv = vec!["pm", "list", "packages"];
         argv.extend_from_slice(flags);
@@ -370,6 +400,11 @@ pub fn capture_snapshot(
         .map(str::to_string)
         .collect();
 
+    on_progress(BackupProgress {
+        done: 3,
+        total: 6,
+        stage: "settings",
+    });
     let keys = match profile {
         Some(p) => p.setting_keys(),
         None => vec![(Namespace::Secure, "default_input_method".to_string())],
@@ -397,6 +432,11 @@ pub fn capture_snapshot(
         settings_all.insert(ns_str(ns).to_string(), parse_settings_list(&out));
     }
 
+    on_progress(BackupProgress {
+        done: 4,
+        total: 6,
+        stage: "profile",
+    });
     let mut listed = Vec::new();
     let mut untouchable_present = 0;
     if let Some(p) = profile {
@@ -426,6 +466,11 @@ pub fn capture_snapshot(
         untouchable_present = p.all_untouchable().intersection(&all).count();
     }
 
+    on_progress(BackupProgress {
+        done: 5,
+        total: 6,
+        stage: "logs",
+    });
     let deviceidle_whitelist =
         best_effort(adb.shell_read(&["dumpsys", "deviceidle", "whitelist"]))?
             .map(|out| parse_deviceidle(&out))
@@ -470,6 +515,22 @@ pub fn quick_snapshot(
     profiles: &[Profile],
     now: OffsetDateTime,
 ) -> Result<Snapshot, SnapshotError> {
+    quick_snapshot_with_progress(adb, base, profiles, now, |_| {})
+}
+
+/// Igual que `quick_snapshot`, avisando en cada fase por `on_progress`.
+pub fn quick_snapshot_with_progress(
+    adb: &Adb,
+    base: &Snapshot,
+    profiles: &[Profile],
+    now: OffsetDateTime,
+    mut on_progress: impl FnMut(BackupProgress),
+) -> Result<Snapshot, SnapshotError> {
+    on_progress(BackupProgress {
+        done: 1,
+        total: 5,
+        stage: "props",
+    });
     let props = parse_getprop(&adb.shell_read(&["getprop"])?);
     if props.is_empty() {
         return Err(SnapshotError::Empty("getprop"));
@@ -482,6 +543,11 @@ pub fn quick_snapshot(
         }
         MatchResult::NoProfile => None,
     };
+    on_progress(BackupProgress {
+        done: 2,
+        total: 5,
+        stage: "packages",
+    });
     let list = |flags: &[&str]| -> Result<BTreeSet<String>, SnapshotError> {
         let mut argv = vec!["pm", "list", "packages"];
         argv.extend_from_slice(flags);
@@ -503,6 +569,11 @@ pub fn quick_snapshot(
         .filter(|l| !l.is_empty())
         .map(str::to_string)
         .collect();
+    on_progress(BackupProgress {
+        done: 3,
+        total: 5,
+        stage: "settings",
+    });
     let keys = match profile {
         Some(p) => p.setting_keys(),
         None => vec![(Namespace::Secure, "default_input_method".to_string())],
@@ -545,6 +616,11 @@ pub fn quick_snapshot(
         }
         None => (Vec::new(), 0),
     };
+    on_progress(BackupProgress {
+        done: 4,
+        total: 5,
+        stage: "logs",
+    });
     let deviceidle_whitelist =
         best_effort(adb.shell_read(&["dumpsys", "deviceidle", "whitelist"]))?
             .map(|out| parse_deviceidle(&out))

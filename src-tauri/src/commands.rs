@@ -27,7 +27,9 @@ use globbie_core::journal::{ChangeEntry, Journal, TweakEntry};
 use globbie_core::notifications::{
     self as notif, notifications_gate, plan_notifications, ManualRules, NotifPlan,
 };
-use globbie_core::phone_info::{phone_info as core_phone_info, read_live, InfoSection};
+use globbie_core::phone_info::{
+    phone_info as core_phone_info, read_battery_status, read_live, BatteryStatus, InfoSection,
+};
 use globbie_core::profiles::{load_guide, GuideDto, OpenOnPhone, Profile, ProfileError};
 use globbie_core::progress::{
     load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
@@ -40,8 +42,9 @@ use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level, Preferences};
 use globbie_core::snapshot::{
-    capture_snapshot, diff_snapshots, latest_snapshot, load_original, quick_snapshot,
-    save_snapshot, Snapshot, SnapshotDiff, SnapshotError, SnapshotSummary,
+    capture_snapshot_with_progress, diff_snapshots, latest_snapshot, load_original,
+    quick_snapshot_with_progress, save_snapshot, BackupProgress, Snapshot, SnapshotDiff,
+    SnapshotError, SnapshotSummary,
 };
 use globbie_core::toolchain::{
     discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
@@ -76,6 +79,13 @@ pub struct ToolchainStatusDto {
 struct InstallProgress {
     downloaded: u64,
     total: Option<u64>,
+}
+
+#[derive(Serialize, Clone)]
+struct ReportProgress {
+    done: usize,
+    total: usize,
+    stage: &'static str,
 }
 
 pub fn source_str(s: AdbSource) -> &'static str {
@@ -374,6 +384,23 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
     .await
 }
 
+/// Lee el porcentaje y estado de carga de la batería del móvil conectado (solo lectura).
+#[tauri::command]
+pub async fn battery_status(app: AppHandle) -> Result<Option<BatteryStatus>, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        let ConnectionState::Ready { serial, .. } = current_state(&st)? else {
+            return Ok(None);
+        };
+        let Some(exe) = st.adb_exe.lock().unwrap().clone() else {
+            return Ok(None);
+        };
+        let adb = Adb::new(&*st.runner, exe).with_serial(serial);
+        read_battery_status(&adb).map_err(|e| format!("No se pudo leer la batería: {e}"))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn capture_backup(app: AppHandle) -> Result<SnapshotSummary, String> {
     blocking(&app, |app| {
@@ -439,17 +466,31 @@ fn backup_blocking(
     st.ensure_session(&serial)?;
     let adb = Adb::new(&*st.runner, exe).with_serial(serial.clone());
     let now = OffsetDateTime::now_utc();
+    let emit_progress = |p: BackupProgress| {
+        let _ = app.emit("backup-progress", p);
+    };
     let (snap, diff) = if quick {
         let base = latest_snapshot(&st.store, &serial)
             .map_err(|e| format!("No se pudo leer la copia anterior: {e}"))?
             .ok_or(NO_PREVIOUS_BACKUP_ERROR)?;
-        let snap = quick_snapshot(&adb, &base, &st.profiles, now).map_err(snapshot_error_es)?;
+        let snap = quick_snapshot_with_progress(&adb, &base, &st.profiles, now, emit_progress)
+            .map_err(snapshot_error_es)?;
         let diff = diff_snapshots(&base, &snap);
         (snap, Some(diff))
     } else {
-        let snap = capture_snapshot(&adb, &serial, &st.profiles, now).map_err(snapshot_error_es)?;
+        let snap = capture_snapshot_with_progress(&adb, &serial, &st.profiles, now, emit_progress)
+            .map_err(snapshot_error_es)?;
         (snap, None)
     };
+    let total = if quick { 5 } else { 6 };
+    let _ = app.emit(
+        "backup-progress",
+        BackupProgress {
+            done: total,
+            total,
+            stage: "saving",
+        },
+    );
     // El bloqueo se toma después de capturar: el sink también lo usa al registrar órdenes.
     {
         let slot = st.session.lock().unwrap();
@@ -1160,6 +1201,17 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
         let profile = profile_of(&st, &original)?;
         let adb = adb_for(&st, &serial)?;
         let baseline = crash_baseline(this_run.as_ref(), &original);
+        let emit_report = |done: usize, stage: &'static str| {
+            let _ = app.emit(
+                "report-progress",
+                ReportProgress {
+                    done,
+                    total: 4,
+                    stage,
+                },
+            );
+        };
+        emit_report(1, "recheck");
         let pc = match report::recheck(&adb, profile, &original, baseline) {
             Ok(pc) => pc,
             Err(reason) => {
@@ -1167,6 +1219,7 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
                 return Err(recheck_error_es(reason));
             }
         };
+        emit_report(2, "tweaks");
         let verified = match report::verified_tweaks(&adb, profile, &journal) {
             Ok(v) => v,
             Err(reason) => {
@@ -1175,10 +1228,12 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
             }
         };
         *st.last_postcheck.lock().unwrap() = Some(pc.clone());
+        emit_report(3, "build");
         let current = this_run.unwrap_or(original);
         let steps = load_progress(&st.store, &serial).steps;
         let report =
             report::final_report(&current, profile, &journal, Some(&pc), &verified, &steps);
+        emit_report(4, "saving");
         let slot = st.session.lock().unwrap();
         let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
         dir.write_json("report.json", &report)
