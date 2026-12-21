@@ -35,7 +35,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #11 | `antigravity/bloque4-filtros-instalar-y-capturas` (incluye las ramas de los bloques 1A, 1B, 2 y 3) | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en un móvil | Bloques 1A–4: filtros en Limpieza, Historial e Instalar apps, aviso al cambiar de móvil, batería y progreso real, modo tester, post-OTA, resumen legible y guía `docs/capturas/README.md` |
 | #12 | `claude/project-thread-irhnia` | rama de la PR 1 | Abierta, en revisión de Detri | Capturas nuevas del README y arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
 | #13 | `claude/project-thread-fbedtk` | rama de la PR 12 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 12, cambiar su base a la rama de la PR 1 | Deslizador Mantener / Quitar (paso 6) e Instalar / No instalar (paso 4), y etiquetas que dicen lo que va a pasar con cada app |
-| la de esta rama | `claude/project-thread-ywqm6c` | rama de la PR 13 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 13, cambiar su base a la rama de la PR 1 | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
+| #14 | `claude/project-thread-ywqm6c` | rama de la PR 13 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 13, cambiar su base a la rama de la PR 1 | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
