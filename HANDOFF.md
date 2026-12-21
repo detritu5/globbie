@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **19 dic 2026**, Claude, rama `claude/project-thread-4vslvn`.
+- Última actualización: **21 dic 2026**, Claude, rama `claude/project-thread-4vslvn`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -20,20 +20,22 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md`
 → `profiles/README.md` (qué hace cada acción y cómo se deshace).
 
-## 2. Estado de ramas y PR (19 dic 2026)
+## 2. Estado de ramas y PR (21 dic 2026)
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
-| #4 | `claude/project-thread-9bepni` | rama de la PR 1 | Borrador, sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
-| #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | Borrador | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
-| #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | Borrador | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
+| #4 | `claude/project-thread-9bepni` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
+| #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
+| #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
 | #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
 
-- Las PR 4 y 5 se fusionan sin conflictos entre sí sobre la rama de la PR 1 (comprobado el 19 dic).
-- **Ojo al fusionar la 4 y la 7:** la 7 cambia 5 textos de `es.json` (`backup.export_hint`,
-  `backup.exported`, `export_logs.hint`, `export_logs.done`, `report.export_hint`). La 4 añade
-  `en.json` y una prueba que exige las mismas claves: al juntarlas hay que traducir esos 5 en `en.json`.
+- 21 dic: las PR 4, 5 y 6 se fusionaron en la rama de la PR 1, como pidió Detri. Juntas pasan las
+  pruebas (412 del núcleo y 237 de la interfaz). Sus ramas ya no se usan.
+- **Ojo con la PR 7:** cambia 5 textos de `es.json` (`backup.export_hint`, `backup.exported`,
+  `export_logs.hint`, `export_logs.done`, `report.export_hint`). La rama de la PR 1 ya tiene
+  `en.json` (PR 4) y una prueba que exige las mismas claves y variables: antes de fusionar la 7 hay
+  que traducir esos 5 en `en.json`.
 - Ramas viejas ya fusionadas en la de la PR 1, no usar: `claude/project-thread-qjl7hg` (PR 2,
   README) y `claude/project-thread-wmfcc4` (PR 3, logo).
 - `main` solo tiene el README inicial.
@@ -67,8 +69,9 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 1. **Versión para testers** (PR 7). Decisión de Detri (19 dic): los testers **solo hacen la
    copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar. El exportar
-   anonimizado ya está hecho. Falta que Detri elija cómo hacer llegar el instalador a los
-   testers sin abrir el repo privado (no se ha publicado nada fuera).
+   anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
+   de la CI de la PR 7, caduca a los 90 días); nada de Drive ni repos públicos. Falta fusionar la
+   PR 7 (con los 5 textos de `en.json`).
 2. **Pruebas de Detri con móviles reales:** hito 3 en el Vivo; PR 4 (Ajustes); cambios del 16-18
    dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
@@ -150,5 +153,6 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Claude | `claude/project-thread-4vslvn` | Fusionadas las PR 4, 5 y 6 en la rama de la PR 1 (decisión de Detri) | PR 7 pendiente (5 textos de `en.json`); Antigravity ya puede abrir la rama de la PR 1 |
 | 2026-12-19 | Claude | `claude/project-thread-g0pq75` | Exportar sin datos personales y guía para testers (PR 7) | Cómo repartir el instalador; traducir 5 textos en `en.json` si se fusiona la PR 4 |
-| 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Fusionar la PR 6 en la rama de la PR 1 para que Antigravity vea las reglas al abrir esa rama |
+| 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Hecho el 21 dic |
