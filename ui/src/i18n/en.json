@@ -601,5 +601,15 @@
   "backup.tester_hint": "Send the redacted ZIP and paste this short summary in your message:",
   "backup.tester_copy": "Copy summary to send",
   "backup.tester_copied": "Summary copied to clipboard (no personal data).",
-  "backup.tester_copy_failed": "Couldn't copy to clipboard."
+  "backup.tester_copy_failed": "Couldn't copy to clipboard.",
+  "backup.ota_title": "System update detected (OTA)",
+  "backup.ota_build_and_apps": "The system version changed and {n} apps were re-enabled.",
+  "backup.ota_build_only": "The system version changed since the last backup. It's worth checking if anything came back.",
+  "backup.ota_apps_only": "{n} previously disabled apps were re-enabled since the last backup.",
+  "backup.ota_action": "Review cleanup after OTA",
+  "report.copy_summary": "Copy readable summary",
+  "report.download_summary": "Save summary (.txt)",
+  "report.summary_copied": "Summary copied to clipboard (no personal data).",
+  "report.summary_copy_failed": "Couldn't copy the summary.",
+  "report.summary_downloaded": "Summary saved ({file})."
 }

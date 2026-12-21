@@ -601,5 +601,15 @@
   "backup.tester_hint": "Envía el ZIP sin datos personales y pega esta ficha corta en el mensaje:",
   "backup.tester_copy": "Copiar ficha para enviar",
   "backup.tester_copied": "Ficha copiada al portapapeles (sin datos personales).",
-  "backup.tester_copy_failed": "No se pudo copiar al portapapeles."
+  "backup.tester_copy_failed": "No se pudo copiar al portapapeles.",
+  "backup.ota_title": "Actualización del sistema detectada (OTA)",
+  "backup.ota_build_and_apps": "El sistema cambió de versión y se reactivaron {n} apps.",
+  "backup.ota_build_only": "El sistema cambió de versión desde la última copia. Conviene revisar si algo volvió a activarse.",
+  "backup.ota_apps_only": "Desde la última copia se reactivaron {n} apps que estaban desactivadas.",
+  "backup.ota_action": "Revisar limpieza tras OTA",
+  "report.copy_summary": "Copiar resumen legible",
+  "report.download_summary": "Guardar resumen (.txt)",
+  "report.summary_copied": "Resumen copiado al portapapeles (sin datos personales).",
+  "report.summary_copy_failed": "No se pudo copiar el resumen.",
+  "report.summary_downloaded": "Resumen descargado ({file})."
 }

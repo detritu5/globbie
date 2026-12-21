@@ -314,3 +314,26 @@ test("en móviles de solo lectura muestra el modo tester y copia una ficha sin n
   expect(copied).toContain("Globbie v");
   expect(copied).not.toContain("SECRETO-SERIAL-999");
 });
+
+test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece ir directo a Limpieza", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: ["PD2602_A_17.0.1", "PD2602_A_17.0.2"],
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: ["com.vivo.appstore", "com.vivo.browser"],
+    },
+  });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+  expect(await screen.findByText("Actualización del sistema detectada (OTA)")).toBeInTheDocument();
+  expect(screen.getByText("El sistema cambió de versión y se reactivaron 2 apps.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza tras OTA" }));
+  expect(useStore.getState().step).toBe("debloat");
+});

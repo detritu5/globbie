@@ -323,6 +323,32 @@ export default function Backup() {
             </dd>
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
+          {phase.summary.writes_allowed &&
+            phase.diff &&
+            (phase.diff.build_changed || phase.diff.enabled.length > 0) && (
+              <section className="tier-card ota-card">
+                <h3>{t("backup.ota_title")}</h3>
+                <p>
+                  {phase.diff.build_changed && phase.diff.enabled.length > 0
+                    ? t("backup.ota_build_and_apps", { n: phase.diff.enabled.length })
+                    : phase.diff.build_changed
+                      ? t("backup.ota_build_only")
+                      : t("backup.ota_apps_only", { n: phase.diff.enabled.length })}
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const st = useStore.getState();
+                    st.continueAfterBackup(phase.summary);
+                    if (phase.progress) st.applyProgress(phase.progress);
+                    st.openStep("debloat");
+                  }}
+                >
+                  {t("backup.ota_action")}
+                </button>
+              </section>
+            )}
           <PhoneInfo />
           <p className="muted">{t("backup.export_hint")}</p>
           <button type="button" className="primary" onClick={() => void exportZip(phase.summary)}>
