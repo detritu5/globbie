@@ -25,6 +25,7 @@ import {
   type RestoreTarget,
   type StopReason,
 } from "../api";
+import ChoiceSwitch from "../components/ChoiceSwitch";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
@@ -61,11 +62,22 @@ function progressText(p: AppInstallProgress): string {
   return t("install.phase.generic");
 }
 
+/** Estado de la app en el móvil; `null` si falta. */
 function rowStatus(r: AppRow): string | null {
   if (r.status === "installed") return t("install.already");
   if (r.marked) return t("install.marked");
   if (r.status === "disabled") return t("install.disabled");
   return null;
+}
+
+const succeeded = (res: AppInstallResult) => res.kind === "installed" || res.kind === "already_installed";
+
+/** Etiqueta de una fila que se puede elegir: su estado o, si falta, lo que va a pasar con ella. */
+function rowTag(r: AppRow, chosen: boolean, res: AppInstallResult | undefined): { text: string; cls: string } {
+  const status = rowStatus(r);
+  if (status) return { text: status, cls: "" };
+  if (res && !succeeded(res)) return { text: t("install.not_installed"), cls: " stays" };
+  return chosen ? { text: t("install.will"), cls: " install" } : { text: t("install.wont"), cls: " stays" };
 }
 
 /** Instalada en el móvil o marcada a mano por el usuario: no se vuelve a instalar. */
@@ -485,12 +497,47 @@ export default function InstallApps() {
     }
   };
 
-  const markButton = (r: AppRow) =>
-    r.status === "installed" ? null : (
-      <button type="button" className="small" disabled={busy || marking} onClick={() => void markApp(r.id, !r.marked)}>
-        {r.marked ? t("install.unmark") : t("install.mark_installed")}
-      </button>
+  /** Fila de Herramientas u Opcionales: estado, deslizador (si se puede elegir) y marca a mano. */
+  const appRow = (r: AppRow) => {
+    const chosen = checked.has(r.id);
+    const res = results[r.id];
+    const prog = progress[r.id];
+    // Mientras se reintenta, el resultado anterior ya no cuenta.
+    const tag = rowTag(r, chosen, busy ? undefined : res);
+    const markText = r.marked ? t("install.unmark") : t("install.mark_installed");
+    return (
+      <li key={r.id} className="plan-row">
+        <div className="plan-main">
+          <strong>{r.name}</strong>
+          {r.warning && <p className="muted">{r.warning}</p>}
+          {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
+          {res && <p className={succeeded(res) ? "muted" : "blocked-msg"}>{res.message}</p>}
+          {r.status !== "installed" && (
+            <button
+              type="button"
+              className="link-btn"
+              aria-label={`${markText}: ${r.name}`}
+              disabled={busy || marking}
+              onClick={() => void markApp(r.id, !r.marked)}
+            >
+              {markText}
+            </button>
+          )}
+        </div>
+        <span className={`tag${tag.cls}`}>{tag.text}</span>
+        {!novato && !isDone(r) && (
+          <ChoiceSwitch
+            checked={chosen}
+            disabled={busy}
+            onChange={() => toggle(r.id)}
+            off={t("install.choose_off")}
+            on={t("install.choose_on")}
+            label={t("install.choose_aria", { name: r.name })}
+          />
+        )}
+      </li>
     );
+  };
 
   const official = keyboards.find((k) => k.official);
   const keyboardRows = novato && official ? [official] : keyboards;
@@ -601,31 +648,7 @@ export default function InstallApps() {
           <h3>{t("install.tools")}</h3>
           <p className="muted">{t("install.tools_intro")}</p>
           <ul className="plan-rows">
-            {visibleGithub.map((r) => {
-              const done = rowStatus(r);
-              const res = results[r.id];
-              const prog = progress[r.id];
-              return (
-                <li key={r.id} className="plan-row">
-                  <div className="plan-main">
-                    <label className="toggle">
-                      <input
-                        type="checkbox"
-                        aria-label={r.name}
-                        checked={isDone(r) ? false : checked.has(r.id)}
-                        disabled={novato || busy || isDone(r)}
-                        onChange={() => toggle(r.id)}
-                      />
-                      <strong>{r.name}</strong>
-                    </label>
-                    {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
-                    {res && <p className={res.kind === "installed" || res.kind === "already_installed" ? "muted" : "blocked-msg"}>{res.message}</p>}
-                  </div>
-                  {done && <span className="tag">{done}</span>}
-                  {markButton(r)}
-                </li>
-              );
-            })}
+            {visibleGithub.map(appRow)}
           </ul>
           {installControls}
         </section>
@@ -637,28 +660,7 @@ export default function InstallApps() {
           <h3>{t("install.optional")}</h3>
           <p className="muted">{t("install.optional_intro")}</p>
           {visibleOptional.length > 0 && (
-            <ul className="plan-rows">
-              {visibleOptional.map((r) => (
-                <li key={r.id} className="plan-row">
-                  <div className="plan-main">
-                    <label className="toggle">
-                      <input
-                        type="checkbox"
-                        aria-label={r.name}
-                        checked={isDone(r) ? false : checked.has(r.id)}
-                        disabled={busy || isDone(r)}
-                        onChange={() => toggle(r.id)}
-                      />
-                      <strong>{r.name}</strong>
-                    </label>
-                    {r.warning && <p className="muted">{r.warning}</p>}
-                    {results[r.id] && <p className="muted">{results[r.id].message}</p>}
-                  </div>
-                  {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
-                  {markButton(r)}
-                </li>
-              ))}
-            </ul>
+            <ul className="plan-rows">{visibleOptional.map(appRow)}</ul>
           )}
           {visibleRecorders.length > 0 && (
             <fieldset disabled={busy}>

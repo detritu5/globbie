@@ -64,6 +64,8 @@ function setup(level: Level = "novato", plan: Partial<api.InstallPlan> = {}) {
   return render(<InstallApps />);
 }
 
+const rowOf = (name: string) => screen.getByText(name).closest("li")!;
+
 beforeEach(() => {
   vi.clearAllMocks();
   emit = undefined;
@@ -83,10 +85,11 @@ afterEach(() => vi.useRealTimers());
 
 test("novato_rows_are_locked", async () => {
   setup("novato");
-  const shevery = await screen.findByRole("checkbox", { name: "Shevery" });
-  expect(shevery).toBeChecked();
-  expect(shevery).toBeDisabled();
-  expect(screen.getByRole("checkbox", { name: "Canta" })).toBeDisabled();
+  await screen.findByText("Shevery");
+  // Novato no elige: ve lo que va a pasar, sin deslizador.
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  expect(within(rowOf("Shevery")).getByText("Se instalará")).toBeInTheDocument();
+  expect(within(rowOf("Canta")).getByText("Se instalará")).toBeInTheDocument();
   expect(screen.getByText("Ya instalada")).toBeInTheDocument();
   expect(screen.getByText(/puede pedirte que confirmes cada instalación/)).toBeInTheDocument();
   // Novato no ve las apps opcionales.
@@ -142,10 +145,10 @@ test("play_store_button_polls_until_installed", async () => {
   await act(async () => { vi.advanceTimersByTime(3000); });
   expect(api.packageInstalled).toHaveBeenCalledTimes(1);
   expect(api.packageInstalled).toHaveBeenCalledWith("com.android.vending");
-  expect(screen.queryByText("Instalada")).not.toBeInTheDocument();
+  expect(within(rowOf("Play Store")).queryByText("Ya instalada")).not.toBeInTheDocument();
   vi.mocked(api.packageInstalled).mockResolvedValue(true);
   await act(async () => { vi.advanceTimersByTime(3000); });
-  expect(screen.getByText("Instalada")).toBeInTheDocument();
+  expect(within(rowOf("Play Store")).getByText("Ya instalada")).toBeInTheDocument();
   // Ya no sigue preguntando.
   await act(async () => { vi.advanceTimersByTime(30000); });
   expect(api.packageInstalled).toHaveBeenCalledTimes(2);
@@ -243,16 +246,17 @@ test("una app se puede marcar a mano como instalada y quitar la marca", async ()
   setup("novato");
   // InstallerX ya está instalada: no tiene botón.
   const installerx = (await screen.findByText("InstallerX Revived")).closest("li")!;
-  expect(within(installerx).queryByRole("button", { name: "Ya está instalada" })).not.toBeInTheDocument();
+  expect(within(installerx).queryByRole("button", { name: /Márcala como instalada/ })).not.toBeInTheDocument();
   const shevery = screen.getByText("Shevery").closest("li")!;
   // Después de marcarla, el PC la devuelve marcada en el plan.
   vi.mocked(api.installPlan).mockResolvedValue({ rows: rows.map((r) => (r.id === "shevery" ? { ...r, marked: true } : r)), gms_enabled: true });
-  fireEvent.click(within(shevery).getByRole("button", { name: "Ya está instalada" }));
+  fireEvent.click(within(shevery).getByRole("button", { name: /Márcala como instalada/ }));
   await waitFor(() => expect(api.markAppInstalled).toHaveBeenCalledWith("shevery", true));
   // Sale la etiqueta, no se vuelve a instalar y se puede desmarcar.
   const marked = (await screen.findByText("Marcada por ti como instalada")).closest("li")!;
-  expect(within(marked).getByRole("checkbox", { name: "Shevery" })).toBeDisabled();
-  fireEvent.click(within(marked).getByRole("button", { name: "Quitar la marca" }));
+  expect(within(marked).queryByText("Se instalará")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Instalar 1 app" })).toBeInTheDocument();
+  fireEvent.click(within(marked).getByRole("button", { name: /^Quitar la marca/ }));
   await waitFor(() => expect(api.markAppInstalled).toHaveBeenCalledWith("shevery", false));
 });
 
@@ -305,8 +309,8 @@ test("un archivo soltado se instala y se muestra su resultado", async () => {
 test("fix1_deselection_survives_a_reload", async () => {
   vi.mocked(api.installApps).mockResolvedValue(outcome([]));
   setup("intermedio");
-  const canta = await screen.findByRole("checkbox", { name: "Canta" });
-  const shevery = screen.getByRole("checkbox", { name: "Shevery" });
+  const canta = await screen.findByRole("switch", { name: "Instalar Canta" });
+  const shevery = screen.getByRole("switch", { name: "Instalar Shevery" });
   expect(canta).toBeChecked();
   fireEvent.click(canta);
   expect(canta).not.toBeChecked();
@@ -314,7 +318,7 @@ test("fix1_deselection_survives_a_reload", async () => {
   await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery"]));
   await waitFor(() => expect(api.installPlan).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByRole("button", { name: "Instalar 1 app" })).toBeEnabled());
-  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Instalar Canta" })).not.toBeChecked();
   expect(shevery).toBeChecked();
 });
 
@@ -340,7 +344,7 @@ test("fix1_polling_survives_parent_rerenders", async () => {
   await act(async () => {});
   await act(async () => { vi.advanceTimersByTime(150_000); });
   // El padre se vuelve a pintar (cambia un estado suyo).
-  fireEvent.click(screen.getByRole("checkbox", { name: "Canta" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
   await act(async () => { vi.advanceTimersByTime(150_000); });
   expect(screen.getByText("No la veo instalada todavía")).toBeInTheDocument();
 });
@@ -554,9 +558,9 @@ test("al buscar una fila que no coincide desaparece, las tarjetas vacías se ocu
   await screen.findByRole("button", { name: "Instalar 2 apps" });
 
   // Desmarcamos Canta para comprobar que el estado de selección sobrevive al filtro.
-  fireEvent.click(screen.getByRole("checkbox", { name: "Canta" }));
-  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
+  expect(screen.getByRole("switch", { name: "Instalar Shevery" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Instalar Canta" })).not.toBeChecked();
 
   const search = screen.getByRole("searchbox", { name: "Buscar en las apps para instalar" });
   fireEvent.change(search, { target: { value: "shevery" } });
@@ -574,8 +578,8 @@ test("al buscar una fila que no coincide desaparece, las tarjetas vacías se ocu
   fireEvent.click(screen.getAllByRole("button", { name: "Limpiar filtro" })[0]);
   expect(screen.getByText("Canta")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Apps opcionales" })).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Instalar Shevery" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Instalar Canta" })).not.toBeChecked();
 });
 
 test("con apps marcadas ocultas por el filtro muestra el aviso, el botón indica cuántas instalará y se puede limpiar", async () => {
@@ -586,15 +590,15 @@ test("con apps marcadas ocultas por el filtro muestra el aviso, el botón indica
   fireEvent.click(screen.getByRole("button", { name: "Instaladas" }));
   expect(screen.getByText("InstallerX Revived")).toBeInTheDocument();
   expect(screen.queryByText("Shevery")).not.toBeInTheDocument();
-  expect(screen.getByText("2 marcadas ocultas por el filtro")).toBeInTheDocument();
+  expect(screen.getByText("2 apps que se instalarán están ocultas por el filtro")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Instalar 2 apps" })).toBeEnabled();
 
   // El botón junto al aviso limpia el filtro y devuelve las filas ocultas.
-  const warn = screen.getByText("2 marcadas ocultas por el filtro").closest("div")!;
+  const warn = screen.getByText("2 apps que se instalarán están ocultas por el filtro").closest("div")!;
   fireEvent.click(within(warn).getByRole("button", { name: "Limpiar filtro" }));
-  expect(screen.queryByText("2 marcadas ocultas por el filtro")).not.toBeInTheDocument();
+  expect(screen.queryByText("2 apps que se instalarán están ocultas por el filtro")).not.toBeInTheDocument();
   expect(screen.getByText("Shevery")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Instalar Shevery" })).toBeChecked();
 });
 
 test("si el filtro oculta CallVault, su aviso y su casilla siguen junto al botón de instalar", async () => {
@@ -614,4 +618,33 @@ test("si el filtro oculta CallVault, su aviso y su casilla siguen junto al botó
   // Al quitar el filtro la casilla vuelve a su sitio, sin duplicarse y ya aceptada.
   fireEvent.change(search, { target: { value: "" } });
   expect(screen.getByRole("checkbox", { name: /Entiendo y acepto/ })).toBeChecked();
+});
+
+test("una app pendiente dice si se instalará, no que ya está instalada", async () => {
+  setup("intermedio");
+  await screen.findByText("Canta");
+  expect(screen.queryByText("Ya está instalada")).not.toBeInTheDocument();
+  expect(within(rowOf("Canta")).getByText("Se instalará")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
+  expect(within(rowOf("Canta")).getByText("No se instalará")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Instalar 1 app" })).toBeInTheDocument();
+});
+
+test("una app ya instalada solo lleva su etiqueta", async () => {
+  setup("intermedio");
+  await screen.findByText("InstallerX Revived");
+  const row = within(rowOf("InstallerX Revived"));
+  expect(row.getByText("Ya instalada")).toBeInTheDocument();
+  expect(row.queryByRole("switch")).not.toBeInTheDocument();
+  expect(row.queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("si la instalación falla la fila dice Sin instalar", async () => {
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([["canta", { kind: "not_confirmed_on_phone", message: "Canta: sin confirmar en el móvil." }]]),
+  );
+  setup("intermedio");
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
+  expect(await within(rowOf("Canta")).findByText("Sin instalar")).toBeInTheDocument();
+  expect(within(rowOf("Canta")).queryByText("Se instalará")).not.toBeInTheDocument();
 });
