@@ -325,7 +325,7 @@
   "report.step_skipped": "{step}: no hacía falta en este móvil",
   "report.step_none": "{step}: sin hacer",
   "report.protected_title": "Protegidos por el sistema",
-  "report.protected_hint": "One UI no deja quitar estas apps sin root; se quedan como estaban.",
+  "report.protected_hint": "El móvil no deja quitar estas apps sin root; se quedan como estaban.",
   "report.export": "Exportar los registros",
   "report.export_hint": "Guarda en un .zip los registros de la sesión junto con este informe, sin datos personales.",
   "report.failed": "No se ha podido preparar el informe.",

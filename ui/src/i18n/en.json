@@ -325,7 +325,7 @@
   "report.step_skipped": "{step}: not needed on this phone",
   "report.step_none": "{step}: not done",
   "report.protected_title": "Protected by the system",
-  "report.protected_hint": "One UI doesn't let you remove these apps without root; they stay as they were.",
+  "report.protected_hint": "The phone doesn't let you remove these apps without root; they stay as they were.",
   "report.export": "Export the logs",
   "report.export_hint": "Saves the session logs together with this report in a .zip, without personal data.",
   "report.failed": "Couldn't prepare the report.",
