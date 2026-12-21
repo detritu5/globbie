@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque1a-filtros-y-cambio-movil`.
+- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque1b-bateria-y-progreso`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -32,6 +32,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #8 | `antigravity/vivo-report-layer3` | rama de la PR 1 (antes la de la PR 7) | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en el Vivo | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
 | #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
 | — | `antigravity/bloque1a-filtros-y-cambio-movil` | rama de la PR 1 | Subida, pendiente de PR y revisión de Detri | Bloque 1A (interfaz): buscador y filtros en Limpieza e Historial + detección en caliente de cambio de móvil conectado |
+| — | `antigravity/bloque1b-bateria-y-progreso` | `antigravity/bloque1a-filtros-y-cambio-movil` | Subida, pendiente de PR y revisión de Detri | Bloque 1B (núcleo + interfaz): batería en la tarjeta lateral con aviso <30% y progreso real `X de N` en Copia e Informe |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -156,6 +157,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Antigravity | `antigravity/bloque1b-bateria-y-progreso` | Bloque 1B: lectura de batería (`dumpsys battery`) en tarjeta lateral con aviso <30% y progreso real `X de N` en Copia (`backup-progress`) e Informe (`report-progress`), con pruebas de interfaz + `build` en verde | Revisión de Detri y CI de Rust en GitHub Actions; seguir con el Bloque 2 (modo tester y aviso de versión) |
 | 2026-12-21 | Antigravity | `antigravity/bloque1a-filtros-y-cambio-movil` | Diseño del Bloque 1 y entrega de la PR 1A (solo interfaz): buscador y chips de filtro en Limpieza e Historial y detección en caliente de cambio de móvil conectado (240 pruebas de interfaz + `build` en verde) | Revisión de Detri de la PR 1A y continuar con la PR 1B (batería en tarjeta lateral + progreso real `X de N` en Copia e Informe) |
 | 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Analizada la prueba real del Vivo (paso 9 en PASS, sin cuelgues). La limpieza ya no reintenta las apps que el historial da por protegidas y siguen igual; el informe lee cada ajuste una sola vez | Revisión de Detri de esta PR |
 | 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Revisado el turno de Antigravity; fusionadas las PR 7 y 8 (decisión de Detri); AGENTS.md alineado con este archivo (la PR va contra la base usada) y arreglada la prueba `no_layer3_without_protected` | Prueba real de Detri en el Vivo (pasos 4-9 e informe) |
