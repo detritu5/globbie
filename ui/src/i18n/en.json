@@ -618,5 +618,9 @@
   "install.filter_pending": "Pending",
   "install.filter_installed": "Installed",
   "install.filter_empty": "No apps match that filter.",
-  "install.filter_clear": "Clear filter"
+  "install.filter_clear": "Clear filter",
+  "install.button_count_one": "Install {n} app",
+  "install.button_count_other": "Install {n} apps",
+  "install.hidden_selected_one": "{n} selected hidden by the filter",
+  "install.hidden_selected_other": "{n} selected hidden by the filter"
 }
