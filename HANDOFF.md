@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque3-post-ota-y-resumen`.
+- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque4-filtros-instalar-y-capturas`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -35,6 +35,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | — | `antigravity/bloque1b-bateria-y-progreso` | `antigravity/bloque1a-filtros-y-cambio-movil` | Subida, pendiente de PR y revisión de Detri | Bloque 1B (núcleo + interfaz): batería en la tarjeta lateral con aviso <30% y progreso real `X de N` en Copia e Informe |
 | — | `antigravity/bloque2-modo-tester` | `antigravity/bloque1b-bateria-y-progreso` | Subida, pendiente de PR y revisión de Detri | Bloque 2 (interfaz): modo tester con ficha copiable sin datos personales en paso 3 y versión visible en barra lateral |
 | — | `antigravity/bloque3-post-ota-y-resumen` | `antigravity/bloque2-modo-tester` | Subida, pendiente de PR y revisión de Detri | Bloque 3 (interfaz): tarjeta post-OTA con salto directo a Limpieza en paso 3 y resumen legible (copiar y `.txt`) en paso 9 |
+| — | `antigravity/bloque4-filtros-instalar-y-capturas` | `antigravity/bloque3-post-ota-y-resumen` | Subida, pendiente de PR y revisión de Detri | Bloque 4 (interfaz + docs): buscador y filtros en Instalar apps + guía `docs/capturas/README.md` |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -159,6 +160,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Bloque 4: buscador y chips de filtro en Instalar apps (`InstallApps.tsx`) y guía `docs/capturas/README.md` para regenerar las 6 capturas con el logo y temas actuales (247 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |
 | 2026-12-21 | Antigravity | `antigravity/bloque3-post-ota-y-resumen` | Bloque 3 (Enfoque A): aviso post-OTA en lectura rápida con acceso directo a Limpieza y botones de copiar/descargar resumen legible (`.txt`) sin datos personales en el Informe (246 pruebas de interfaz + `build` en verde) | Revisión de Detri y seguir con el Bloque 4 (catálogo ampliado de utilidades y capturas de `docs/capturas/`) |
 | 2026-12-21 | Antigravity | `antigravity/bloque2-modo-tester` | Bloque 2 (Enfoque A): tarjeta «Modo tester · Solo lectura» con botón de copiar ficha técnica sin número de serie ni datos personales y versión visible en la barra lateral (244 pruebas de interfaz + `build` en verde) | Revisión de Detri y seguir con el Bloque 3 (post-OTA y resumen legible) |
 | 2026-12-21 | Antigravity | `antigravity/bloque1b-bateria-y-progreso` | Bloque 1B: lectura de batería (`dumpsys battery`) en tarjeta lateral con aviso <30% y progreso real `X de N` en Copia (`backup-progress`) e Informe (`report-progress`), con pruebas de interfaz + `build` en verde | Revisión de Detri y CI de Rust en GitHub Actions; seguir con el Bloque 2 (modo tester y aviso de versión) |
