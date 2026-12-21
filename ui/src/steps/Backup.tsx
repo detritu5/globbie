@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   captureBackup,
+  onBackupProgress,
   previousBackup,
   quickBackup,
   type PreviousBackup,
@@ -13,6 +14,7 @@ import {
   type MatchResult,
   type Soc,
   type SnapshotSummary,
+  type StepProgress,
 } from "../api";
 import ExportLogsButton, { exportFileName, exportSessionTo } from "../components/ExportLogsButton";
 import PhoneInfo from "../components/PhoneInfo";
@@ -22,7 +24,7 @@ import { useStore } from "../state/store";
 
 type Phase =
   | { kind: "idle" }
-  | { kind: "working" }
+  | { kind: "working"; progress?: StepProgress }
   /** `progress`: lo que el PC ya tenía guardado de este móvil (para reanudar), si se pudo leer. */
   | { kind: "done"; summary: SnapshotSummary; progress?: DeviceProgress; diff?: SnapshotDiff }
   | { kind: "lost" }
@@ -115,6 +117,14 @@ export default function Backup() {
   const start = async (quick = false) => {
     setPhase({ kind: "working" });
     setExportedTo(undefined);
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await onBackupProgress((p) =>
+        setPhase((ph) => (ph.kind === "working" ? { ...ph, progress: p } : ph)),
+      );
+    } catch {
+      // Sin barra determinada se sigue igual.
+    }
     try {
       let summary: SnapshotSummary;
       let diff: SnapshotDiff | undefined;
@@ -151,6 +161,8 @@ export default function Backup() {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
       else setPhase({ kind: "failed", detail: msg });
+    } finally {
+      unlisten?.();
     }
   };
 
@@ -183,10 +195,34 @@ export default function Backup() {
             {t("backup.start")}
           </button>
         ))}
-      {working && (
+      {phase.kind === "working" && (
         <>
-          <div role="progressbar" aria-label={t("backup.progress_label")} className="progress indeterminate" />
-          <p className="muted">{t("backup.working")}</p>
+          {phase.progress ? (
+            <>
+              <div
+                role="progressbar"
+                aria-label={t("backup.progress_label")}
+                aria-valuenow={phase.progress.done}
+                aria-valuemin={0}
+                aria-valuemax={phase.progress.total}
+                className="progress"
+              >
+                <span style={{ width: `${Math.round((phase.progress.done / phase.progress.total) * 100)}%` }} />
+              </div>
+              <p className="muted">
+                {t("backup.progress_step", {
+                  stage: t(`backup.stage.${phase.progress.stage}`),
+                  done: phase.progress.done,
+                  total: phase.progress.total,
+                })}
+              </p>
+            </>
+          ) : (
+            <>
+              <div role="progressbar" aria-label={t("backup.progress_label")} className="progress indeterminate" />
+              <p className="muted">{t("backup.working")}</p>
+            </>
+          )}
         </>
       )}
       {phase.kind === "lost" && (

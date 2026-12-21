@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import Report from "./Report";
 import * as api from "../api";
@@ -118,4 +118,18 @@ test("las marcas de los pasos también salen si el informe no está listo", asyn
   vi.mocked(api.finalReport).mockResolvedValue({ ...notReady, steps: { install_apps: "done" } });
   setup();
   expect(await screen.findByRole("list", { name: "Pasos del móvil" })).toHaveTextContent("Instalar apps: hecho");
+});
+
+test("muestra el progreso real del informe al recibir eventos report-progress", async () => {
+  let emitProgress!: (p: api.StepProgress) => void;
+  vi.mocked(api.onReportProgress).mockImplementation(async (cb) => {
+    emitProgress = cb;
+    return () => {};
+  });
+  vi.mocked(api.finalReport).mockReturnValue(new Promise(() => {}));
+  render(<Report />);
+  await waitFor(() => expect(api.onReportProgress).toHaveBeenCalled());
+  act(() => emitProgress({ done: 2, total: 4, stage: "tweaks" }));
+  expect(screen.getByText("Verificando ajustes en el móvil… (2 de 4)")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
 });

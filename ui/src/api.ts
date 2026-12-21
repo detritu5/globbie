@@ -685,5 +685,27 @@ export async function onDebloatProgress(cb: (p: DebloatProgress) => void): Promi
   return listen<DebloatProgress>("debloat-progress", (e) => cb(e.payload));
 }
 
+export interface BatteryStatus {
+  level: number;
+  charging: boolean;
+}
+
+export interface StepProgress {
+  done: number;
+  total: number;
+  stage: string;
+}
+
+/** Lee nivel y carga de batería del móvil conectado (solo lectura). */
+export const batteryStatus = () => invoke<BatteryStatus | null>("battery_status");
+
+export async function onBackupProgress(cb: (p: StepProgress) => void): Promise<() => void> {
+  return listen<StepProgress>("backup-progress", (e) => cb(e.payload));
+}
+
+export async function onReportProgress(cb: (p: StepProgress) => void): Promise<() => void> {
+  return listen<StepProgress>("report-progress", (e) => cb(e.payload));
+}
+
 /** Abre un enlace en el navegador del sistema. */
 export const openExternal = (url: string) => openUrl(url);

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import { save } from "@tauri-apps/plugin-dialog";
 import Backup from "./Backup";
@@ -271,4 +271,19 @@ test("una marca sin perfil dice que todavía solo mira", async () => {
   expect(
     await screen.findByText("Globbie aún no tiene perfil para Oppo: de momento solo mira, no cambia nada"),
   ).toBeInTheDocument();
+});
+
+test("muestra el progreso real de la copia al recibir eventos backup-progress", async () => {
+  let emitProgress!: (p: api.StepProgress) => void;
+  vi.mocked(api.onBackupProgress).mockImplementation(async (cb) => {
+    emitProgress = cb;
+    return () => {};
+  });
+  vi.mocked(api.captureBackup).mockReturnValue(new Promise(() => {}));
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await waitFor(() => expect(api.onBackupProgress).toHaveBeenCalled());
+  act(() => emitProgress({ done: 2, total: 6, stage: "packages" }));
+  expect(screen.getByText("Leyendo lista de apps… (2 de 6)")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
 });

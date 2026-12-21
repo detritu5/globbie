@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { BUSY_ERROR, DEVICE_LOST_PREFIX, finalReport, type FinalReport, type StepId } from "../api";
+import {
+  BUSY_ERROR,
+  DEVICE_LOST_PREFIX,
+  finalReport,
+  onReportProgress,
+  type FinalReport,
+  type StepId,
+  type StepProgress,
+} from "../api";
 import ExportLogsButton from "../components/ExportLogsButton";
 import LostPanel from "../components/LostPanel";
 import { plural, t } from "../i18n/t";
@@ -7,7 +15,7 @@ import { detail } from "../state/errors";
 import { useStore } from "../state/store";
 
 type Phase =
-  | { kind: "loading" }
+  | { kind: "loading"; progress?: StepProgress }
   | { kind: "failed"; message: string; detail?: string }
   | { kind: "lost" }
   | { kind: "ready"; report: FinalReport };
@@ -27,6 +35,16 @@ export default function Report() {
   const load = async () => {
     const id = ++loadId.current;
     setPhase({ kind: "loading" });
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await onReportProgress((p) => {
+        if (id === loadId.current) {
+          setPhase((ph) => (ph.kind === "loading" ? { ...ph, progress: p } : ph));
+        }
+      });
+    } catch {
+      // Sin barra determinada se sigue igual.
+    }
     try {
       const report = await finalReport();
       if (id === loadId.current) setPhase({ kind: "ready", report });
@@ -36,6 +54,8 @@ export default function Report() {
       if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost" });
       else if (msg === BUSY_ERROR) setPhase({ kind: "failed", message: t("debloat.busy") });
       else setPhase({ kind: "failed", message: t("report.failed"), detail: msg });
+    } finally {
+      unlisten?.();
     }
   };
 
@@ -50,8 +70,32 @@ export default function Report() {
     <div className="debloat report">
       {phase.kind === "loading" && (
         <>
-          <div role="progressbar" aria-label={t("report.loading")} className="progress indeterminate" />
-          <p className="muted">{t("report.loading")}</p>
+          {phase.progress ? (
+            <>
+              <div
+                role="progressbar"
+                aria-label={t("report.loading")}
+                aria-valuenow={phase.progress.done}
+                aria-valuemin={0}
+                aria-valuemax={phase.progress.total}
+                className="progress"
+              >
+                <span style={{ width: `${Math.round((phase.progress.done / phase.progress.total) * 100)}%` }} />
+              </div>
+              <p className="muted">
+                {t("report.progress_step", {
+                  stage: t(`report.stage.${phase.progress.stage}`),
+                  done: phase.progress.done,
+                  total: phase.progress.total,
+                })}
+              </p>
+            </>
+          ) : (
+            <>
+              <div role="progressbar" aria-label={t("report.loading")} className="progress indeterminate" />
+              <p className="muted">{t("report.loading")}</p>
+            </>
+          )}
         </>
       )}
 

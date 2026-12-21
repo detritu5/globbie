@@ -579,5 +579,21 @@
   "history.filter_protected": "Protegidos",
   "history.filter_empty": "Ningún cambio coincide con ese filtro.",
   "history.filter_clear": "Limpiar filtro",
-  "device.swapped": "Has conectado otro móvil distinto ({model}). Volvemos a «Conectar el móvil» para no mezclar copias ni cambios."
+  "device.swapped": "Has conectado otro móvil distinto ({model}). Volvemos a «Conectar el móvil» para no mezclar copias ni cambios.",
+  "phone.battery": "Batería",
+  "phone.battery_charging": "{level}% (cargando)",
+  "phone.battery_value": "{level}%",
+  "phone.battery_low": "Batería baja ({level}%): conviene cargar el móvil antes de limpiar.",
+  "backup.progress_step": "{stage} ({done} de {total})",
+  "backup.stage.props": "Leyendo datos del móvil…",
+  "backup.stage.packages": "Leyendo lista de apps…",
+  "backup.stage.settings": "Leyendo ajustes del sistema…",
+  "backup.stage.profile": "Comprobando apps del perfil…",
+  "backup.stage.logs": "Leyendo ahorro de batería y fallos…",
+  "backup.stage.saving": "Guardando la copia en el PC…",
+  "report.progress_step": "{stage} ({done} de {total})",
+  "report.stage.recheck": "Comprobando apps vitales y fallos…",
+  "report.stage.tweaks": "Verificando ajustes en el móvil…",
+  "report.stage.build": "Preparando el informe final…",
+  "report.stage.saving": "Guardando el informe…"
 }
