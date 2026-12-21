@@ -90,7 +90,7 @@ Si algo va mal, Globbie para, muestra una **alerta roja** y ofrece «Restaurar e
 | **Intermedio** | Consola plegada. Eliges qué extras opcionales quitar. |
 | **Avanzado** | Consola abierta y el comando exacto de cada cambio. |
 
-En los tres niveles rigen las mismas reglas de seguridad.
+En los tres niveles rigen las mismas reglas de seguridad. El nivel se cambia en **Ajustes**, donde también se eligen el tema (Tinta, Viñeta o Globo), el idioma (español o inglés) y, en Accesibilidad, el tipo y el tamaño de letra.
 
 ## Cómo conseguir el instalador
 

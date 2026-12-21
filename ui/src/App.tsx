@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
@@ -12,13 +12,26 @@ import PhoneSettings from "./steps/PhoneSettings";
 import PreparePc from "./steps/PreparePc";
 import Report from "./steps/Report";
 import History from "./history/History";
-import { t } from "./i18n/t";
+import { setLanguage, systemLanguage, t } from "./i18n/t";
+import Settings, { TEXT_SCALE } from "./settings/Settings";
 import { detail } from "./state/errors";
-import { useStore } from "./state/store";
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/600.css";
-import "@fontsource/space-grotesk/600.css";
-import "@fontsource/jetbrains-mono/400.css";
+import { DEFAULT_PREFERENCES, useStore } from "./state/store";
+// Letras de los tres temas y de «Lectura fácil» (solo latín: español e inglés).
+import "@fontsource/rubik/latin-400.css";
+import "@fontsource/rubik/latin-500.css";
+import "@fontsource/rubik/latin-600.css";
+import "@fontsource/bricolage-grotesque/latin-700.css";
+import "@fontsource/bricolage-grotesque/latin-800.css";
+import "@fontsource/bangers/latin-400.css";
+import "@fontsource/space-mono/latin-400.css";
+import "@fontsource/fredoka/latin-500.css";
+import "@fontsource/fredoka/latin-600.css";
+import "@fontsource/nunito-sans/latin-400.css";
+import "@fontsource/nunito-sans/latin-600.css";
+import "@fontsource/nunito-sans/latin-700.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
+import "@fontsource/atkinson-hyperlegible-next/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
 import "./theme.css";
 
 export default function App() {
@@ -27,9 +40,21 @@ export default function App() {
   const lines = useStore((s) => s.console);
   const error = useStore((s) => s.error);
   const historyOpen = useStore((s) => s.historyOpen);
+  const settingsOpen = useStore((s) => s.settingsOpen);
+  const preferences = useStore((s) => s.preferences);
   const setError = useStore((s) => s.setError);
   const completePreparePc = useStore((s) => s.completePreparePc);
   const completeConnect = useStore((s) => s.completeConnect);
+
+  // El idioma se fija antes de pintar los hijos: así toda la interfaz cambia a la vez.
+  setLanguage(preferences.language ?? systemLanguage());
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = preferences.theme;
+    root.dataset.font = preferences.font;
+    root.style.setProperty("--text-scale", String(TEXT_SCALE[preferences.text_size]));
+  }, [preferences]);
 
   useEffect(() => {
     const fail = useStore.getState().setError;
@@ -37,7 +62,15 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     getSettings()
       .then((s) => {
-        if (!cancelled) useStore.getState().setLevel(s.level);
+        if (cancelled) return;
+        const st = useStore.getState();
+        st.setLevel(s.level);
+        st.setPreferences({
+          theme: s.theme ?? DEFAULT_PREFERENCES.theme,
+          language: s.language ?? null,
+          font: s.font ?? DEFAULT_PREFERENCES.font,
+          text_size: s.text_size ?? DEFAULT_PREFERENCES.text_size,
+        });
       })
       .catch((e) => fail(t("error.settings", { detail: detail(e) })));
     onConsoleLine((rec) => useStore.getState().pushConsole(rec))
@@ -65,8 +98,10 @@ export default function App() {
           </div>
         )}
         <main className="stage">
-          <h2>{historyOpen ? t("history.link") : t(`step.${step}`)}</h2>
-          {historyOpen ? (
+          <h2>{settingsOpen ? t("settings.link") : historyOpen ? t("history.link") : t(`step.${step}`)}</h2>
+          {settingsOpen ? (
+            <Settings />
+          ) : historyOpen ? (
             <History />
           ) : step === "prepare_pc" ? (
             <PreparePc onDone={completePreparePc} />

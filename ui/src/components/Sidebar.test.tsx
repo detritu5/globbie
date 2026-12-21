@@ -8,7 +8,6 @@ vi.mock("../api");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(api.setLevel).mockResolvedValue(undefined);
   useStore.setState(initialState());
 });
 
@@ -32,13 +31,6 @@ test("antes de la copia los pasos 4 a 9 están bloqueados", () => {
   expect(screen.getByText("Copia de seguridad").closest("li")).toHaveAttribute("data-status", "todo");
 });
 
-test("cambiar de nivel llama a setLevel", () => {
-  render(<Sidebar />);
-  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
-  expect(api.setLevel).toHaveBeenCalledWith("avanzado");
-  expect(useStore.getState().level).toBe("avanzado");
-});
-
 test("la ficha del móvil refleja el perfil", () => {
   render(<Sidebar />);
   expect(screen.getByText("Sin móvil conectado")).toBeInTheDocument();
@@ -51,16 +43,6 @@ test("la ficha del móvil refleja el perfil", () => {
     },
   }));
   expect(screen.getByText("Soportado · en pruebas")).toBeInTheDocument();
-});
-
-test("si guardar el nivel falla, se mantiene el nivel y se muestra el error", async () => {
-  vi.mocked(api.setLevel).mockRejectedValueOnce(new Error("sin permisos"));
-  render(<Sidebar />);
-  fireEvent.click(screen.getByRole("radio", { name: "Intermedio" }));
-  await waitFor(() =>
-    expect(useStore.getState().error).toBe("No se pudo guardar el nivel: sin permisos"),
-  );
-  expect(useStore.getState().level).toBe("intermedio");
 });
 
 test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {
@@ -202,4 +184,25 @@ test("tras la copia la tarjeta del móvil abre la ficha completa y se cierra con
   expect(within(dialog).getByText("Bloqueado")).toBeInTheDocument();
   fireEvent.keyDown(window, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+test("el botón Ajustes abre la pantalla de ajustes y se bloquea con cambios en marcha", () => {
+  render(<Sidebar />);
+  const link = screen.getByRole("button", { name: "Ajustes" });
+  expect(link).toBeEnabled();
+  fireEvent.click(link);
+  expect(useStore.getState().settingsOpen).toBe(true);
+  expect(link).toHaveAttribute("aria-current", "page");
+  // Abrir el historial cierra los ajustes.
+  act(() => useStore.getState().completeBackup());
+  fireEvent.click(screen.getByRole("button", { name: "Restaurar e historial" }));
+  expect(useStore.getState().settingsOpen).toBe(false);
+  act(() => useStore.getState().setWriting(true));
+  expect(link).toBeDisabled();
+  expect(link).toHaveAttribute("title", "Espera a que terminen los cambios en marcha.");
+});
+
+test("el nivel ya no se elige en la barra lateral", () => {
+  render(<Sidebar />);
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });

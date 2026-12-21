@@ -3,6 +3,7 @@ import type {
   CommandRecord,
   DeviceProgress,
   Level,
+  Preferences,
   RestoreOutcome,
   SnapshotSummary,
   StepId,
@@ -24,6 +25,14 @@ export const STEP_ORDER: StepId[] = [
   "phone_settings",
   "report",
 ];
+
+/** Tema, idioma y letra hasta que el PC diga lo guardado. `language: null` = el de Windows. */
+export const DEFAULT_PREFERENCES: Preferences = {
+  theme: "tinta",
+  language: null,
+  font: "theme",
+  text_size: "normal",
+};
 
 /** Pasos que se pueden dar por hechos y reanudar: del 4 al 8. */
 const RESUMABLE: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
@@ -64,6 +73,9 @@ interface State {
   error?: string;
   /** «Restaurar e historial» está abierto en lugar del paso actual. */
   historyOpen: boolean;
+  /** «Ajustes» está abierto en lugar del paso actual (nunca a la vez que el historial). */
+  settingsOpen: boolean;
+  preferences: Preferences;
   /**
    * Última alerta roja o fallo del historial. Sobrevive a cambiar de pantalla (y a volver a
    * conectar el mismo móvil); se borra tras una restauración limpia o al conectar (o copiar)
@@ -87,6 +99,8 @@ interface Actions {
   pushConsole: (rec: CommandRecord) => void;
   setError: (error?: string) => void;
   setHistoryOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean) => void;
+  setPreferences: (preferences: Preferences) => void;
   setLastStop: (lastStop: LastStop | null) => void;
   /** Guarda una parada del móvil conectado (o del de la parada anterior). */
   raiseStop: (stop: AlertStop, lastBatch?: number) => void;
@@ -165,6 +179,8 @@ export function initialState(): State {
     console: [],
     error: undefined,
     historyOpen: false,
+    settingsOpen: false,
+    preferences: DEFAULT_PREFERENCES,
     lastStop: null,
     writing: false,
     levelSaved: 0,
@@ -184,7 +200,9 @@ export const useStore = create<State & Actions>((set) => ({
       lastStop: device && s.lastStop && s.lastStop.serial !== device.serial ? null : s.lastStop,
     })),
   setError: (error) => set({ error }),
-  setHistoryOpen: (historyOpen) => set({ historyOpen }),
+  setHistoryOpen: (historyOpen) => set(historyOpen ? { historyOpen, settingsOpen: false } : { historyOpen }),
+  setSettingsOpen: (settingsOpen) => set(settingsOpen ? { settingsOpen, historyOpen: false } : { settingsOpen }),
+  setPreferences: (preferences) => set({ preferences }),
   setLastStop: (lastStop) => set({ lastStop }),
   raiseStop: (stop, lastBatch) =>
     set((s) => ({
@@ -283,6 +301,7 @@ export const useStore = create<State & Actions>((set) => ({
       return {
         step: "install_apps",
         historyOpen: false,
+        settingsOpen: false,
         stepStatus: { ...s.stepStatus, install_apps: status },
       };
     }),
@@ -291,7 +310,7 @@ export const useStore = create<State & Actions>((set) => ({
       if (s.writing) return {};
       const afterBackup = STEP_ORDER.slice(STEP_ORDER.indexOf("install_apps"));
       const active = afterBackup.find((id) => s.stepStatus[id] === "active");
-      return active ? { step: active, historyOpen: false } : {};
+      return active ? { step: active, historyOpen: false, settingsOpen: false } : {};
     }),
   openStep: (step) =>
     set((s) => {
@@ -305,7 +324,7 @@ export const useStore = create<State & Actions>((set) => ({
         if (status[id] === "active" && id !== step) status[id] = "todo";
       }
       if (status[step] === "todo") status[step] = "active";
-      return { step, historyOpen: false, stepStatus: status };
+      return { step, historyOpen: false, settingsOpen: false, stepStatus: status };
     }),
   startOver: () =>
     set((s) => {
@@ -324,6 +343,7 @@ export const useStore = create<State & Actions>((set) => ({
         step: "connect",
         device: undefined,
         historyOpen: false,
+        settingsOpen: false,
         stepStatus: {
           ...s.stepStatus,
           connect: "active",
