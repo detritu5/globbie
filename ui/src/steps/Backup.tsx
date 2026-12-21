@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import pkg from "../../package.json";
 import {
   captureBackup,
   onBackupProgress,
@@ -49,6 +50,22 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** Ficha corta para testers: solo datos técnicos del modelo, nunca número de serie ni datos personales. */
+export function testerCardText(summary: SnapshotSummary): string {
+  const model = summary.market_name ? `${summary.model} (${summary.market_name})` : summary.model;
+  const lines = [
+    `Globbie v${pkg.version}`,
+    summary.brand ? `Marca: ${capitalize(summary.brand)}` : null,
+    `Modelo: ${model}`,
+    summary.rom_version ? `ROM: ${summary.rom_version}` : null,
+    `Android: ${summary.android_release}`,
+    `SoC: ${socLabel(summary.soc)}`,
+    `Apps: ${summary.package_count} (desactivadas: ${summary.disabled_count}, terceros: ${summary.third_party_count})`,
+    `Perfil: ${summary.profile_name ?? "sin perfil"} (${summary.profile_match.kind})`,
+  ].filter(Boolean);
+  return lines.join("\n");
+}
+
 /** Fecha legible de una copia (RFC 3339). */
 export function backupDate(iso: string): string {
   const d = new Date(iso);
@@ -96,6 +113,7 @@ export default function Backup() {
   const level = useStore((s) => s.level);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [exportedTo, setExportedTo] = useState<string | undefined>();
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   // Copia anterior de este móvil: con ella la copia completa es opcional.
   const [previous, setPrevious] = useState<PreviousBackup | null>(null);
 
@@ -117,6 +135,7 @@ export default function Backup() {
   const start = async (quick = false) => {
     setPhase({ kind: "working" });
     setExportedTo(undefined);
+    setCopyState("idle");
     let unlisten: (() => void) | undefined;
     try {
       unlisten = await onBackupProgress((p) =>
@@ -172,6 +191,15 @@ export default function Backup() {
       if (dest) setExportedTo(dest);
     } catch (e) {
       useStore.getState().setError(t("error.backup_export", { detail: detail(e) }));
+    }
+  };
+
+  const copyTesterCard = async (summary: SnapshotSummary) => {
+    try {
+      await navigator.clipboard.writeText(testerCardText(summary));
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
     }
   };
 
@@ -318,7 +346,18 @@ export default function Backup() {
               </button>
             </div>
           ) : (
-            <p className="muted">{t("backup.read_only")}</p>
+            <section className="tier-card tester-card">
+              <h3>{t("backup.tester_title")}</h3>
+              <p className="muted">{t("backup.read_only")}</p>
+              <p>{t("backup.tester_hint")}</p>
+              <div className="tester-actions">
+                <button type="button" onClick={() => void copyTesterCard(phase.summary)}>
+                  {t("backup.tester_copy")}
+                </button>
+                {copyState === "copied" && <span role="status">{t("backup.tester_copied")}</span>}
+                {copyState === "failed" && <span role="alert">{t("backup.tester_copy_failed")}</span>}
+              </div>
+            </section>
           )}
         </>
       )}

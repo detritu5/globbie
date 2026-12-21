@@ -287,3 +287,30 @@ test("muestra el progreso real de la copia al recibir eventos backup-progress", 
   expect(screen.getByText("Leyendo lista de apps… (2 de 6)")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
 });
+
+test("en móviles de solo lectura muestra el modo tester y copia una ficha sin número de serie", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  vi.mocked(api.captureBackup).mockResolvedValue({
+    ...summary,
+    serial: "SECRETO-SERIAL-999",
+    brand: "honor",
+    model: "BVL-AN16",
+    market_name: "Magic 7 Pro",
+    writes_allowed: false,
+    profile_match: { kind: "supported", profile_id: "honor-magicos", tested: false },
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Modo tester · Solo lectura")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Copiar ficha para enviar" }));
+  expect(await screen.findByText("Ficha copiada al portapapeles (sin datos personales).")).toBeInTheDocument();
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(copied).toContain("BVL-AN16 (Magic 7 Pro)");
+  expect(copied).toContain("Globbie v");
+  expect(copied).not.toContain("SECRETO-SERIAL-999");
+});

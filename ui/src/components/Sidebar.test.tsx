@@ -213,4 +213,5 @@ test("la tarjeta del móvil muestra la batería y avisa si baja del 30% sin carg
   render(<Sidebar />);
   expect(await screen.findByText("22%")).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent(/Batería baja \(22%\)/);
+  expect(screen.getByText(/Versión v0\.1\.0/)).toBeInTheDocument();
 });

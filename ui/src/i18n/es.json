@@ -595,5 +595,11 @@
   "report.stage.recheck": "Comprobando apps vitales y fallos…",
   "report.stage.tweaks": "Verificando ajustes en el móvil…",
   "report.stage.build": "Preparando el informe final…",
-  "report.stage.saving": "Guardando el informe…"
+  "report.stage.saving": "Guardando el informe…",
+  "app.version": "Versión {version}",
+  "backup.tester_title": "Modo tester · Solo lectura",
+  "backup.tester_hint": "Envía el ZIP sin datos personales y pega esta ficha corta en el mensaje:",
+  "backup.tester_copy": "Copiar ficha para enviar",
+  "backup.tester_copied": "Ficha copiada al portapapeles (sin datos personales).",
+  "backup.tester_copy_failed": "No se pudo copiar al portapapeles."
 }

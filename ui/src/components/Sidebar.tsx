@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import pkg from "../../package.json";
 import { batteryStatus, type BatteryStatus, type Soc } from "../api";
 import { t } from "../i18n/t";
 import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
@@ -210,6 +211,7 @@ export default function Sidebar() {
           </svg>
           {t("settings.link")}
         </button>
+        <span className="app-version">{t("app.version", { version: `v${pkg.version}` })}</span>
       </div>
     </aside>
   );

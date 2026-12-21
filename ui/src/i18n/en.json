@@ -595,5 +595,11 @@
   "report.stage.recheck": "Checking vital apps and crashes…",
   "report.stage.tweaks": "Verifying settings on the phone…",
   "report.stage.build": "Building the final report…",
-  "report.stage.saving": "Saving the report…"
+  "report.stage.saving": "Saving the report…",
+  "app.version": "Version {version}",
+  "backup.tester_title": "Tester mode · Read only",
+  "backup.tester_hint": "Send the redacted ZIP and paste this short summary in your message:",
+  "backup.tester_copy": "Copy summary to send",
+  "backup.tester_copied": "Summary copied to clipboard (no personal data).",
+  "backup.tester_copy_failed": "Couldn't copy to clipboard."
 }
