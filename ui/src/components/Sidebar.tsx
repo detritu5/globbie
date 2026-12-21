@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Soc } from "../api";
+import pkg from "../../package.json";
+import { batteryStatus, type BatteryStatus, type Soc } from "../api";
 import { t } from "../i18n/t";
 import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
 import PhoneInfo from "./PhoneInfo";
@@ -10,6 +11,24 @@ function socLabel(soc: Soc): string {
 }
 
 function PhoneCard({ device }: { device?: DeviceInfo }) {
+  const [battery, setBattery] = useState<BatteryStatus | null>(null);
+  const serial = device?.serial;
+  useEffect(() => {
+    setBattery(null);
+    if (!serial) return;
+    let cancelled = false;
+    Promise.resolve(batteryStatus())
+      .then((b) => {
+        if (!cancelled) setBattery(b ?? null);
+      })
+      .catch(() => {
+        // Sin dato de batería se sigue igual.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [serial]);
+
   if (!device) {
     return (
       <div className="phone-card empty">
@@ -17,10 +36,26 @@ function PhoneCard({ device }: { device?: DeviceInfo }) {
       </div>
     );
   }
+  const lowBattery = battery !== null && battery.level < 30 && !battery.charging;
   if (!("profile_match" in device)) {
     return (
       <div className="phone-card">
         <strong>{device.model}</strong>
+        {battery && (
+          <dl>
+            <dt>{t("phone.battery")}</dt>
+            <dd>
+              {t(battery.charging ? "phone.battery_charging" : "phone.battery_value", {
+                level: battery.level,
+              })}
+            </dd>
+          </dl>
+        )}
+        {lowBattery && (
+          <p role="status" className="battery-warn">
+            {t("phone.battery_low", { level: battery.level })}
+          </p>
+        )}
       </div>
     );
   }
@@ -45,7 +80,22 @@ function PhoneCard({ device }: { device?: DeviceInfo }) {
         <dd>{device.android_release}</dd>
         <dt>{t("phone.soc")}</dt>
         <dd>{socLabel(device.soc)}</dd>
+        {battery && (
+          <>
+            <dt>{t("phone.battery")}</dt>
+            <dd>
+              {t(battery.charging ? "phone.battery_charging" : "phone.battery_value", {
+                level: battery.level,
+              })}
+            </dd>
+          </>
+        )}
       </dl>
+      {lowBattery && (
+        <p role="status" className="battery-warn">
+          {t("phone.battery_low", { level: battery.level })}
+        </p>
+      )}
       <span className={`badge ${tone}`}>{badge}</span>
       <InfoButton />
     </div>
@@ -161,6 +211,7 @@ export default function Sidebar() {
           </svg>
           {t("settings.link")}
         </button>
+        <span className="app-version">{t("app.version", { version: `v${pkg.version}` })}</span>
       </div>
     </aside>
   );

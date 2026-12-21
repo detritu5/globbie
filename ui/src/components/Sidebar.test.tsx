@@ -206,3 +206,12 @@ test("el nivel ya no se elige en la barra lateral", () => {
   render(<Sidebar />);
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
+
+test("la tarjeta del móvil muestra la batería y avisa si baja del 30% sin cargar", async () => {
+  vi.mocked(api.batteryStatus).mockResolvedValue({ level: 22, charging: false });
+  act(() => useStore.getState().setDevice({ serial: "10AD5Z2", model: "V2602A" }));
+  render(<Sidebar />);
+  expect(await screen.findByText("22%")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(/Batería baja \(22%\)/);
+  expect(screen.getByText(/Versión v0\.1\.0/)).toBeInTheDocument();
+});

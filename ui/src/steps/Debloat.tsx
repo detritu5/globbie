@@ -157,6 +157,14 @@ function Group({ title, items }: { title: string; items: PlanItem[] }) {
   );
 }
 
+type DebloatFilter = "all" | "selected" | "blocked";
+
+function matchesDebloatQuery(it: PlanItem, needle: string): boolean {
+  if (!needle) return true;
+  const hay = `${it.name ?? ""} ${it.package} ${it.notes ?? ""}`.toLowerCase();
+  return hay.includes(needle);
+}
+
 function Review({
   plan,
   level,
@@ -168,41 +176,99 @@ function Review({
   selected: Set<string>;
   toggle: (pkg: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<DebloatFilter>("all");
   const items = visible(plan.items, level);
+  const needle = query.trim().toLowerCase();
+  const filtering = needle.length > 0 || filter !== "all";
+
+  const matchesFilter = (it: PlanItem) => {
+    if (!matchesDebloatQuery(it, needle)) return false;
+    if (filter === "selected") return it.status.kind === "proposed" && selected.has(it.package);
+    if (filter === "blocked") return it.status.kind === "blocked";
+    return true;
+  };
+
+  const tiers = TIERS.filter((tier) => level !== "novato" || tier < 3)
+    .map((tier) => {
+      const all = items.filter((it) => it.tier === tier);
+      const rows = all.filter(
+        (it) => (it.status.kind === "proposed" || it.status.kind === "blocked") && matchesFilter(it),
+      );
+      const notPresent = all.filter((it) => it.status.kind === "not_present");
+      const alreadyDone = all.filter((it) => it.status.kind === "already_done");
+      return { tier, all, rows, notPresent, alreadyDone };
+    })
+    .filter((g) => (filtering ? g.rows.length > 0 : g.all.length > 0));
+
   return (
     <>
-      {TIERS.filter((tier) => level !== "novato" || tier < 3).map((tier) => {
-        const all = items.filter((it) => it.tier === tier);
-        if (all.length === 0) return null;
-        const rows = all.filter((it) => it.status.kind === "proposed" || it.status.kind === "blocked");
-        return (
-          <section key={tier} className="tier-card">
-            <h3>{t(`debloat.tier.${tier}`)}</h3>
-            {rows.length > 0 && (
-              <ul className="plan-rows">
-                {rows.map((it) => (
-                  <Row
-                    key={it.package}
-                    it={it}
-                    level={level}
-                    selected={selected.has(it.package)}
-                    onToggle={() => toggle(it.package)}
-                  />
-                ))}
-              </ul>
-            )}
-            <Group
-              title={t("debloat.not_present", { n: all.filter((it) => it.status.kind === "not_present").length })}
-              items={all.filter((it) => it.status.kind === "not_present")}
-            />
-            <Group
-              title={t("debloat.already_done", { n: all.filter((it) => it.status.kind === "already_done").length })}
-              items={all.filter((it) => it.status.kind === "already_done")}
-            />
-          </section>
-        );
-      })}
-      {plan.kept.length > 0 && (
+      {items.length > 0 && (
+        <div className="filter-bar">
+          <input
+            type="search"
+            className="filter-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("debloat.search_placeholder")}
+            aria-label={t("debloat.search_aria")}
+          />
+          <div className="filter-chips" role="group" aria-label={t("debloat.search_aria")}>
+            {(["all", "selected", "blocked"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="filter-chip"
+                aria-pressed={filter === kind}
+                onClick={() => setFilter(kind)}
+              >
+                {t(`debloat.filter_${kind}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {filtering && tiers.length === 0 && (
+        <div className="filter-empty">
+          <span className="muted">{t("debloat.filter_empty")}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setFilter("all");
+            }}
+          >
+            {t("debloat.filter_clear")}
+          </button>
+        </div>
+      )}
+
+      {tiers.map(({ tier, rows, notPresent, alreadyDone }) => (
+        <section key={tier} className="tier-card">
+          <h3>{t(`debloat.tier.${tier}`)}</h3>
+          {rows.length > 0 && (
+            <ul className="plan-rows">
+              {rows.map((it) => (
+                <Row
+                  key={it.package}
+                  it={it}
+                  level={level}
+                  selected={selected.has(it.package)}
+                  onToggle={() => toggle(it.package)}
+                />
+              ))}
+            </ul>
+          )}
+          {!filtering && (
+            <>
+              <Group title={t("debloat.not_present", { n: notPresent.length })} items={notPresent} />
+              <Group title={t("debloat.already_done", { n: alreadyDone.length })} items={alreadyDone} />
+            </>
+          )}
+        </section>
+      ))}
+      {!filtering && plan.kept.length > 0 && (
         <section className="tier-card kept">
           <h3>{t("debloat.kept")}</h3>
           <p className="muted">{t("debloat.kept_hint")}</p>
@@ -213,12 +279,14 @@ function Review({
           </ul>
         </section>
       )}
-      <section className="tier-card protected">
-        <h3>
-          <LockIcon /> {plural("debloat.protected", plan.protected_count)}
-        </h3>
-        <p className="muted">{t("debloat.protected_hint")}</p>
-      </section>
+      {!filtering && (
+        <section className="tier-card protected">
+          <h3>
+            <LockIcon /> {plural("debloat.protected", plan.protected_count)}
+          </h3>
+          <p className="muted">{t("debloat.protected_hint")}</p>
+        </section>
+      )}
     </>
   );
 }

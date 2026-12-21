@@ -108,3 +108,34 @@ test("una alerta roja del paso 6 sigue a la vista tras abrir y cerrar el histori
   expect(screen.queryByRole("button", { name: /^Aplicar/ })).not.toBeInTheDocument();
   expect(api.debloatPlan).toHaveBeenCalledTimes(1);
 });
+
+test("si se conecta otro móvil distinto con la app abierta, avisa y vuelve a Conectar el móvil", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    useStore.setState({
+      ...initialState(),
+      step: "debloat",
+      device: { serial: "VIVO111", model: "V2602A" },
+    });
+    useStore.getState().completeBackup();
+    vi.mocked(api.debloatPlan).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.getGuide).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.deviceState).mockResolvedValue({
+      kind: "ready",
+      serial: "SAMSUNG222",
+      model: "SM-A576B",
+      transport: "usb",
+    });
+
+    render(<App />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(useStore.getState().step).toBe("connect");
+    expect(useStore.getState().device?.serial).not.toBe("VIVO111");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Has conectado otro móvil distinto \(SM-A576B\)/);
+  } finally {
+    vi.useRealTimers();
+  }
+});

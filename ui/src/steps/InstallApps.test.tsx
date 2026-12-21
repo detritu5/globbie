@@ -97,7 +97,7 @@ test("novato_rows_are_locked", async () => {
       ["canta", { kind: "not_confirmed_on_phone", message: "Canta: sin confirmar en el móvil." }],
     ]),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Instalar 2 apps" }));
   await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery", "canta"]));
   expect(await screen.findByText("Shevery instalada.")).toBeInTheDocument();
   expect(screen.getByText("Canta: sin confirmar en el móvil.")).toBeInTheDocument();
@@ -107,7 +107,7 @@ test("el progreso de la descarga solo cuenta con la forma del paso 4 y se suelta
   let release!: (v: api.InstallOutcome) => void;
   vi.mocked(api.installApps).mockReturnValue(new Promise((r) => (release = r)));
   const { unmount } = setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   await waitFor(() => expect(emit).toBeDefined());
   // La forma del paso 1 ({downloaded,total}) se ignora.
   act(() => emit!({ downloaded: 5, total: 10 } as unknown as api.AppInstallProgress));
@@ -185,7 +185,7 @@ test("callvault_requires_warning_ack", async () => {
   expect(within(card).getByRole("radio", { name: "Ninguna" })).toBeChecked();
   fireEvent.click(within(card).getByRole("radio", { name: "CallVault" }));
   expect(screen.getByText(/Es una versión modificada/)).toBeInTheDocument();
-  const install = screen.getByRole("button", { name: "Descargar e instalar" });
+  const install = screen.getByRole("button", { name: "Instalar 3 apps" });
   expect(install).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", { name: /Entiendo y acepto/ }));
   expect(install).toBeEnabled();
@@ -310,10 +310,10 @@ test("fix1_deselection_survives_a_reload", async () => {
   expect(canta).toBeChecked();
   fireEvent.click(canta);
   expect(canta).not.toBeChecked();
-  fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Instalar 1 app" }));
   await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery"]));
   await waitFor(() => expect(api.installPlan).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Instalar 1 app" })).toBeEnabled());
   expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
   expect(shevery).toBeChecked();
 });
@@ -323,10 +323,10 @@ test("fix1_single_install_button_lives_in_tools_card", async () => {
   setup("avanzado");
   const tools = (await screen.findByText("Herramientas")).closest("section")!;
   const optional = screen.getByText("Apps opcionales").closest("section")!;
-  expect(screen.getAllByRole("button", { name: "Descargar e instalar" })).toHaveLength(1);
-  expect(within(optional).queryByRole("button", { name: "Descargar e instalar" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /^Instalar \d+ apps?$/ })).toHaveLength(1);
+  expect(within(optional).queryByRole("button", { name: /^Instalar \d+ apps?$/ })).not.toBeInTheDocument();
   fireEvent.click(within(optional).getByRole("radio", { name: "ShizuCallRecorder" }));
-  fireEvent.click(within(tools).getByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(within(tools).getByRole("button", { name: "Instalar 3 apps" }));
   await waitFor(() => expect(api.installApps).toHaveBeenCalledWith(["shevery", "canta", "shizucallrecorder"]));
 });
 
@@ -406,14 +406,14 @@ test("fix1_keyboard_and_drop_set_writing_and_keyboard_buttons_lock_while_busy", 
   await act(async () => finish({ results: [], batches: [1], stopped: null, last_postcheck: null }));
   await waitFor(() => expect(useStore.getState().writing).toBe(false));
   // Instalando, el teclado también se bloquea.
-  fireEvent.click(screen.getByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Instalar 2 apps" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Poner Gboard" })).toBeDisabled());
 });
 
 test("fix1_unknown_phase_falls_back_to_generic_text", async () => {
   vi.mocked(api.installApps).mockReturnValue(new Promise(() => {}));
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   await waitFor(() => expect(emit).toBeDefined());
   act(() => emit!({ id: "shevery", phase: "verify_sha_internal", done: 1, total: 2, bytes: null }));
   expect(await screen.findByText("Trabajando en ello…")).toBeInTheDocument();
@@ -427,13 +427,13 @@ test("una alerta roja después de instalar para, ofrece restaurar y no deja cont
     outcome([["shevery", { kind: "installed", message: "Shevery instalada." }]], { stopped: redAlert }),
   );
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
   expect(screen.getByText("No reinicies el móvil.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Restaurar todo" })).toBeInTheDocument();
   expect(useStore.getState().lastStop).toMatchObject({ stop: { kind: "red_alert" } });
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Instalar 2 apps" })).toBeDisabled();
 });
 
 test("la parada de una tanda de instalaciones restaura ese lote y el PC decide si queda resuelta", async () => {
@@ -447,7 +447,7 @@ test("la parada de una tanda de instalaciones restaura ese lote y el PC decide s
     stopped: null,
   });
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   fireEvent.click(await screen.findByRole("button", { name: "Restaurar el último lote" }));
   expect(useStore.getState().lastStop).toMatchObject({ lastBatch: 3 });
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "batch", detail: 3 }));
@@ -463,7 +463,7 @@ test("si se pierde el móvil al instalar se ofrece volver a conectar", async () 
     }),
   );
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   fireEvent.click(await screen.findByRole("button", { name: "Volver a conectar" }));
   expect(useStore.getState().step).toBe("connect");
 });
@@ -471,7 +471,7 @@ test("si se pierde el móvil al instalar se ofrece volver a conectar", async () 
 test("si la orden de instalar no encuentra el móvil también se ofrece volver a conectar", async () => {
   vi.mocked(api.installApps).mockRejectedValue(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`);
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Descargar e instalar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
   expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
 });
 
@@ -542,9 +542,57 @@ test("restaurar desde la parada del paso 4 la resuelve si queda limpio", async (
     stopped: null,
   });
   setup("novato");
-  await screen.findByRole("button", { name: "Descargar e instalar" });
+  await screen.findByRole("button", { name: "Instalar 2 apps" });
   act(() => useStore.getState().raiseStop(redAlert));
   fireEvent.click(await screen.findByRole("button", { name: "Restaurar todo" }));
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
   await waitFor(() => expect(useStore.getState().lastStop).toBeNull());
+});
+
+test("al buscar una fila que no coincide desaparece, las tarjetas vacías se ocultan y la selección sobrevive", async () => {
+  setup("avanzado");
+  await screen.findByRole("button", { name: "Instalar 2 apps" });
+
+  // Desmarcamos Canta para comprobar que el estado de selección sobrevive al filtro.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Canta" }));
+  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+
+  const search = screen.getByRole("searchbox", { name: "Buscar en las apps para instalar" });
+  fireEvent.change(search, { target: { value: "shevery" } });
+  expect(screen.getByText("Shevery")).toBeInTheDocument();
+  expect(screen.queryByText("Canta")).not.toBeInTheDocument();
+  // Opcionales no tiene coincidencias: la tarjeta entera se oculta.
+  expect(screen.queryByRole("heading", { name: "Apps opcionales" })).not.toBeInTheDocument();
+
+  // Al buscar algo que no coincide con nada, también se oculta Herramientas.
+  fireEvent.change(search, { target: { value: "inexistente-xyz" } });
+  expect(screen.queryByRole("heading", { name: "Herramientas" })).not.toBeInTheDocument();
+  expect(screen.getByText("Ninguna app coincide con ese filtro.")).toBeInTheDocument();
+
+  // Al limpiar el filtro vuelven todas las filas y la selección sigue intacta.
+  fireEvent.click(screen.getAllByRole("button", { name: "Limpiar filtro" })[0]);
+  expect(screen.getByText("Canta")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Apps opcionales" })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Canta" })).not.toBeChecked();
+});
+
+test("con apps marcadas ocultas por el filtro muestra el aviso, el botón indica cuántas instalará y se puede limpiar", async () => {
+  setup("intermedio");
+  await screen.findByRole("button", { name: "Instalar 2 apps" });
+
+  // Pulsamos «Instaladas»: Shevery y Canta (marcadas) quedan ocultas; InstallerX Revived sigue visible.
+  fireEvent.click(screen.getByRole("button", { name: "Instaladas" }));
+  expect(screen.getByText("InstallerX Revived")).toBeInTheDocument();
+  expect(screen.queryByText("Shevery")).not.toBeInTheDocument();
+  expect(screen.getByText("2 marcadas ocultas por el filtro")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Instalar 2 apps" })).toBeEnabled();
+
+  // El botón junto al aviso limpia el filtro y devuelve las filas ocultas.
+  const warn = screen.getByText("2 marcadas ocultas por el filtro").closest("div")!;
+  fireEvent.click(within(warn).getByRole("button", { name: "Limpiar filtro" }));
+  expect(screen.queryByText("2 marcadas ocultas por el filtro")).not.toBeInTheDocument();
+  expect(screen.getByText("Shevery")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
 });

@@ -301,6 +301,32 @@ fn capitalize(s: &str) -> String {
     }
 }
 
+/// Nivel y estado de carga básicos (de `dumpsys battery`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BatteryStatus {
+    /// Porcentaje de 0 a 100.
+    pub level: u8,
+    /// `true` si está cargando (`status: 2`) o llena (`status: 5`).
+    pub charging: bool,
+}
+
+/// Extrae porcentaje y estado de carga de la salida de `dumpsys battery`.
+pub fn parse_battery_status(out: &str) -> Option<BatteryStatus> {
+    let f = battery_fields(out);
+    let level = f.get("level")?.parse::<u8>().ok().filter(|&v| v <= 100)?;
+    let charging = matches!(f.get("status").map(String::as_str), Some("2" | "5"));
+    Some(BatteryStatus { level, charging })
+}
+
+/// Lee solo `dumpsys battery` (lista blanca de solo lectura). Devuelve `None` si no hay dato.
+pub fn read_battery_status(adb: &Adb) -> Result<Option<BatteryStatus>, AdbError> {
+    match adb.shell_read(&["dumpsys", "battery"]) {
+        Ok(out) => Ok(parse_battery_status(&out)),
+        Err(e @ AdbError::DeviceLost(_)) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
 /// `clave: valor` de `dumpsys battery`, con la clave en minúsculas.
 fn battery_fields(out: &str) -> BTreeMap<String, String> {
     out.lines()
@@ -822,5 +848,24 @@ mod tests {
         );
         let adb = Adb::new(&r, "adb".into()).with_serial("S".into());
         assert!(matches!(read_live(&adb), Err(AdbError::DeviceLost(_))));
+    }
+
+    #[test]
+    fn parse_battery_status_extracts_level_and_charging() {
+        assert_eq!(
+            parse_battery_status("  level: 24\n  status: 3\n"),
+            Some(BatteryStatus {
+                level: 24,
+                charging: false
+            })
+        );
+        assert_eq!(
+            parse_battery_status("  level: 85\n  status: 2\n"),
+            Some(BatteryStatus {
+                level: 85,
+                charging: true
+            })
+        );
+        assert_eq!(parse_battery_status("  level: 105\n"), None);
     }
 }

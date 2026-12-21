@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import { save } from "@tauri-apps/plugin-dialog";
 import Backup from "./Backup";
@@ -271,4 +271,69 @@ test("una marca sin perfil dice que todavía solo mira", async () => {
   expect(
     await screen.findByText("Globbie aún no tiene perfil para Oppo: de momento solo mira, no cambia nada"),
   ).toBeInTheDocument();
+});
+
+test("muestra el progreso real de la copia al recibir eventos backup-progress", async () => {
+  let emitProgress!: (p: api.StepProgress) => void;
+  vi.mocked(api.onBackupProgress).mockImplementation(async (cb) => {
+    emitProgress = cb;
+    return () => {};
+  });
+  vi.mocked(api.captureBackup).mockReturnValue(new Promise(() => {}));
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  await waitFor(() => expect(api.onBackupProgress).toHaveBeenCalled());
+  act(() => emitProgress({ done: 2, total: 6, stage: "packages" }));
+  expect(screen.getByText("Leyendo lista de apps… (2 de 6)")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+});
+
+test("en móviles de solo lectura muestra el modo tester y copia una ficha sin número de serie", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  vi.mocked(api.captureBackup).mockResolvedValue({
+    ...summary,
+    serial: "SECRETO-SERIAL-999",
+    brand: "honor",
+    model: "BVL-AN16",
+    market_name: "Magic 7 Pro",
+    writes_allowed: false,
+    profile_match: { kind: "supported", profile_id: "honor-magicos", tested: false },
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Modo tester · Solo lectura")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Copiar ficha para enviar" }));
+  expect(await screen.findByText("Ficha copiada al portapapeles (sin datos personales).")).toBeInTheDocument();
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(copied).toContain("BVL-AN16 (Magic 7 Pro)");
+  expect(copied).toContain("Globbie v");
+  expect(copied).not.toContain("SECRETO-SERIAL-999");
+});
+
+test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece ir directo a Limpieza", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: ["PD2602_A_17.0.1", "PD2602_A_17.0.2"],
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: ["com.vivo.appstore", "com.vivo.browser"],
+    },
+  });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+  expect(await screen.findByText("Actualización del sistema detectada (OTA)")).toBeInTheDocument();
+  expect(screen.getByText("El sistema cambió de versión y se reactivaron 2 apps.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza tras OTA" }));
+  expect(useStore.getState().step).toBe("debloat");
 });

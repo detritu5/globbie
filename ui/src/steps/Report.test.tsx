@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import Report from "./Report";
 import * as api from "../api";
@@ -118,4 +118,47 @@ test("las marcas de los pasos también salen si el informe no está listo", asyn
   vi.mocked(api.finalReport).mockResolvedValue({ ...notReady, steps: { install_apps: "done" } });
   setup();
   expect(await screen.findByRole("list", { name: "Pasos del móvil" })).toHaveTextContent("Instalar apps: hecho");
+});
+
+test("muestra el progreso real del informe al recibir eventos report-progress", async () => {
+  let emitProgress!: (p: api.StepProgress) => void;
+  vi.mocked(api.onReportProgress).mockImplementation(async (cb) => {
+    emitProgress = cb;
+    return () => {};
+  });
+  vi.mocked(api.finalReport).mockReturnValue(new Promise(() => {}));
+  render(<Report />);
+  await waitFor(() => expect(api.onReportProgress).toHaveBeenCalled());
+  act(() => emitProgress({ done: 2, total: 4, stage: "tweaks" }));
+  expect(screen.getByText("Verificando ajustes en el móvil… (2 de 4)")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+});
+
+test("el informe permite copiar y guardar un resumen legible sin datos personales", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  const createObjectURL = vi.fn(() => "blob:globbie-summary");
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, "createObjectURL", { value: createObjectURL, configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: revokeObjectURL, configurable: true });
+  vi.mocked(api.finalReport).mockResolvedValue({
+    ...base,
+    model: "V2602A",
+    disabled: 12,
+    protected: ["com.vivo.appstore"],
+  });
+  render(<Report />);
+  fireEvent.click(await screen.findByRole("button", { name: "Copiar resumen legible" }));
+  expect(await screen.findByText("Resumen copiado al portapapeles (sin datos personales).")).toBeInTheDocument();
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(copied).toContain("V2602A");
+  expect(copied).toContain("com.vivo.appstore");
+
+  fireEvent.click(screen.getByRole("button", { name: "Guardar resumen (.txt)" }));
+  expect(screen.getByText("Resumen descargado (globbie-resumen-V2602A.txt).")).toBeInTheDocument();
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:globbie-summary");
 });

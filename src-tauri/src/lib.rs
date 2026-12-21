@@ -53,6 +53,7 @@ pub fn run() {
             commands::accept_sdk_license,
             commands::install_platform_tools,
             commands::device_state,
+            commands::battery_status,
             commands::capture_backup,
             commands::previous_backup,
             commands::quick_backup,

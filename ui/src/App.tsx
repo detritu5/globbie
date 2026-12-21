@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from "react";
-import { getSettings, onConsoleLine } from "./api";
+import { deviceState, getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
 import Backup from "./steps/Backup";
@@ -37,6 +37,8 @@ import "./theme.css";
 export default function App() {
   const level = useStore((s) => s.level);
   const step = useStore((s) => s.step);
+  const device = useStore((s) => s.device);
+  const writing = useStore((s) => s.writing);
   const lines = useStore((s) => s.console);
   const error = useStore((s) => s.error);
   const historyOpen = useStore((s) => s.historyOpen);
@@ -84,6 +86,36 @@ export default function App() {
       unlisten?.();
     };
   }, []);
+
+  // Si el usuario cambia de móvil conectado con la app abierta (fuera de escrituras), vuelve
+  // a «Conectar el móvil» para no mezclar copias ni historial de dos dispositivos distintos.
+  const activeSerial = device?.serial;
+  useEffect(() => {
+    if (!activeSerial || writing || step === "prepare_pc" || step === "connect") return;
+    let cancelled = false;
+    let checking = false;
+    const poll = async () => {
+      if (cancelled || checking || useStore.getState().writing) return;
+      checking = true;
+      try {
+        const conn = await deviceState();
+        if (cancelled || useStore.getState().writing) return;
+        if (conn?.kind === "ready" && conn.serial !== activeSerial) {
+          useStore.getState().backToConnect();
+          useStore.getState().setError(t("device.swapped", { model: conn.model ?? conn.serial }));
+        }
+      } catch {
+        // Error pasajero de ADB: el paso actual ya lo manejará si hace falta.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeSerial, writing, step]);
 
   return (
     <div className="app">

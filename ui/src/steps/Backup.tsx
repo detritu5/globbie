@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import pkg from "../../package.json";
 import {
   captureBackup,
+  onBackupProgress,
   previousBackup,
   quickBackup,
   type PreviousBackup,
@@ -13,6 +15,7 @@ import {
   type MatchResult,
   type Soc,
   type SnapshotSummary,
+  type StepProgress,
 } from "../api";
 import ExportLogsButton, { exportFileName, exportSessionTo } from "../components/ExportLogsButton";
 import PhoneInfo from "../components/PhoneInfo";
@@ -22,7 +25,7 @@ import { useStore } from "../state/store";
 
 type Phase =
   | { kind: "idle" }
-  | { kind: "working" }
+  | { kind: "working"; progress?: StepProgress }
   /** `progress`: lo que el PC ya tenía guardado de este móvil (para reanudar), si se pudo leer. */
   | { kind: "done"; summary: SnapshotSummary; progress?: DeviceProgress; diff?: SnapshotDiff }
   | { kind: "lost" }
@@ -45,6 +48,22 @@ function profileLabel(m: MatchResult, brand: string): string {
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Ficha corta para testers: solo datos técnicos del modelo, nunca número de serie ni datos personales. */
+export function testerCardText(summary: SnapshotSummary): string {
+  const model = summary.market_name ? `${summary.model} (${summary.market_name})` : summary.model;
+  const lines = [
+    `Globbie v${pkg.version}`,
+    summary.brand ? `Marca: ${capitalize(summary.brand)}` : null,
+    `Modelo: ${model}`,
+    summary.rom_version ? `ROM: ${summary.rom_version}` : null,
+    `Android: ${summary.android_release}`,
+    `SoC: ${socLabel(summary.soc)}`,
+    `Apps: ${summary.package_count} (desactivadas: ${summary.disabled_count}, terceros: ${summary.third_party_count})`,
+    `Perfil: ${summary.profile_name ?? "sin perfil"} (${summary.profile_match.kind})`,
+  ].filter(Boolean);
+  return lines.join("\n");
 }
 
 /** Fecha legible de una copia (RFC 3339). */
@@ -94,6 +113,7 @@ export default function Backup() {
   const level = useStore((s) => s.level);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [exportedTo, setExportedTo] = useState<string | undefined>();
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   // Copia anterior de este móvil: con ella la copia completa es opcional.
   const [previous, setPrevious] = useState<PreviousBackup | null>(null);
 
@@ -115,6 +135,15 @@ export default function Backup() {
   const start = async (quick = false) => {
     setPhase({ kind: "working" });
     setExportedTo(undefined);
+    setCopyState("idle");
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await onBackupProgress((p) =>
+        setPhase((ph) => (ph.kind === "working" ? { ...ph, progress: p } : ph)),
+      );
+    } catch {
+      // Sin barra determinada se sigue igual.
+    }
     try {
       let summary: SnapshotSummary;
       let diff: SnapshotDiff | undefined;
@@ -151,6 +180,8 @@ export default function Backup() {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
       else setPhase({ kind: "failed", detail: msg });
+    } finally {
+      unlisten?.();
     }
   };
 
@@ -160,6 +191,15 @@ export default function Backup() {
       if (dest) setExportedTo(dest);
     } catch (e) {
       useStore.getState().setError(t("error.backup_export", { detail: detail(e) }));
+    }
+  };
+
+  const copyTesterCard = async (summary: SnapshotSummary) => {
+    try {
+      await navigator.clipboard.writeText(testerCardText(summary));
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
     }
   };
 
@@ -183,10 +223,34 @@ export default function Backup() {
             {t("backup.start")}
           </button>
         ))}
-      {working && (
+      {phase.kind === "working" && (
         <>
-          <div role="progressbar" aria-label={t("backup.progress_label")} className="progress indeterminate" />
-          <p className="muted">{t("backup.working")}</p>
+          {phase.progress ? (
+            <>
+              <div
+                role="progressbar"
+                aria-label={t("backup.progress_label")}
+                aria-valuenow={phase.progress.done}
+                aria-valuemin={0}
+                aria-valuemax={phase.progress.total}
+                className="progress"
+              >
+                <span style={{ width: `${Math.round((phase.progress.done / phase.progress.total) * 100)}%` }} />
+              </div>
+              <p className="muted">
+                {t("backup.progress_step", {
+                  stage: t(`backup.stage.${phase.progress.stage}`),
+                  done: phase.progress.done,
+                  total: phase.progress.total,
+                })}
+              </p>
+            </>
+          ) : (
+            <>
+              <div role="progressbar" aria-label={t("backup.progress_label")} className="progress indeterminate" />
+              <p className="muted">{t("backup.working")}</p>
+            </>
+          )}
         </>
       )}
       {phase.kind === "lost" && (
@@ -259,6 +323,32 @@ export default function Backup() {
             </dd>
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
+          {phase.summary.writes_allowed &&
+            phase.diff &&
+            (phase.diff.build_changed || phase.diff.enabled.length > 0) && (
+              <section className="tier-card ota-card">
+                <h3>{t("backup.ota_title")}</h3>
+                <p>
+                  {phase.diff.build_changed && phase.diff.enabled.length > 0
+                    ? t("backup.ota_build_and_apps", { n: phase.diff.enabled.length })
+                    : phase.diff.build_changed
+                      ? t("backup.ota_build_only")
+                      : t("backup.ota_apps_only", { n: phase.diff.enabled.length })}
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const st = useStore.getState();
+                    st.continueAfterBackup(phase.summary);
+                    if (phase.progress) st.applyProgress(phase.progress);
+                    st.openStep("debloat");
+                  }}
+                >
+                  {t("backup.ota_action")}
+                </button>
+              </section>
+            )}
           <PhoneInfo />
           <p className="muted">{t("backup.export_hint")}</p>
           <button type="button" className="primary" onClick={() => void exportZip(phase.summary)}>
@@ -282,7 +372,18 @@ export default function Backup() {
               </button>
             </div>
           ) : (
-            <p className="muted">{t("backup.read_only")}</p>
+            <section className="tier-card tester-card">
+              <h3>{t("backup.tester_title")}</h3>
+              <p className="muted">{t("backup.read_only")}</p>
+              <p>{t("backup.tester_hint")}</p>
+              <div className="tester-actions">
+                <button type="button" onClick={() => void copyTesterCard(phase.summary)}>
+                  {t("backup.tester_copy")}
+                </button>
+                {copyState === "copied" && <span role="status">{t("backup.tester_copied")}</span>}
+                {copyState === "failed" && <span role="alert">{t("backup.tester_copy_failed")}</span>}
+              </div>
+            </section>
           )}
         </>
       )}

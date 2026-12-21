@@ -30,7 +30,7 @@ import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
 import SlideViewer from "../guides/SlideViewer";
 import type { GuideDto } from "../guides/types";
-import { t } from "../i18n/t";
+import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
 import { isAlertStop, useStore } from "../state/store";
@@ -70,6 +70,17 @@ function rowStatus(r: AppRow): string | null {
 
 /** Instalada en el móvil o marcada a mano por el usuario: no se vuelve a instalar. */
 const isDone = (r: AppRow) => r.status === "installed" || r.marked;
+
+type InstallFilter = "all" | "pending" | "installed";
+
+function matchesInstallFilter(r: AppRow, needle: string, filter: InstallFilter): boolean {
+  if (needle && !`${r.name} ${r.id} ${r.packages.join(" ")} ${r.warning ?? ""}`.toLowerCase().includes(needle)) {
+    return false;
+  }
+  if (filter === "pending") return !isDone(r);
+  if (filter === "installed") return isDone(r);
+  return true;
+}
 
 type PlayState = "idle" | "polling" | "installed" | "timeout";
 
@@ -171,6 +182,8 @@ export default function InstallApps() {
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [forceAsk, setForceAsk] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<InstallFilter>("all");
   const lastStop = useStore((s) => s.lastStop);
   const mounted = useRef(true);
 
@@ -481,6 +494,47 @@ export default function InstallApps() {
 
   const official = keyboards.find((k) => k.official);
   const keyboardRows = novato && official ? [official] : keyboards;
+  const needle = query.trim().toLowerCase();
+  const filtering = needle.length > 0 || filter !== "all";
+  const visibleGithub = github.filter((r) => matchesInstallFilter(r, needle, filter));
+  const visibleOptional = otherOptional.filter((r) => matchesInstallFilter(r, needle, filter));
+  const visibleRecorders = recorders.filter((r) => matchesInstallFilter(r, needle, filter));
+  const showTools = !filtering || visibleGithub.length > 0;
+  const showOptional =
+    !novato && optional.length > 0 && (!filtering || visibleOptional.length > 0 || visibleRecorders.length > 0);
+  const noMatches = filtering && !showTools && !showOptional;
+  const visibleIds = new Set([
+    ...visibleGithub.map((r) => r.id),
+    ...visibleOptional.map((r) => r.id),
+    ...visibleRecorders.map((r) => r.id),
+  ]);
+  const hiddenSelected = ids.filter((id) => !visibleIds.has(id)).length;
+  const clearFilter = () => {
+    setQuery("");
+    setFilter("all");
+  };
+  const installLabel = busy
+    ? t("install.installing")
+    : ids.length > 0
+      ? plural("install.button_count", ids.length)
+      : t("install.button");
+  const installControls = (
+    <>
+      {hiddenSelected > 0 && (
+        <div role="status" className="filter-hidden-warn">
+          <span>{plural("install.hidden_selected", hiddenSelected)}</span>
+          <button type="button" onClick={clearFilter}>
+            {t("install.filter_clear")}
+          </button>
+        </div>
+      )}
+      <p className="muted">{t("install.notice")}</p>
+      <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
+        {installLabel}
+      </button>
+      {installError && <p role="alert" className="blocked-msg">{installError}</p>}
+    </>
+  );
 
   return (
     <div className="install-apps">
@@ -494,70 +548,104 @@ export default function InstallApps() {
         />
       )}
       <RestoreResult restore={restore} alerted={alerted} />
-      <section className="tier-card">
-        <h3>{t("install.tools")}</h3>
-        <p className="muted">{t("install.tools_intro")}</p>
-        <ul className="plan-rows">
-          {github.map((r) => {
-            const done = rowStatus(r);
-            const res = results[r.id];
-            const prog = progress[r.id];
-            return (
-              <li key={r.id} className="plan-row">
-                <div className="plan-main">
-                  <label className="toggle">
-                    <input
-                      type="checkbox"
-                      aria-label={r.name}
-                      checked={isDone(r) ? false : checked.has(r.id)}
-                      disabled={novato || busy || isDone(r)}
-                      onChange={() => toggle(r.id)}
-                    />
-                    <strong>{r.name}</strong>
-                  </label>
-                  {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
-                  {res && <p className={res.kind === "installed" || res.kind === "already_installed" ? "muted" : "blocked-msg"}>{res.message}</p>}
-                </div>
-                {done && <span className="tag">{done}</span>}
-                {markButton(r)}
-              </li>
-            );
-          })}
-        </ul>
-        <p className="muted">{t("install.notice")}</p>
-        <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
-          {busy ? t("install.installing") : t("install.button")}
-        </button>
-        {installError && <p role="alert" className="blocked-msg">{installError}</p>}
-      </section>
+      {(github.length > 0 || (!novato && optional.length > 0)) && (
+        <div className="filter-bar">
+          <input
+            type="search"
+            className="filter-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("install.search_placeholder")}
+            aria-label={t("install.search_aria")}
+          />
+          <div className="filter-chips" role="group" aria-label={t("install.search_aria")}>
+            {(["all", "pending", "installed"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="filter-chip"
+                aria-pressed={filter === kind}
+                onClick={() => setFilter(kind)}
+              >
+                {t(`install.filter_${kind}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {noMatches && (
+        <div className="filter-empty">
+          <span className="muted">{t("install.filter_empty")}</span>
+          <button type="button" onClick={clearFilter}>
+            {t("install.filter_clear")}
+          </button>
+        </div>
+      )}
+      {showTools && (
+        <section className="tier-card">
+          <h3>{t("install.tools")}</h3>
+          <p className="muted">{t("install.tools_intro")}</p>
+          <ul className="plan-rows">
+            {visibleGithub.map((r) => {
+              const done = rowStatus(r);
+              const res = results[r.id];
+              const prog = progress[r.id];
+              return (
+                <li key={r.id} className="plan-row">
+                  <div className="plan-main">
+                    <label className="toggle">
+                      <input
+                        type="checkbox"
+                        aria-label={r.name}
+                        checked={isDone(r) ? false : checked.has(r.id)}
+                        disabled={novato || busy || isDone(r)}
+                        onChange={() => toggle(r.id)}
+                      />
+                      <strong>{r.name}</strong>
+                    </label>
+                    {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
+                    {res && <p className={res.kind === "installed" || res.kind === "already_installed" ? "muted" : "blocked-msg"}>{res.message}</p>}
+                  </div>
+                  {done && <span className="tag">{done}</span>}
+                  {markButton(r)}
+                </li>
+              );
+            })}
+          </ul>
+          {installControls}
+        </section>
+      )}
+      {!showTools && <div className="tier-card">{installControls}</div>}
 
-      {!novato && optional.length > 0 && (
+      {showOptional && (
         <section className="tier-card">
           <h3>{t("install.optional")}</h3>
           <p className="muted">{t("install.optional_intro")}</p>
-          <ul className="plan-rows">
-            {otherOptional.map((r) => (
-              <li key={r.id} className="plan-row">
-                <div className="plan-main">
-                  <label className="toggle">
-                    <input
-                      type="checkbox"
-                      aria-label={r.name}
-                      checked={isDone(r) ? false : checked.has(r.id)}
-                      disabled={busy || isDone(r)}
-                      onChange={() => toggle(r.id)}
-                    />
-                    <strong>{r.name}</strong>
-                  </label>
-                  {r.warning && <p className="muted">{r.warning}</p>}
-                  {results[r.id] && <p className="muted">{results[r.id].message}</p>}
-                </div>
-                {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
-                {markButton(r)}
-              </li>
-            ))}
-          </ul>
-          {recorders.length > 0 && (
+          {visibleOptional.length > 0 && (
+            <ul className="plan-rows">
+              {visibleOptional.map((r) => (
+                <li key={r.id} className="plan-row">
+                  <div className="plan-main">
+                    <label className="toggle">
+                      <input
+                        type="checkbox"
+                        aria-label={r.name}
+                        checked={isDone(r) ? false : checked.has(r.id)}
+                        disabled={busy || isDone(r)}
+                        onChange={() => toggle(r.id)}
+                      />
+                      <strong>{r.name}</strong>
+                    </label>
+                    {r.warning && <p className="muted">{r.warning}</p>}
+                    {results[r.id] && <p className="muted">{results[r.id].message}</p>}
+                  </div>
+                  {rowStatus(r) && <span className="tag">{rowStatus(r)}</span>}
+                  {markButton(r)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {visibleRecorders.length > 0 && (
             <fieldset disabled={busy}>
               <legend>{t("install.recorder")}</legend>
               <label className="toggle">
@@ -573,7 +661,7 @@ export default function InstallApps() {
                 />
                 {t("install.recorder_none")}
               </label>
-              {recorders.map((r) => (
+              {visibleRecorders.map((r) => (
                 <label key={r.id} className="toggle">
                   <input
                     type="radio"
