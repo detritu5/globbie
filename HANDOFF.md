@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque4-filtros-instalar-y-capturas`.
+- Última actualización: **21 dic 2026**, Claude, rama `claude/project-thread-irhnia`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -29,13 +29,11 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
 | #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
 | #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
-| #8 | `antigravity/vivo-report-layer3` | rama de la PR 1 (antes la de la PR 7) | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en el Vivo | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
+| #8 | `antigravity/vivo-report-layer3` | rama de la PR 1 (antes la de la PR 7) | **Fusionada** en la rama de la PR 1 (21 dic); probada en el Vivo el 21 dic, paso 9 en PASS | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
 | #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
-| — | `antigravity/bloque1a-filtros-y-cambio-movil` | rama de la PR 1 | Subida, pendiente de PR y revisión de Detri | Bloque 1A (interfaz): buscador y filtros en Limpieza e Historial + detección en caliente de cambio de móvil conectado |
-| — | `antigravity/bloque1b-bateria-y-progreso` | `antigravity/bloque1a-filtros-y-cambio-movil` | Subida, pendiente de PR y revisión de Detri | Bloque 1B (núcleo + interfaz): batería en la tarjeta lateral con aviso <30% y progreso real `X de N` en Copia e Informe |
-| — | `antigravity/bloque2-modo-tester` | `antigravity/bloque1b-bateria-y-progreso` | Subida, pendiente de PR y revisión de Detri | Bloque 2 (interfaz): modo tester con ficha copiable sin datos personales en paso 3 y versión visible en barra lateral |
-| — | `antigravity/bloque3-post-ota-y-resumen` | `antigravity/bloque2-modo-tester` | Subida, pendiente de PR y revisión de Detri | Bloque 3 (interfaz): tarjeta post-OTA con salto directo a Limpieza en paso 3 y resumen legible (copiar y `.txt`) en paso 9 |
-| — | `antigravity/bloque4-filtros-instalar-y-capturas` | `antigravity/bloque3-post-ota-y-resumen` | Subida, pendiente de PR y revisión de Detri | Bloque 4 (interfaz + docs): buscador y filtros en Instalar apps (ocultando tarjetas vacías, botón con recuento «Instalar N apps» y aviso si hay marcadas ocultas) + guía `docs/capturas/README.md` |
+| #9 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | `AGENTS.md` alineado con este archivo y una prueba de la capa 3 |
+| #11 | `antigravity/bloque4-filtros-instalar-y-capturas` (incluye las ramas de los bloques 1A, 1B, 2 y 3) | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en un móvil | Bloques 1A–4: filtros en Limpieza, Historial e Instalar apps, aviso al cambiar de móvil, batería y progreso real, modo tester, post-OTA, resumen legible y guía `docs/capturas/README.md` |
+| (esta) | `claude/project-thread-irhnia` | rama de la PR 1 | En revisión de Detri | Tres arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -50,8 +48,8 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 - **Hito 1, solo lectura:** hecho y probado con el Samsung A57 (SM-A576B) y el Vivo X500 Pro Max (V2602A).
 - **Hito 2, limpieza con verificador, historial y restaurar:** hecho. Primera limpieza real en el
   Vivo (14 dic): 72 desactivadas, 21 protegidas, sin cuelgues.
-- **Hito 3, Vivo pasos 4 a 9:** hecho en código. Falta la pasada real completa con
-  `docs/pruebas/hito3-vivo.md`.
+- **Hito 3, Vivo pasos 4 a 9:** hecho. Prueba real en el Vivo el 21 dic (antes de las PR 10 y 11):
+  informe en PASS, 85 desactivadas, 10 desinstaladas desde el móvil, 25 protegidas, sin cuelgues.
 - **16-18 dic (sin probar por Detri):** paso 5 por marca (congelar el verificador de cada marca y
   cortar internet al instalador del sistema por ADB); paso 6 ya no se bloquea por los appops que
   OriginOS 7 acepta pero no guarda; navegación libre a los pasos 4-8 tras la copia con «Continuar
@@ -77,8 +75,8 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
    anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
    de la CI de la rama de la PR 1, caduca a los 90 días); nada de Drive ni repos públicos. PR 7
    fusionada el 21 dic: falta repartirlo.
-2. **Pruebas de Detri con móviles reales:** hito 3 en el Vivo; PR 4 (Ajustes); cambios del 16-18
-   dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
+2. **Pruebas de Detri con móviles reales:** PR 10 y 11 en el Vivo (hito 3 ya probado el 21 dic);
+   PR 4 (Ajustes); cambios del 16-18 dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
 3. **Con copias de testers de Honor u OPPO:** confirmar `models` y `rom_pattern`, si guardan los 3
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
@@ -86,7 +84,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 4. ~~Opcional: marcar en el perfil de Vivo los appops que OriginOS ignora, para que la capa 3 no los
    intente en cada limpieza.~~ **Hecho en la PR 8** (`antigravity/vivo-report-layer3`), junto con el
    desbloqueo del informe final (paso 9) para fallos rechazados por la ROM, superados o ya
-   verificados en vivo. Fusionada el 21 dic; falta la prueba real de Detri.
+   verificados en vivo. Fusionada y probada en el Vivo el 21 dic.
 5. Repetir las capturas de `docs/capturas/` (salen sin logo y con el tema antiguo).
 6. Pendientes menores: cuerpo de la PR 1 y
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
@@ -160,6 +158,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Claude | `claude/project-thread-irhnia` | Revisada la PR 11 ya fusionada y corregidos tres fallos de interfaz: Limpieza avisa de las marcadas que oculta el filtro (también al confirmar), el aviso y la casilla de CallVault siguen a la vista aunque el filtro la esconda, y la tarjeta post-OTA solo habla de actualización si cambió la versión (252 pruebas de interfaz + `build` en verde; Rust sin cambios) | Revisión de Detri |
 | 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Correcciones en Instalar apps: el botón muestra «Instalar N apps», avisa con «N marcadas ocultas por el filtro» + botón para limpiar filtro, oculta tarjetas vacías («Herramientas» y «Apps opcionales») y refuerza las pruebas (248 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |
 | 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Bloque 4: buscador y chips de filtro en Instalar apps (`InstallApps.tsx`) y guía `docs/capturas/README.md` para regenerar las 6 capturas con el logo y temas actuales (247 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |
 | 2026-12-21 | Antigravity | `antigravity/bloque3-post-ota-y-resumen` | Bloque 3 (Enfoque A): aviso post-OTA en lectura rápida con acceso directo a Limpieza y botones de copiar/descargar resumen legible (`.txt`) sin datos personales en el Informe (246 pruebas de interfaz + `build` en verde) | Revisión de Detri y seguir con el Bloque 4 (catálogo ampliado de utilidades y capturas de `docs/capturas/`) |

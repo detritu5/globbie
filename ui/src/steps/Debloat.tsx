@@ -165,29 +165,42 @@ function matchesDebloatQuery(it: PlanItem, needle: string): boolean {
   return hay.includes(needle);
 }
 
+function matchesDebloatFilter(
+  it: PlanItem,
+  needle: string,
+  filter: DebloatFilter,
+  selected: Set<string>,
+): boolean {
+  if (!matchesDebloatQuery(it, needle)) return false;
+  if (filter === "selected") return it.status.kind === "proposed" && selected.has(it.package);
+  if (filter === "blocked") return it.status.kind === "blocked";
+  return true;
+}
+
 function Review({
   plan,
   level,
   selected,
   toggle,
+  query,
+  setQuery,
+  filter,
+  setFilter,
 }: {
   plan: DebloatPlan;
   level: Level;
   selected: Set<string>;
   toggle: (pkg: string) => void;
+  query: string;
+  setQuery: (query: string) => void;
+  filter: DebloatFilter;
+  setFilter: (filter: DebloatFilter) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<DebloatFilter>("all");
   const items = visible(plan.items, level);
   const needle = query.trim().toLowerCase();
   const filtering = needle.length > 0 || filter !== "all";
 
-  const matchesFilter = (it: PlanItem) => {
-    if (!matchesDebloatQuery(it, needle)) return false;
-    if (filter === "selected") return it.status.kind === "proposed" && selected.has(it.package);
-    if (filter === "blocked") return it.status.kind === "blocked";
-    return true;
-  };
+  const matchesFilter = (it: PlanItem) => matchesDebloatFilter(it, needle, filter, selected);
 
   const tiers = TIERS.filter((tier) => level !== "novato" || tier < 3)
     .map((tier) => {
@@ -354,6 +367,8 @@ export default function Debloat() {
     useStore.getState().lastStop ? { kind: "stopped" } : { kind: "loading" },
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<DebloatFilter>("all");
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [phoneResults, setPhoneResults] = useState<Map<string, ItemResult>>(new Map());
   const [phoneRunning, setPhoneRunning] = useState(false);
@@ -363,8 +378,14 @@ export default function Debloat() {
   const busy = useRef(false);
   const loadId = useRef(0);
 
+  const clearFilter = () => {
+    setQuery("");
+    setFilter("all");
+  };
+
   const load = async (notice?: string) => {
     const id = ++loadId.current;
+    clearFilter();
     setPhase({ kind: "loading" });
     try {
       const plan = await debloatPlan();
@@ -409,6 +430,15 @@ export default function Debloat() {
     visible(plan.items, level)
       .filter((it) => it.status.kind === "proposed" && selected.has(it.package))
       .map((it) => it.package);
+
+  /** Marcadas que el filtro no deja ver y que se quitarían igual al aplicar. */
+  const hiddenChosen = (plan: DebloatPlan) => {
+    const packages = new Set(chosen(plan));
+    const needle = query.trim().toLowerCase();
+    return plan.items.filter(
+      (it) => packages.has(it.package) && !matchesDebloatFilter(it, needle, filter, selected),
+    ).length;
+  };
 
   const apply = async (plan: DebloatPlan) => {
     if (busy.current) return;
@@ -558,8 +588,25 @@ export default function Debloat() {
               {phase.notice}
             </p>
           )}
-          <Review plan={phase.plan} level={level} selected={selected} toggle={toggle} />
+          <Review
+            plan={phase.plan}
+            level={level}
+            selected={selected}
+            toggle={toggle}
+            query={query}
+            setQuery={setQuery}
+            filter={filter}
+            setFilter={setFilter}
+          />
           <div className="debloat-actions">
+            {hiddenChosen(phase.plan) > 0 && (
+              <div role="status" className="filter-hidden-warn">
+                <span>{plural("debloat.hidden_selected", hiddenChosen(phase.plan))}</span>
+                <button type="button" onClick={clearFilter}>
+                  {t("debloat.filter_clear")}
+                </button>
+              </div>
+            )}
             {chosen(phase.plan).length === 0 && <p className="muted">{t("debloat.nothing")}</p>}
             {phase.kind === "review" ? (
               <>
