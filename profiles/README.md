@@ -80,6 +80,11 @@ En `system_settings_flags.json` del perfil:
 - `installer_network_block`: apps a las que cortar internet cuando la marca no deja congelar
   su verificador (Vivo: `com.android.packageinstaller`, cuyo escaneo va dentro de i Manager;
   Honor: `com.hihonor.packageinstaller`, que no se puede quitar).
+- `layer3_appops_refused_by_rom`: operaciones de AppOps (`RUN_IN_BACKGROUND`,
+  `RUN_ANY_IN_BACKGROUND`) que la capa del fabricante acepta sin guardar en la capa 3 de la
+  limpieza (`ignore` sobre apps protegidas, visto en el Vivo X500 Pro Max con OriginOS 7).
+  Si una operación aparece aquí, la capa 3 la omite sin mandarla por ADB y el informe final
+  no se bloquea por sus fallos anteriores en el historial.
 - El instalador del sistema (`com.android.packageinstaller`) nunca va en
   `installer_verifier_freeze`: en Vivo congelarlo deja el móvil sin arrancar y además es el que
   abre la ventana de desinstalar del paso 6.

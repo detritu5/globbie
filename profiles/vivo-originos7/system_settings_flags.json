@@ -2,7 +2,8 @@
   "meta": {
     "schema_version": "2.0",
     "description": "Flags seguros de Android 17 / OriginOS 7 para bypass del verificador de paquetes y politicas PEM/Doze.",
-    "refused_by_rom_note": "16 dic 2026, Vivo X500 Pro Max real (V2602A, PD2602C_A_17.0.16.3.W10): los 3 settings put salen con codigo 0 pero al releer siguen en null, y pm disable-user com.vivo.appfilter da 'Cannot disable ... no root permission'. Marcados refused_by_rom: el paso 5 no los intenta y guia con ShizuWall + InstallerX."
+    "refused_by_rom_note": "16 dic 2026, Vivo X500 Pro Max real (V2602A, PD2602C_A_17.0.16.3.W10): los 3 settings put salen con codigo 0 pero al releer siguen en null, y pm disable-user com.vivo.appfilter da 'Cannot disable ... no root permission'. Marcados refused_by_rom: el paso 5 no los intenta y guia con ShizuWall + InstallerX.",
+    "layer3_refused_by_rom_note": "18 dic 2026, Vivo X500 Pro Max real (V2602A, PD2602C_A_17.0.16.5.W10): OriginOS 7 acepta cmd appops set <pkg> RUN_IN_BACKGROUND/RUN_ANY_IN_BACKGROUND ignore con codigo 0 en apps protegidas del sistema, pero no guarda el cambio. Marcadas en layer3_appops_refused_by_rom para que la capa 3 no las intente en cada limpieza."
   },
   "installer_bypass_flags": [
     {
@@ -47,6 +48,10 @@
       "name": "el instalador de paquetes del sistema",
       "why": "En OriginOS el escaneo del instalador va dentro de i Manager (intocable). Sin internet no hace el escaneo en la nube ni pide la huella. Solo se corta la red (cmd connectivity, cadena 3): el paquete no se toca y Android lo deshace al reiniciar."
     }
+  ],
+  "layer3_appops_refused_by_rom": [
+    "RUN_IN_BACKGROUND",
+    "RUN_ANY_IN_BACKGROUND"
   ],
   "pem_notification_whitelist_templates": [
     "adb shell dumpsys deviceidle whitelist +{pkg}",

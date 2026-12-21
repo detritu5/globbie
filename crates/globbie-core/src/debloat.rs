@@ -700,8 +700,13 @@ pub fn apply_debloat(
     }
 
     // Capa 3: lo que el sistema no deja quitar ni desactivar, al menos sin segundo plano.
-    // Nunca un intocable, y solo paquetes con acción en los Tier 1 a 3.
+    // Nunca un intocable, y solo paquetes con acción en los Tier 1 a 3. Si la ROM ignora una
+    // operación sin root (`layer3_appops_refused_by_rom`), ni se intenta.
     let untouchable = ctx.profile.all_untouchable();
+    let layer3_ops: Vec<AppOp> = [AppOp::RunInBackground, AppOp::RunAnyInBackground]
+        .into_iter()
+        .filter(|op| !ctx.profile.layer3_op_refused(*op))
+        .collect();
     let layer3: Vec<Tweak> = outcome
         .results
         .iter()
@@ -712,7 +717,7 @@ pub fn apply_debloat(
                 && policy_action(ctx.profile, p).is_some()
         })
         .flat_map(|(p, _)| {
-            [AppOp::RunInBackground, AppOp::RunAnyInBackground].map(|op| Tweak::AppOp {
+            layer3_ops.iter().copied().map(move |op| Tweak::AppOp {
                 package: p.clone(),
                 op,
                 mode: AppOpMode::Ignore,

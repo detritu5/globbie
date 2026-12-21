@@ -487,7 +487,9 @@ mod tests {
     }
 
     fn protected_env() -> Env {
-        let env = Env::x500();
+        let mut env = Env::x500();
+        // Como si la ROM aceptase capa 3: así se prueba el mecanismo para otros perfiles.
+        env.profile.settings.layer3_appops_refused_by_rom.clear();
         for p in ["com.vivo.globalsearch", "com.vivo.magazine"] {
             env.sim.refuse(
                 p,
@@ -547,6 +549,58 @@ mod tests {
                 2
             ]
         );
+    }
+
+    #[test]
+    fn layer3_skips_ops_refused_by_originos7() {
+        // Con el perfil real de Vivo, OriginOS 7 ignora ambos appops de capa 3: no se intentan,
+        // no dejan `TweakStatus::Failed` en el historial y `layer3` queda en `None`.
+        let env = Env::x500();
+        env.sim.refuse(
+            "com.vivo.globalsearch",
+            VERB_UNINSTALL,
+            "Failure [DELETE_FAILED_INTERNAL_ERROR]\n",
+        );
+        env.sim.refuse(
+            "com.vivo.globalsearch",
+            VERB_DISABLE,
+            "Exception: no root permission\n",
+        );
+        let out = debloat(&env, &["com.vivo.globalsearch"]);
+        assert!(matches!(out.results[0].1, ItemResult::Protected(_)));
+        assert!(out.layer3.is_none());
+        assert_eq!(out.stopped, None);
+        assert!(
+            env.sim.writes().iter().all(|w| !w.contains("appops")),
+            "{:?}",
+            env.sim.writes()
+        );
+        assert!(env.journal().tweaks().is_empty());
+    }
+
+    #[test]
+    fn layer3_skips_only_the_refused_op() {
+        let mut env = protected_env();
+        env.profile.settings.layer3_appops_refused_by_rom = vec![AppOp::RunInBackground];
+        let out = debloat(&env, &["com.vivo.globalsearch"]);
+        let l3 = out.layer3.expect("solo queda la otra op");
+        assert_eq!(l3.results.len(), 1);
+        assert!(matches!(
+            &l3.results[0],
+            (
+                Tweak::AppOp {
+                    package,
+                    op: AppOp::RunAnyInBackground,
+                    mode: AppOpMode::Ignore,
+                },
+                TweakResult::Applied,
+            ) if package == "com.vivo.globalsearch"
+        ));
+        assert!(env
+            .sim
+            .writes()
+            .iter()
+            .all(|w| !w.contains("RUN_IN_BACKGROUND")));
     }
 
     #[test]

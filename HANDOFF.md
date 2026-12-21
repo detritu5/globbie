@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Claude, rama `claude/project-thread-4vslvn`.
+- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/vivo-report-layer3`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -29,6 +29,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
 | #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
 | #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador, lista para revisar: ya lleva la rama de la PR 1 (con las PR 4, 5 y 6) y los 5 textos en `en.json` | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
+| #8 | `antigravity/vivo-report-layer3` | rama de la PR 7 (`claude/project-thread-g0pq75`) | Borrador, lista para revisar | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
 
 - 21 dic: las PR 4, 5 y 6 se fusionaron en la rama de la PR 1, como pidió Detri. Juntas pasan las
   pruebas (412 del núcleo y 237 de la interfaz). Sus ramas ya no se usan.
@@ -74,8 +75,10 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 3. **Con copias de testers de Honor u OPPO:** confirmar `models` y `rom_pattern`, si guardan los 3
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
    permitir escrituras.
-4. Opcional: marcar en el perfil de Vivo los appops que OriginOS ignora, para que la capa 3 no los
-   intente en cada limpieza.
+4. ~~Opcional: marcar en el perfil de Vivo los appops que OriginOS ignora, para que la capa 3 no los
+   intente en cada limpieza.~~ **Hecho en la PR 8** (`antigravity/vivo-report-layer3`), junto con el
+   desbloqueo del informe final (paso 9) para fallos rechazados por la ROM, superados o ya
+   verificados en vivo. Pendiente de revisión y prueba real de Detri.
 5. Repetir las capturas de `docs/capturas/` (salen sin logo y con el tema antiguo).
 6. Pendientes menores: cuerpo de la PR 1 y
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
@@ -149,6 +152,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Antigravity | `antigravity/vivo-report-layer3` | Marcados en `vivo-originos7` los `appops` de capa 3 que OriginOS 7 ignora (`layer3_appops_refused_by_rom`) para omitirlos en limpieza; arreglado el paso 9 (`report.rs`) para no bloquear por ajustes rechazados por la ROM, superados o ya verificados en vivo (PR 8, basada en PR 7) | Revisión de Detri de la PR 7 y la PR 8 y pasada real en el Vivo |
 | 2026-12-21 | Claude | `claude/project-thread-g0pq75` | Fusionada la rama de la PR 1 en la PR 7 y traducidos al inglés los 5 textos de exportar | Revisión de Detri de la PR 7 |
 | 2026-12-21 | Claude | `claude/project-thread-4vslvn` | Fusionadas las PR 4, 5 y 6 en la rama de la PR 1 (decisión de Detri) | PR 7 pendiente (5 textos de `en.json`); Antigravity ya puede abrir la rama de la PR 1 |
 | 2026-12-19 | Claude | `claude/project-thread-g0pq75` | Exportar sin datos personales y guía para testers (PR 7) | Cómo repartir el instalador; traducir 5 textos en `en.json` si se fusiona la PR 4 |

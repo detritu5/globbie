@@ -171,6 +171,11 @@ pub struct SettingsFlags {
     /// Dónde lee la app el inicio automático y el asociado de la capa de la marca (OriginOS).
     #[serde(default)]
     pub autostart: Option<crate::autostart::AutostartProviders>,
+    /// Operaciones de AppOps de la capa 3 de limpieza (`ignore`) que la capa del fabricante
+    /// acepta pero no guarda sin root (comprobado en un móvil real): la limpieza no las intenta
+    /// y el informe final no bloquea por sus fallos anteriores en el historial.
+    #[serde(default)]
+    pub layer3_appops_refused_by_rom: Vec<crate::adb::AppOp>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,6 +291,11 @@ impl Profile {
     /// Un perfil sin modelos confirmados no puede habilitar escrituras.
     pub fn allows_writes(&self) -> bool {
         !self.match_rules.models.is_empty()
+    }
+
+    /// ¿La ROM ignora esta operación de AppOps en la capa 3 de la limpieza?
+    pub fn layer3_op_refused(&self, op: crate::adb::AppOp) -> bool {
+        self.settings.layer3_appops_refused_by_rom.contains(&op)
     }
 }
 
@@ -1642,9 +1652,21 @@ mod tests {
             .installer_verifier_freeze
             .iter()
             .all(|f| f.refused_by_rom));
+        assert!(vivo.layer3_op_refused(crate::adb::AppOp::RunInBackground));
+        assert!(vivo.layer3_op_refused(crate::adb::AppOp::RunAnyInBackground));
+        assert!(!vivo.layer3_op_refused(crate::adb::AppOp::WakeLock));
         assert!(vivo.has_installer_step());
         let samsung = bundled("samsung-oneui");
         assert!(samsung.installer_bypass_guides.is_empty());
         assert!(!samsung.has_installer_step());
+        for other in ["samsung-oneui", "honor-magicos", "oppo-coloros"] {
+            assert!(
+                bundled(other)
+                    .settings
+                    .layer3_appops_refused_by_rom
+                    .is_empty(),
+                "{other}"
+            );
+        }
     }
 }
