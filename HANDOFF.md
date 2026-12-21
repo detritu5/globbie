@@ -1,0 +1,158 @@
+# HANDOFF · Globbie
+
+Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y **Antigravity**
+(en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
+lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
+
+- Última actualización: **21 dic 2026**, Claude, rama `claude/project-thread-4vslvn`.
+- Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
+  `CLAUDE.md`).
+
+## 1. Qué es Globbie
+
+App de escritorio para Windows (Tauri 2: núcleo Rust + React) que «globaliza» por ADB un móvil
+Android con ROM china, sin root, sin cambiar la ROM y con todo reversible. Asistente de 9 pasos
+para novatos: preparar el PC, conectar, copia, instalar apps, quitar el bloqueo del instalador,
+limpieza, notificaciones, ajustes en el móvil e informe. Tres niveles (Novato, Intermedio,
+Avanzado) con las mismas reglas de seguridad. Primero Vivo (OriginOS 7); también Samsung (One UI)
+como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
+
+Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md`
+→ `profiles/README.md` (qué hace cada acción y cómo se deshace).
+
+## 2. Estado de ramas y PR (21 dic 2026)
+
+| PR | Rama | Base | Estado | Contenido |
+| :--- | :--- | :--- | :--- | :--- |
+| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
+| #4 | `claude/project-thread-9bepni` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
+| #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
+| #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
+| #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
+
+- 21 dic: las PR 4, 5 y 6 se fusionaron en la rama de la PR 1, como pidió Detri. Juntas pasan las
+  pruebas (412 del núcleo y 237 de la interfaz). Sus ramas ya no se usan.
+- **Ojo con la PR 7:** cambia 5 textos de `es.json` (`backup.export_hint`, `backup.exported`,
+  `export_logs.hint`, `export_logs.done`, `report.export_hint`). La rama de la PR 1 ya tiene
+  `en.json` (PR 4) y una prueba que exige las mismas claves y variables: antes de fusionar la 7 hay
+  que traducir esos 5 en `en.json`.
+- Ramas viejas ya fusionadas en la de la PR 1, no usar: `claude/project-thread-qjl7hg` (PR 2,
+  README) y `claude/project-thread-wmfcc4` (PR 3, logo).
+- `main` solo tiene el README inicial.
+
+### Hitos
+
+- **Hito 1, solo lectura:** hecho y probado con el Samsung A57 (SM-A576B) y el Vivo X500 Pro Max (V2602A).
+- **Hito 2, limpieza con verificador, historial y restaurar:** hecho. Primera limpieza real en el
+  Vivo (14 dic): 72 desactivadas, 21 protegidas, sin cuelgues.
+- **Hito 3, Vivo pasos 4 a 9:** hecho en código. Falta la pasada real completa con
+  `docs/pruebas/hito3-vivo.md`.
+- **16-18 dic (sin probar por Detri):** paso 5 por marca (congelar el verificador de cada marca y
+  cortar internet al instalador del sistema por ADB); paso 6 ya no se bloquea por los appops que
+  OriginOS 7 acepta pero no guarda; navegación libre a los pasos 4-8 tras la copia con «Continuar
+  igualmente»; ficha completa del móvil; copia opcional con lectura rápida si ya hay una; perfil
+  elegido solo por marca y modelo.
+
+### Lo que se sabe de los móviles reales
+
+- **Vivo X500 Pro Max** (V2602A, OriginOS 7, Android 17, MT6995): `pm uninstall` de apps del
+  sistema falla sin root (se desactivan en su lugar); 21 apps ni se dejan desactivar (capa 3 con
+  appops). Las 44 apps chinas de `/data/preload` y 13 de `/system/custom` se quitan abriendo la
+  ventana de desinstalar de Android (`UNINSTALL_ON_PHONE`). OriginOS ignora los ajustes del
+  verificador y no deja congelar `com.vivo.appfilter`: el paso 5 corta internet al instalador y
+  guía con ShizuWall + InstallerX. El inicio automático se lee sin root.
+- **Samsung A57** (One UI 9, Android 17): el instalador real es `com.google.android.packageinstaller`.
+- **Honor y OPPO:** Detri no tiene ninguno. Los perfiles se quedan en solo lectura hasta que un
+  tester envíe una copia.
+
+## 3. Pendientes, por prioridad
+
+1. **Versión para testers** (PR 7). Decisión de Detri (19 dic): los testers **solo hacen la
+   copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar. El exportar
+   anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
+   de la CI de la PR 7, caduca a los 90 días); nada de Drive ni repos públicos. Falta fusionar la
+   PR 7 (con los 5 textos de `en.json`).
+2. **Pruebas de Detri con móviles reales:** hito 3 en el Vivo; PR 4 (Ajustes); cambios del 16-18
+   dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
+   el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
+3. **Con copias de testers de Honor u OPPO:** confirmar `models` y `rom_pattern`, si guardan los 3
+   ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
+   permitir escrituras.
+4. Opcional: marcar en el perfil de Vivo los appops que OriginOS ignora, para que la capa 3 no los
+   intente en cada limpieza.
+5. Repetir las capturas de `docs/capturas/` (salen sin logo y con el tema antiguo).
+6. Pendientes menores: cuerpo de la PR 1 y
+   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
+7. Sin decidir: licencia (hoy todos los derechos reservados) y la siguiente marca (Xiaomi/HyperOS
+   o realme).
+
+## 4. Protocolo de turnos
+
+**Empezar un turno**
+
+1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
+2. Lee este archivo y `AGENTS.md`.
+3. Elige la base:
+   - Por defecto, la rama de integración `claude/project-thread-iuc0cy`.
+   - Si la PR del turno anterior aún no está fusionada, parte de **su rama** para no perder trabajo.
+   - Si la tarea depende de la PR 4 o la 5 sin fusionar, parte de esa rama o pide a Detri que la
+     fusione antes.
+4. Crea tu rama: `git switch -c antigravity/<tema> origin/<base>` (Claude usa la rama que le
+   asigna su sesión).
+
+**Durante el turno**
+
+- Commits pequeños, en español, con las pruebas en verde.
+- No toques las ramas de otros ni la de integración.
+- Si algo choca con una regla de `AGENTS.md`, para y pregunta a Detri.
+
+**Terminar el turno** (también si se acaba la cuota a medias)
+
+1. Commit y `git push -u origin <tu-rama>`. Nada se queda solo en local: el siguiente agente solo
+   ve lo que está en GitHub.
+2. Actualiza este archivo: tabla de la sección 2, pendientes de la 3 y una fila nueva **arriba** en
+   la sección 6. Si lo dejas a medias, di exactamente dónde y qué falta.
+3. Abre una PR en borrador contra la base que usaste (o deja la rama subida y dile su nombre a
+   Detri).
+
+**Cambio de herramienta**
+
+- De Claude a Antigravity: Detri abre el repo en Antigravity y le pide seguir según `HANDOFF.md`.
+- De Antigravity a Claude: Detri dice en el chat del proyecto «vuelvo de Antigravity, su rama es
+  `antigravity/<tema>`». Claude hace `fetch`, lee este archivo y continúa desde esa rama.
+- Solo Detri fusiona PR. Antes de cambiar de herramienta conviene fusionar lo que esté bueno, así
+  el siguiente parte de una sola rama.
+
+## 5. Dónde está cada cosa
+
+| Qué | Dónde |
+| :--- | :--- |
+| Diseño y decisiones | `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md` |
+| Planes de cada hito y notas de ejecución | `docs/superpowers/plans/` |
+| Guías de prueba para Detri | `docs/pruebas/` |
+| Perfiles, listas de paquetes, guías e ilustraciones | `profiles/` (`_common` se suma a todos) |
+| Lista blanca de órdenes, escrituras y verificador | `crates/globbie-core/src/adb/guard.rs`, `adb/write.rs`, `safety.rs` |
+| Historial y restaurar | `crates/globbie-core/src/journal.rs`, `restore.rs` |
+| Datos reales anonimizados (A57, X500) | `crates/globbie-core/tests/fixtures/` |
+| Anonimizar copias / recortar el logo | `tools/redact_capture.py`, `tools/logo_cutout.py` |
+| CI e instalador | `.github/workflows/ci.yml` → artefacto `Globbie-instalador` |
+
+**Fuera del repositorio** (no hace falta para programar):
+
+- Paquete de origen en la carpeta del proyecto del PC de Detri: `plan.md`, el `CLAUDE.md` antiguo
+  para dirigir el móvil con subagentes, `.claude/agents/01-07`, `data/*.json`, `docs/01-04` y
+  scripts. Su contenido ya está en `profiles/` (las listas de `data/` son la base de
+  `profiles/vivo-originos7/`), en el diseño y en las reglas de `AGENTS.md`. **No abras esa carpeta
+  como espacio de trabajo**: su `CLAUDE.md` es para otra cosa.
+- Copias y registros de los móviles (ZIP) en esa misma carpeta y en `%LOCALAPPDATA%\Globbie`.
+  Nunca al repo sin anonimizar.
+- Maquetas y lienzos de diseño: artefactos de Claude enlazados en el diseño y en las PR (necesitan
+  la cuenta de Detri).
+
+## 6. Registro de turnos (el más reciente arriba)
+
+| Fecha | Agente | Rama | Qué se hizo | Qué queda |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Claude | `claude/project-thread-4vslvn` | Fusionadas las PR 4, 5 y 6 en la rama de la PR 1 (decisión de Detri) | PR 7 pendiente (5 textos de `en.json`); Antigravity ya puede abrir la rama de la PR 1 |
+| 2026-12-19 | Claude | `claude/project-thread-g0pq75` | Exportar sin datos personales y guía para testers (PR 7) | Cómo repartir el instalador; traducir 5 textos en `en.json` si se fusiona la PR 4 |
+| 2026-12-19 | Claude | `claude/project-thread-4vslvn` | Creados `HANDOFF.md`, `AGENTS.md` y `CLAUDE.md`; la CI se lanza también al subir ramas `antigravity/**` | Hecho el 21 dic |
