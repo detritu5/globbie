@@ -71,6 +71,17 @@ function rowStatus(r: AppRow): string | null {
 /** Instalada en el móvil o marcada a mano por el usuario: no se vuelve a instalar. */
 const isDone = (r: AppRow) => r.status === "installed" || r.marked;
 
+type InstallFilter = "all" | "pending" | "installed";
+
+function matchesInstallFilter(r: AppRow, needle: string, filter: InstallFilter): boolean {
+  if (needle && !`${r.name} ${r.id} ${r.packages.join(" ")} ${r.warning ?? ""}`.toLowerCase().includes(needle)) {
+    return false;
+  }
+  if (filter === "pending") return !isDone(r);
+  if (filter === "installed") return isDone(r);
+  return true;
+}
+
 type PlayState = "idle" | "polling" | "installed" | "timeout";
 
 /** Una app de Google: abre Play Store en el móvil y pregunta cada 3 s hasta 5 minutos. */
@@ -171,6 +182,8 @@ export default function InstallApps() {
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [forceAsk, setForceAsk] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<InstallFilter>("all");
   const lastStop = useStore((s) => s.lastStop);
   const mounted = useRef(true);
 
@@ -481,6 +494,11 @@ export default function InstallApps() {
 
   const official = keyboards.find((k) => k.official);
   const keyboardRows = novato && official ? [official] : keyboards;
+  const needle = query.trim().toLowerCase();
+  const filtering = needle.length > 0 || filter !== "all";
+  const visibleGithub = github.filter((r) => matchesInstallFilter(r, needle, filter));
+  const visibleOptional = otherOptional.filter((r) => matchesInstallFilter(r, needle, filter));
+  const noMatches = filtering && visibleGithub.length === 0 && (novato || visibleOptional.length === 0);
 
   return (
     <div className="install-apps">
@@ -494,11 +512,50 @@ export default function InstallApps() {
         />
       )}
       <RestoreResult restore={restore} alerted={alerted} />
+      {(github.length > 0 || (!novato && otherOptional.length > 0)) && (
+        <div className="filter-bar">
+          <input
+            type="search"
+            className="filter-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("install.search_placeholder")}
+            aria-label={t("install.search_aria")}
+          />
+          <div className="filter-chips" role="group" aria-label={t("install.search_aria")}>
+            {(["all", "pending", "installed"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="filter-chip"
+                aria-pressed={filter === kind}
+                onClick={() => setFilter(kind)}
+              >
+                {t(`install.filter_${kind}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {noMatches && (
+        <div className="filter-empty">
+          <span className="muted">{t("install.filter_empty")}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setFilter("all");
+            }}
+          >
+            {t("install.filter_clear")}
+          </button>
+        </div>
+      )}
       <section className="tier-card">
         <h3>{t("install.tools")}</h3>
         <p className="muted">{t("install.tools_intro")}</p>
         <ul className="plan-rows">
-          {github.map((r) => {
+          {visibleGithub.map((r) => {
             const done = rowStatus(r);
             const res = results[r.id];
             const prog = progress[r.id];
@@ -536,7 +593,7 @@ export default function InstallApps() {
           <h3>{t("install.optional")}</h3>
           <p className="muted">{t("install.optional_intro")}</p>
           <ul className="plan-rows">
-            {otherOptional.map((r) => (
+            {visibleOptional.map((r) => (
               <li key={r.id} className="plan-row">
                 <div className="plan-main">
                   <label className="toggle">

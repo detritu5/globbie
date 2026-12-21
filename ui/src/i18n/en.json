@@ -611,5 +611,12 @@
   "report.download_summary": "Save summary (.txt)",
   "report.summary_copied": "Summary copied to clipboard (no personal data).",
   "report.summary_copy_failed": "Couldn't copy the summary.",
-  "report.summary_downloaded": "Summary saved ({file})."
+  "report.summary_downloaded": "Summary saved ({file}).",
+  "install.search_placeholder": "Search app, package or note…",
+  "install.search_aria": "Search apps to install",
+  "install.filter_all": "All",
+  "install.filter_pending": "Pending",
+  "install.filter_installed": "Installed",
+  "install.filter_empty": "No apps match that filter.",
+  "install.filter_clear": "Clear filter"
 }

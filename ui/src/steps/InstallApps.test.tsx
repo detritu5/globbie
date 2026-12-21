@@ -548,3 +548,18 @@ test("restaurar desde la parada del paso 4 la resuelve si queda limpio", async (
   await waitFor(() => expect(api.restoreChanges).toHaveBeenCalledWith({ kind: "all" }));
   await waitFor(() => expect(useStore.getState().lastStop).toBeNull());
 });
+
+test("el buscador y los filtros de Instalar apps filtran sin romper la selección", async () => {
+  setup("intermedio");
+  await screen.findByRole("button", { name: "Descargar e instalar" });
+  const search = screen.getByRole("searchbox", { name: "Buscar en las apps para instalar" });
+  fireEvent.change(search, { target: { value: "inexistente-xyz" } });
+  expect(screen.getByText("Ninguna app coincide con ese filtro.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtro" }));
+  expect(screen.queryByText("Ninguna app coincide con ese filtro.")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Instaladas" }));
+  expect(screen.getByRole("button", { name: "Instaladas" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Todas" }));
+  expect(screen.getByRole("button", { name: "Descargar e instalar" })).toBeEnabled();
+});

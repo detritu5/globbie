@@ -611,5 +611,12 @@
   "report.download_summary": "Guardar resumen (.txt)",
   "report.summary_copied": "Resumen copiado al portapapeles (sin datos personales).",
   "report.summary_copy_failed": "No se pudo copiar el resumen.",
-  "report.summary_downloaded": "Resumen descargado ({file})."
+  "report.summary_downloaded": "Resumen descargado ({file}).",
+  "install.search_placeholder": "Buscar app, paquete o nota…",
+  "install.search_aria": "Buscar en las apps para instalar",
+  "install.filter_all": "Todas",
+  "install.filter_pending": "Pendientes",
+  "install.filter_installed": "Instaladas",
+  "install.filter_empty": "Ninguna app coincide con ese filtro.",
+  "install.filter_clear": "Limpiar filtro"
 }
