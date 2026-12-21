@@ -1167,10 +1167,18 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
                 return Err(recheck_error_es(reason));
             }
         };
+        let verified = match report::verified_tweaks(&adb, profile, &journal) {
+            Ok(v) => v,
+            Err(reason) => {
+                *st.last_postcheck.lock().unwrap() = None;
+                return Err(recheck_error_es(reason));
+            }
+        };
         *st.last_postcheck.lock().unwrap() = Some(pc.clone());
         let current = this_run.unwrap_or(original);
         let steps = load_progress(&st.store, &serial).steps;
-        let report = report::final_report(&current, &journal, Some(&pc), &steps);
+        let report =
+            report::final_report(&current, profile, &journal, Some(&pc), &verified, &steps);
         let slot = st.session.lock().unwrap();
         let dir = slot.dir.as_ref().ok_or("No hay sesión abierta")?;
         dir.write_json("report.json", &report)

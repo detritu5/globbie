@@ -1344,8 +1344,10 @@ mod tests {
         assert_eq!(unresolved_alert(&journal), Some(batch));
         let report = final_report(
             &env.snapshot,
+            &env.profile,
             &journal,
             Some(&PostCheck { problems: vec![] }),
+            &Default::default(),
             &Default::default(),
         );
         assert_ne!(report.verdict, crate::report::Verdict::PassReadyToReboot);

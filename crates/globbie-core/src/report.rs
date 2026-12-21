@@ -1,12 +1,12 @@
 //! Informe final (paso 9): el único sitio que dice si el móvil se puede reiniciar.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::adb::Adb;
+use crate::adb::{Adb, AdbError, AppOpMode};
 use crate::debloat::{check_device, StopReason};
-use crate::journal::{ChangeStatus, Journal, TweakStatus};
+use crate::journal::{ChangeStatus, Journal, TweakEntry, TweakStatus};
 use crate::profiles::Profile;
 use crate::progress::StepMark;
 use crate::restore::{batch_installs, restorable, restorable_tweaks, RestoreTarget};
@@ -14,6 +14,7 @@ use crate::safety::Action;
 use crate::safety::{postcheck, PostCheck, Problem};
 use crate::session::StepId;
 use crate::snapshot::Snapshot;
+use crate::tweaks::{read_state, Tweak};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
@@ -75,6 +76,77 @@ fn push_unique(list: &mut Vec<String>, pkg: &str) {
     }
 }
 
+/// ¿Este fallo antiguo de ajuste quedó superado por otro posterior del mismo ajuste que sí se
+/// aplicó (`Done`) o se restauró limpiamente?
+fn is_superseded(entry: &TweakEntry, tweaks: &[TweakEntry], journal: &Journal) -> bool {
+    tweaks.iter().any(|later| {
+        later.id > entry.id
+            && later.tweak == entry.tweak
+            && (later.status == TweakStatus::Done || journal.restored(later.id))
+    })
+}
+
+/// ¿El fallo corresponde a un ajuste que el perfil marca expresamente como ignorado por la ROM
+/// sin root (flags del paso 5 con `refused_by_rom` o `AppOp` `ignore` de la capa 3 en
+/// `layer3_appops_refused_by_rom`)?
+fn is_refused_by_rom(profile: &Profile, entry: &TweakEntry) -> bool {
+    match &entry.tweak {
+        Tweak::Setting {
+            namespace,
+            key,
+            value,
+        } => {
+            entry.step == StepId::InstallerBypass
+                && profile.settings.installer_bypass_flags.iter().any(|f| {
+                    f.refused_by_rom
+                        && f.namespace == *namespace
+                        && f.key == *key
+                        && f.target_value == *value
+                })
+        }
+        Tweak::AppOp {
+            op,
+            mode: AppOpMode::Ignore,
+            ..
+        } => entry.step == StepId::Debloat && profile.layer3_op_refused(*op),
+        _ => false,
+    }
+}
+
+/// Comprueba en el móvil (solo lecturas) los ajustes `Failed` que siguen bloqueando el informe
+/// y devuelve los `id` cuyo valor real **ahora mismo** ya coincide con su objetivo (por ejemplo
+/// un `AppOp allow` grabado antes del arreglo de Android 17 `Default mode: allow` que ya está
+/// activo y no dejó una entrada `Done` nueva porque `apply_tweaks` lo vio como `AlreadyDone`).
+/// Los ajustes `Pending`, las restauraciones fallidas y los que siguen sin coincidir no entran.
+pub fn verified_tweaks(
+    adb: &Adb,
+    profile: &Profile,
+    journal: &Journal,
+) -> Result<BTreeSet<u64>, StopReason> {
+    let tweaks = journal.tweaks();
+    let mut verified = BTreeSet::new();
+    for t in &tweaks {
+        if journal.restored(t.id) || journal.restore_failed(t.id) {
+            continue;
+        }
+        if !matches!(t.status, TweakStatus::Failed { .. })
+            || is_superseded(t, &tweaks, journal)
+            || is_refused_by_rom(profile, t)
+        {
+            continue;
+        }
+        match read_state(adb, &t.tweak) {
+            Ok(now) if now == t.tweak.target() => {
+                verified.insert(t.id);
+            }
+            Ok(_) => {}
+            Err(AdbError::DeviceLost(_)) => return Err(StopReason::DeviceLost),
+            Err(_) => {}
+        }
+    }
+    Ok(verified)
+}
+
 /// Lote de la última alerta roja si sigue sin resolver: queda algo por restaurar de los lotes
 /// hasta el suyo. Mientras, no se escribe nada más en el móvil (solo restaurar) y el informe no
 /// da el `PASS`.
@@ -99,11 +171,15 @@ pub fn unresolved_alert(journal: &Journal) -> Option<u64> {
 /// restaurar (los dos se pueden quitar de en medio restaurándolos), ninguna restauración
 /// fallida, y si hubo una alerta roja, todo lo de los lotes hasta el suyo está restaurado
 /// (la alerta se queda en el historial: la comprobación de una restauración posterior no ve
-/// los crashes de antes). Los protegidos por el sistema se listan, pero no impiden el `PASS`.
+/// los crashes de antes). Los protegidos por el sistema se listan, pero no impiden el `PASS`,
+/// y los fallos de ajustes marcados como `refused_by_rom` en el perfil, superados después o
+/// verificados en directo (`verified`) no lo bloquean.
 pub fn final_report(
     current: &Snapshot,
+    profile: &Profile,
     journal: &Journal,
     last_postcheck: Option<&PostCheck>,
+    verified: &BTreeSet<u64>,
     steps: &BTreeMap<StepId, StepMark>,
 ) -> FinalReport {
     let changes = journal.changes();
@@ -134,7 +210,9 @@ pub fn final_report(
         }
     }
 
-    // Ajustes: los restaurados no cuentan; los `Failed` y `Pending` sin restaurar, sí.
+    // Ajustes: los restaurados no cuentan; los `Pending` y restauraciones fallidas bloquean
+    // siempre; los `Failed` bloquean salvo que estén superados después, marcados `refused_by_rom`
+    // o verificados en directo en el móvil.
     let tweaks = journal.tweaks();
     let (mut tweaks_failed, mut tweaks_pending) = (Vec::new(), Vec::new());
     for t in &tweaks {
@@ -150,7 +228,14 @@ pub fn final_report(
         match &t.status {
             TweakStatus::Done => {}
             TweakStatus::Pending => push_unique(&mut tweaks_pending, &label),
-            TweakStatus::Failed { .. } => push_unique(&mut tweaks_failed, &label),
+            TweakStatus::Failed { .. } => {
+                if !verified.contains(&t.id)
+                    && !is_superseded(t, &tweaks, journal)
+                    && !is_refused_by_rom(profile, t)
+                {
+                    push_unique(&mut tweaks_failed, &label);
+                }
+            }
         }
     }
 
@@ -231,10 +316,13 @@ pub fn final_report(
 mod tests {
     use super::*;
 
-    use crate::adb::PackageState;
+    use crate::adb::{AppOp, PackageState};
     use crate::journal::{AlertEntry, ChangeEntry, RestoreEntry};
+    use crate::profiles::Namespace;
     use crate::session::SessionStore;
-    use crate::test_support::{a57_snapshot, SERIAL};
+    use crate::snapshot::SettingValue;
+    use crate::test_support::{a57_snapshot, bundled_profile, vivo_profile, x500_snapshot, SERIAL};
+    use crate::tweaks::TweakState;
 
     const GONE: PackageState = PackageState {
         installed: false,
@@ -244,6 +332,10 @@ mod tests {
         installed: true,
         disabled: true,
     };
+
+    fn samsung() -> Profile {
+        bundled_profile("samsung-oneui")
+    }
 
     struct Hist {
         store: SessionStore,
@@ -290,6 +382,32 @@ mod tests {
                 .unwrap();
         }
 
+        fn tweak(&self, id: u64, step: StepId, tweak: Tweak, status: TweakStatus) {
+            let original = match &tweak {
+                Tweak::Setting { .. } => TweakState::Setting(SettingValue::Absent),
+                Tweak::DozeAllow { .. } => TweakState::Doze { whitelisted: false },
+                Tweak::AppOp { .. } => TweakState::AppOp {
+                    mode: "default".into(),
+                },
+                Tweak::EnableIme { .. } => TweakState::Ime { enabled: false },
+                Tweak::DefaultIme { .. } => TweakState::DefaultIme { id: None },
+                Tweak::Firewall => TweakState::Firewall { enabled: false },
+                Tweak::NetworkBlock { .. } => TweakState::Network { blocked: false },
+            };
+            self.journal()
+                .record_tweak(&TweakEntry {
+                    id,
+                    batch: 2,
+                    ts: "2026-12-16T12:00:00Z".into(),
+                    session: "20261216-120000".into(),
+                    step,
+                    tweak,
+                    original,
+                    status,
+                })
+                .unwrap();
+        }
+
         fn restore(&self, of: u64, ok: bool) {
             self.journal()
                 .record_restore(&RestoreEntry {
@@ -310,6 +428,28 @@ mod tests {
         PostCheck { problems: vec![] }
     }
 
+    fn failed_tweak() -> TweakStatus {
+        TweakStatus::Failed {
+            detail: "el móvil no ha cambiado el valor".into(),
+        }
+    }
+
+    fn report(
+        snap: &Snapshot,
+        prof: &Profile,
+        journal: &Journal,
+        pc: Option<&PostCheck>,
+    ) -> FinalReport {
+        final_report(
+            snap,
+            prof,
+            journal,
+            pc,
+            &BTreeSet::new(),
+            &Default::default(),
+        )
+    }
+
     fn reasons(r: &FinalReport) -> &[String] {
         match &r.verdict {
             Verdict::NotReady { reasons } => reasons,
@@ -320,6 +460,7 @@ mod tests {
     #[test]
     fn report_counts_phone_uninstalls_apart() {
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));
         // El usuario aceptó la ventana del móvil.
@@ -342,7 +483,7 @@ mod tests {
             done(GONE, false),
         );
         h.restore(5, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!(r.uninstalled, 1);
         assert_eq!(r.uninstalled_on_phone, 2);
@@ -355,10 +496,11 @@ mod tests {
     #[test]
     fn report_pass_only_with_clean_postcheck_and_no_pending() {
         let snap = a57_snapshot();
+        let prof = samsung();
 
         // Sin cambios todavía.
         let h = Hist::new();
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(reasons(&r), ["Todavía no se ha hecho ningún cambio."]);
         assert_eq!(r.model, snap.device.model);
 
@@ -369,14 +511,14 @@ mod tests {
         h.change(4, "d.restaurado", done(GONE, false));
         h.restore(4, true);
         let j = h.journal();
-        let r = final_report(&snap, &j, Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &j, Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 2, 1));
         assert!(r.pending.is_empty() && r.failed.is_empty() && r.protected.is_empty());
         assert_eq!(r.postcheck, Some(clean()));
 
         // Sin comprobación después de los cambios.
-        let r = final_report(&snap, &j, None, &Default::default());
+        let r = report(&snap, &prof, &j, None);
         assert_eq!(
             reasons(&r),
             ["Todavía no se ha comprobado el móvil después de los cambios."]
@@ -386,7 +528,7 @@ mod tests {
         let dirty = PostCheck {
             problems: vec![Problem::SystemUiDown],
         };
-        let r = final_report(&snap, &j, Some(&dirty), &Default::default());
+        let r = report(&snap, &prof, &j, Some(&dirty));
         let rs = reasons(&r);
         assert_eq!(rs.len(), 1);
         assert!(
@@ -409,7 +551,7 @@ mod tests {
                 detail: "sin respuesta".into(),
             },
         );
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.pending, ["e.pendiente"]);
         assert_eq!(r.failed, ["f.fallido"]);
         assert_eq!(
@@ -422,14 +564,14 @@ mod tests {
 
         // Un pendiente ya restaurado deja de contar.
         h.restore(5, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(r.pending.is_empty());
         assert_eq!(r.restored, 2);
         assert_eq!(reasons(&r), ["Hay cambios que fallaron: f.fallido."]);
 
         // Un fallido restaurado tampoco: se vuelve a poder reiniciar.
         h.restore(6, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(r.failed.is_empty());
         assert_eq!(r.restored, 3);
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
@@ -438,6 +580,7 @@ mod tests {
     #[test]
     fn report_lists_protected_without_failing() {
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));
         h.change(
@@ -447,7 +590,7 @@ mod tests {
                 detail: "Failure [-1000]".into(),
             },
         );
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!(r.protected, ["b.protegido"]);
         assert!(r.failed.is_empty());
@@ -457,6 +600,7 @@ mod tests {
     #[test]
     fn red_alert_blocks_pass_until_everything_up_to_its_batch_is_restored() {
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change_in(1, 1, "a.lote1", done(GONE, false));
         h.change_in(
@@ -480,17 +624,17 @@ mod tests {
         // Se restauró el último lote y esa comprobación salió limpia: no basta, el crash
         // pudo venir del lote 1.
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(reasons(&r), [alert]);
 
         // Con todo restaurado (el protegido nunca cambió nada) ya se puede.
         h.restore(1, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
 
         // Un lote posterior a la alerta no la reabre.
         h.change_in(3, 4, "d.lote3", done(GONE, false));
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
     }
 
@@ -515,6 +659,7 @@ mod tests {
     #[test]
     fn red_alert_with_a_failed_restore_is_not_ready() {
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change_in(1, 1, "a.quitado", done(GONE, false));
         h.journal()
@@ -524,7 +669,7 @@ mod tests {
             })
             .unwrap();
         h.restore(1, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(
             reasons(&r).contains(
                 &"Hubo una alerta roja: restaura todos los cambios hasta el lote 1 antes de reiniciar."
@@ -538,13 +683,14 @@ mod tests {
     #[test]
     fn a_failed_restore_is_not_ready_and_not_counted_as_done() {
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));
         h.change(2, "b.sin_volver", done(GONE, false));
         h.change(3, "c.desactivado", done(OFF, false));
         h.restore(2, false);
         h.restore(3, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!((r.uninstalled, r.disabled, r.restored), (1, 0, 0));
         assert_eq!(r.restore_failed, ["b.sin_volver", "c.desactivado"]);
         assert_eq!(
@@ -554,7 +700,7 @@ mod tests {
         // Un segundo intento que sale bien lo arregla.
         h.restore(2, true);
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert!(r.restore_failed.is_empty());
     }
@@ -632,13 +778,8 @@ mod tests {
 
     #[test]
     fn report_blocks_pass_on_failed_tweak() {
-        use crate::journal::{TweakEntry, TweakStatus};
-        use crate::profiles::Namespace;
-        use crate::session::StepId;
-        use crate::snapshot::SettingValue;
-        use crate::tweaks::{Tweak, TweakState};
-
         let snap = a57_snapshot();
+        let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));
         let tweak = Tweak::Setting {
@@ -646,27 +787,8 @@ mod tests {
             key: "package_verifier_enable".into(),
             value: "0".into(),
         };
-        let record = |id: u64, status: TweakStatus| {
-            h.journal()
-                .record_tweak(&TweakEntry {
-                    id,
-                    batch: 2,
-                    ts: "2026-12-14T12:00:00Z".into(),
-                    session: "20261214-120000".into(),
-                    step: StepId::InstallerBypass,
-                    tweak: tweak.clone(),
-                    original: TweakState::Setting(SettingValue::Absent),
-                    status,
-                })
-                .unwrap();
-        };
-        record(
-            2,
-            TweakStatus::Failed {
-                detail: "el móvil no ha cambiado el valor".into(),
-            },
-        );
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        h.tweak(2, StepId::InstallerBypass, tweak.clone(), failed_tweak());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.tweaks_failed, [tweak.label_es()]);
         assert!(r.tweaks_pending.is_empty());
         let rs = reasons(&r);
@@ -675,28 +797,241 @@ mod tests {
 
         // Una restauración fallida también bloquea.
         h.restore(2, false);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.tweaks_failed, [tweak.label_es()]);
         assert!(matches!(r.verdict, Verdict::NotReady { .. }));
 
         // Sin confirmar (el móvil se desconectó).
-        record(3, TweakStatus::Pending);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        h.tweak(
+            3,
+            StepId::InstallerBypass,
+            tweak.clone(),
+            TweakStatus::Pending,
+        );
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.tweaks_pending, [tweak.label_es()]);
         assert!(reasons(&r).iter().any(|m| m.contains("sin confirmar")));
 
         // Restaurados bien: vuelve a depender solo de lo demás.
         h.restore(2, true);
         h.restore(3, true);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(r.tweaks_failed.is_empty() && r.tweaks_pending.is_empty());
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         assert_eq!(r.restored, 2);
 
         // Un ajuste hecho (Done) no bloquea.
-        record(4, TweakStatus::Done);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        h.tweak(4, StepId::InstallerBypass, tweak, TweakStatus::Done);
+        let r = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn report_waives_refused_by_rom_and_superseded_tweaks_on_vivo() {
+        // Caso real del Vivo X500 Pro Max (18 dic): 3 flags del paso 5 (`refused_by_rom`),
+        // appops `ignore` de capa 3 (`layer3_appops_refused_by_rom`) y un `allow` de InstallerX
+        // que falló antes del arreglo de Android 17 y luego se aplicó bien.
+        let snap = x500_snapshot();
+        let vivo = vivo_profile();
+        let h = Hist::new();
+        h.change(1, "com.vivo.magazine", done(OFF, true));
+
+        let mut next_id = 2;
+        for f in &vivo.settings.installer_bypass_flags {
+            h.tweak(
+                next_id,
+                StepId::InstallerBypass,
+                Tweak::Setting {
+                    namespace: f.namespace,
+                    key: f.key.clone(),
+                    value: f.target_value.clone(),
+                },
+                failed_tweak(),
+            );
+            next_id += 1;
+        }
+        for op in [AppOp::RunInBackground, AppOp::RunAnyInBackground] {
+            h.tweak(
+                next_id,
+                StepId::Debloat,
+                Tweak::AppOp {
+                    package: "com.vivo.globalsearch".into(),
+                    op,
+                    mode: AppOpMode::Ignore,
+                },
+                failed_tweak(),
+            );
+            next_id += 1;
+        }
+        let installerx_op = Tweak::AppOp {
+            package: "com.rosan.installer.x.revived".into(),
+            op: AppOp::RunInBackground,
+            mode: AppOpMode::Allow,
+        };
+        h.tweak(
+            next_id,
+            StepId::InstallerBypass,
+            installerx_op.clone(),
+            failed_tweak(),
+        );
+        next_id += 1;
+        // Aplicado con éxito más adelante: supera el fallo anterior.
+        h.tweak(
+            next_id,
+            StepId::Notifications,
+            installerx_op,
+            TweakStatus::Done,
+        );
+
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert!(r.tweaks_failed.is_empty(), "{:?}", r.tweaks_failed);
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn report_still_blocks_real_failures_pending_and_later_regressions() {
+        let snap = x500_snapshot();
+        let vivo = vivo_profile();
+
+        // 1. Un `AppOp allow` fallido (sin superar) NUNCA se perdona por `layer3_appops_refused_by_rom`.
+        let h = Hist::new();
+        h.change(1, "com.vivo.magazine", done(OFF, true));
+        let allow_op = Tweak::AppOp {
+            package: "com.whatsapp".into(),
+            op: AppOp::RunInBackground,
+            mode: AppOpMode::Allow,
+        };
+        h.tweak(2, StepId::Notifications, allow_op.clone(), failed_tweak());
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_failed, [allow_op.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // 2. Un fallo superado por un `Done` pero seguido de otro `Failed` más nuevo SÍ bloquea.
+        h.tweak(
+            3,
+            StepId::Notifications,
+            allow_op.clone(),
+            TweakStatus::Done,
+        );
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        h.tweak(4, StepId::Notifications, allow_op.clone(), failed_tweak());
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_failed, [allow_op.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // 3. Un fallo antiguo superado por un segundo fallo posterior restaurado (sin `Done`
+        //    intermedio) queda despejado al restaurar el más reciente.
+        let h_restored = Hist::new();
+        h_restored.change(1, "com.vivo.magazine", done(OFF, true));
+        h_restored.tweak(2, StepId::Notifications, allow_op.clone(), failed_tweak());
+        h_restored.tweak(3, StepId::Notifications, allow_op, failed_tweak());
+        h_restored.restore(3, true);
+        let r = report(&snap, &vivo, &h_restored.journal(), Some(&clean()));
+        assert!(r.tweaks_failed.is_empty(), "{:?}", r.tweaks_failed);
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+
+        // 4. Un `Pending` (desconexión) en un ajuste `refused_by_rom` SIGUE bloqueando.
+        let h2 = Hist::new();
+        h2.change(1, "com.vivo.magazine", done(OFF, true));
+        let layer3_op = Tweak::AppOp {
+            package: "com.vivo.globalsearch".into(),
+            op: AppOp::RunInBackground,
+            mode: AppOpMode::Ignore,
+        };
+        h2.tweak(2, StepId::Debloat, layer3_op.clone(), TweakStatus::Pending);
+        let r = report(&snap, &vivo, &h2.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_pending, [layer3_op.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // 5. En un perfil que NO marca capa 3 como rechazada (Samsung), el mismo fallo SÍ bloquea.
+        let h3 = Hist::new();
+        h3.change(1, "a.quitado", done(GONE, false));
+        h3.tweak(2, StepId::Debloat, layer3_op.clone(), failed_tweak());
+        let r = report(&a57_snapshot(), &samsung(), &h3.journal(), Some(&clean()));
+        assert_eq!(r.tweaks_failed, [layer3_op.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+    }
+
+    #[test]
+    fn verified_tweaks_clears_android17_default_allow_and_keeps_real_failures() {
+        use crate::test_support::{fixture_runner, fx, PhoneSim};
+
+        let snap = x500_snapshot();
+        let vivo = vivo_profile();
+        let base = fixture_runner("x500", "vivo-originos7", &fx("getprop.txt"), true, &[]);
+        let sim = PhoneSim::new(base, SERIAL, &snap.packages);
+        sim.appops_like_android17();
+        let adb = Adb::new(&sim, std::path::PathBuf::from("adb")).with_serial(SERIAL.to_string());
+
+        // Caso exacto del 18 dic en el Vivo X500: el `allow` de InstallerX falló antes del
+        // arreglo de Android 17 (`Default mode: allow`) y nunca dejó un `Done` posterior porque
+        // al repetir el paso sale como `AlreadyDone`. También hay un flag `refused_by_rom`.
+        let h = Hist::new();
+        h.change(1, "com.vivo.magazine", done(OFF, true));
+        let installerx_op = Tweak::AppOp {
+            package: "com.rosan.installer.x.revived".into(),
+            op: AppOp::RunInBackground,
+            mode: AppOpMode::Allow,
+        };
+        h.tweak(2, StepId::InstallerBypass, installerx_op, failed_tweak());
+        let refused_flag = &vivo.settings.installer_bypass_flags[0];
+        h.tweak(
+            3,
+            StepId::InstallerBypass,
+            Tweak::Setting {
+                namespace: refused_flag.namespace,
+                key: refused_flag.key.clone(),
+                value: refused_flag.target_value.clone(),
+            },
+            failed_tweak(),
+        );
+
+        let j = h.journal();
+        let verified = verified_tweaks(&adb, &vivo, &j).unwrap();
+        assert_eq!(verified, BTreeSet::from([2]));
+        assert!(sim.writes().is_empty(), "solo debe hacer lecturas");
+        assert!(
+            sim.calls().iter().all(|c| !c.contains("settings get")),
+            "los ajustes refused_by_rom ni se consultan: {:?}",
+            sim.calls()
+        );
+        let r = final_report(
+            &snap,
+            &vivo,
+            &j,
+            Some(&clean()),
+            &verified,
+            &Default::default(),
+        );
+        assert!(r.tweaks_failed.is_empty(), "{:?}", r.tweaks_failed);
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+
+        // Un fallo real que sigue sin cumplirse en el móvil NO se verifica y bloquea el `PASS`.
+        let doze = Tweak::DozeAllow {
+            package: "com.hamondev.shevery".into(),
+        };
+        h.tweak(4, StepId::Notifications, doze.clone(), failed_tweak());
+        let j = h.journal();
+        let verified = verified_tweaks(&adb, &vivo, &j).unwrap();
+        assert_eq!(verified, BTreeSet::from([2]));
+        let r = final_report(
+            &snap,
+            &vivo,
+            &j,
+            Some(&clean()),
+            &verified,
+            &Default::default(),
+        );
+        assert_eq!(r.tweaks_failed, [doze.label_es()]);
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // Si el móvil se desconecta al comprobar, devuelve `DeviceLost`.
+        sim.lose_on("cmd appops get com.rosan.installer.x.revived RUN_IN_BACKGROUND");
+        assert_eq!(
+            verified_tweaks(&adb, &vivo, &j),
+            Err(StopReason::DeviceLost)
+        );
     }
 
     #[test]
@@ -707,17 +1042,25 @@ mod tests {
         let h = Hist::new();
         h.change(1, "com.example.p1", done(GONE, false));
         let snap = a57_snapshot();
+        let prof = samsung();
         let mut steps = BTreeMap::new();
         steps.insert(StepId::InstallApps, StepMark::Done);
         steps.insert(StepId::InstallerBypass, StepMark::Skipped);
-        let r = final_report(&snap, &h.journal(), Some(&clean()), &steps);
+        let r = final_report(
+            &snap,
+            &prof,
+            &h.journal(),
+            Some(&clean()),
+            &BTreeSet::new(),
+            &steps,
+        );
         assert_eq!(r.steps, steps);
         // Las marcas no cambian el veredicto.
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
         let json = serde_json::to_value(&r).unwrap();
         assert_eq!(json["steps"]["install_apps"], "done");
         assert_eq!(json["steps"]["installer_bypass"], "skipped");
-        let none = final_report(&snap, &h.journal(), Some(&clean()), &Default::default());
+        let none = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(none.steps.is_empty());
     }
 }
