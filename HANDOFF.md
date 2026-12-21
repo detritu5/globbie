@@ -33,7 +33,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
 | #9 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | `AGENTS.md` alineado con este archivo y una prueba de la capa 3 |
 | #11 | `antigravity/bloque4-filtros-instalar-y-capturas` (incluye las ramas de los bloques 1A, 1B, 2 y 3) | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en un móvil | Bloques 1A–4: filtros en Limpieza, Historial e Instalar apps, aviso al cambiar de móvil, batería y progreso real, modo tester, post-OTA, resumen legible y guía `docs/capturas/README.md` |
-| (esta) | `claude/project-thread-irhnia` | rama de la PR 1 | En revisión de Detri | Tres arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
+| #12 | `claude/project-thread-irhnia` | rama de la PR 1 | Abierta, en revisión de Detri | Capturas nuevas del README y arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -85,7 +85,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
    intente en cada limpieza.~~ **Hecho en la PR 8** (`antigravity/vivo-report-layer3`), junto con el
    desbloqueo del informe final (paso 9) para fallos rechazados por la ROM, superados o ya
    verificados en vivo. Fusionada y probada en el Vivo el 21 dic.
-5. Repetir las capturas de `docs/capturas/` (salen sin logo y con el tema antiguo).
+5. ~~Repetir las capturas de `docs/capturas/`.~~ **Hecho en la PR 12**, con el logo y el tema Tinta.
 6. Pendientes menores: cuerpo de la PR 1 y
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
 7. Sin decidir: licencia (hoy todos los derechos reservados) y la siguiente marca (Xiaomi/HyperOS
@@ -158,7 +158,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-21 | Claude | `claude/project-thread-irhnia` | Revisada la PR 11 ya fusionada y corregidos tres fallos de interfaz: Limpieza avisa de las marcadas que oculta el filtro (también al confirmar), el aviso y la casilla de CallVault siguen a la vista aunque el filtro la esconda, y la tarjeta post-OTA solo habla de actualización si cambió la versión (252 pruebas de interfaz + `build` en verde; Rust sin cambios) | Revisión de Detri |
+| 2026-12-21 | Claude | `claude/project-thread-irhnia` | Revisada la PR 11 ya fusionada y corregidos tres fallos de interfaz: Limpieza avisa de las marcadas que oculta el filtro (también al confirmar), el aviso y la casilla de CallVault siguen a la vista aunque el filtro la esconda, y la tarjeta post-OTA solo habla de actualización si cambió la versión y el informe ya no dice «One UI» en móviles que no son Samsung. Rehechas las 6 capturas del README con la copia anonimizada del Vivo (252 pruebas de interfaz + `build` en verde; Rust sin cambios) | Revisión de Detri |
 | 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Correcciones en Instalar apps: el botón muestra «Instalar N apps», avisa con «N marcadas ocultas por el filtro» + botón para limpiar filtro, oculta tarjetas vacías («Herramientas» y «Apps opcionales») y refuerza las pruebas (248 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |
 | 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Bloque 4: buscador y chips de filtro en Instalar apps (`InstallApps.tsx`) y guía `docs/capturas/README.md` para regenerar las 6 capturas con el logo y temas actuales (247 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |
 | 2026-12-21 | Antigravity | `antigravity/bloque3-post-ota-y-resumen` | Bloque 3 (Enfoque A): aviso post-OTA en lectura rápida con acceso directo a Limpieza y botones de copiar/descargar resumen legible (`.txt`) sin datos personales en el Informe (246 pruebas de interfaz + `build` en verde) | Revisión de Detri y seguir con el Bloque 4 (catálogo ampliado de utilidades y capturas de `docs/capturas/`) |
