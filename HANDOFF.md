@@ -30,6 +30,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
 | #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
 | #8 | `antigravity/vivo-report-layer3` | rama de la PR 1 (antes la de la PR 7) | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en el Vivo | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
+| #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | Abierta, lista para revisar | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -154,6 +155,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Analizada la prueba real del Vivo (paso 9 en PASS, sin cuelgues). La limpieza ya no reintenta las apps que el historial da por protegidas y siguen igual; el informe lee cada ajuste una sola vez | Revisión de Detri de esta PR |
 | 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Revisado el turno de Antigravity; fusionadas las PR 7 y 8 (decisión de Detri); AGENTS.md alineado con este archivo (la PR va contra la base usada) y arreglada la prueba `no_layer3_without_protected` | Prueba real de Detri en el Vivo (pasos 4-9 e informe) |
 | 2026-12-21 | Antigravity | `antigravity/vivo-report-layer3` | Marcados en `vivo-originos7` los `appops` de capa 3 que OriginOS 7 ignora (`layer3_appops_refused_by_rom`) para omitirlos en limpieza; arreglado el paso 9 (`report.rs`) para no bloquear por ajustes rechazados por la ROM, superados o ya verificados en vivo (PR 8, basada en PR 7) | Revisión de Detri de la PR 7 y la PR 8 y pasada real en el Vivo |
 | 2026-12-21 | Claude | `claude/project-thread-g0pq75` | Fusionada la rama de la PR 1 en la PR 7 y traducidos al inglés los 5 textos de exportar | Revisión de Detri de la PR 7 |

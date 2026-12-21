@@ -563,6 +563,20 @@ pub fn apply_debloat(
         .into_iter()
         .partition(|r| r.action == Action::UninstallOnPhone);
 
+    // Apps que el sistema protegió en la última limpieza que las tocó (su último cambio en el
+    // historial quedó en `Protected`) y siguen como en la copia: no se vuelven a intentar.
+    let mut last_change: std::collections::BTreeMap<String, ChangeEntry> = Default::default();
+    for c in journal.changes() {
+        last_change.insert(c.package.clone(), c);
+    }
+    let known_protected = |req: &ChangeRequest, before: PackageState| {
+        last_change.get(&req.package).is_some_and(|c| {
+            matches!(c.status, ChangeStatus::Protected { .. })
+                && c.action == req.action
+                && c.original == before
+        })
+    };
+
     // 4 y 5. Lotes con post-check.
     let total = accepted.len();
     let n_batches = total.div_ceil(BATCH_SIZE);
@@ -614,6 +628,15 @@ pub fn apply_debloat(
                     ItemResult::NotPresent
                 };
                 outcome.results.push((pkg.to_string(), r));
+                continue;
+            }
+            if known_protected(req, before) {
+                outcome.results.push((
+                    pkg.to_string(),
+                    ItemResult::Protected(
+                        "El sistema ya lo protegió en una limpieza anterior; no se repite.".into(),
+                    ),
+                ));
                 continue;
             }
             let Some(orig_state) = PackageState::from_lists(&original.packages, pkg) else {
@@ -1660,6 +1683,51 @@ pub(crate) mod tests {
         assert!(changes
             .iter()
             .all(|c| matches!(c.status, ChangeStatus::Protected { .. })));
+    }
+
+    #[test]
+    fn protected_in_a_previous_cleanup_is_not_retried() {
+        // Vivo X500, 21 dic: cada limpieza volvía a mandar quitar y desactivar a las 16 apps
+        // que el sistema protege. Si la última vez quedó protegida y sigue igual, no se
+        // vuelve a intentar: sale como protegida sin ninguna orden de escritura.
+        let env = Env::a57();
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        env.sim.refuse(OMC, VERB_DISABLE, "SecurityException\n");
+        let first = env.apply(&[OMC]);
+        assert!(matches!(result(&first, OMC), ItemResult::Protected(_)));
+        let writes_before = env.writes_with(OMC).len();
+        assert_eq!(writes_before, 2);
+        let changes_before = env.journal().changes().len();
+
+        let second = env.apply(&[OMC, RUBIN]);
+        assert!(matches!(result(&second, OMC), ItemResult::Protected(_)));
+        assert_eq!(env.writes_with(OMC).len(), writes_before);
+        assert_eq!(env.journal().changes().len(), changes_before + 1);
+        // Las demás apps siguen su camino.
+        assert!(matches!(
+            result(&second, RUBIN),
+            ItemResult::Uninstalled | ItemResult::Disabled
+        ));
+        assert!(!env.writes_with(RUBIN).is_empty());
+    }
+
+    #[test]
+    fn protected_app_is_retried_if_it_changed_since() {
+        // Si la app ya no está como en la copia (por ejemplo la desactivó la persona a mano),
+        // no se da por protegida: se mira de nuevo.
+        let env = Env::a57();
+        env.sim.refuse(OMC, VERB_UNINSTALL, "Failure [-1000]\n");
+        env.sim.refuse(OMC, VERB_DISABLE, "SecurityException\n");
+        env.apply(&[OMC]);
+        env.sim.set_state(
+            OMC,
+            PackageState {
+                installed: true,
+                disabled: true,
+            },
+        );
+        env.apply(&[OMC]);
+        assert_eq!(env.writes_with(OMC).len(), 3);
     }
 
     #[test]
