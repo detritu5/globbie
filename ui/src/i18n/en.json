@@ -483,7 +483,7 @@
   "notif.plan_failed": "Couldn't prepare the list of apps.",
   "notif.retry": "Try again",
   "notif.lost": "The connection to the phone was lost. Reconnect it to continue.",
-  "notif.title": "Apps to shield",
+  "notif.title": "Apps you can shield",
   "notif.what": "What it does: takes it out of battery saving and lets it run in the background.",
   "notif.undo_all": "To undo each setting, Globbie uses the values from the backup (in Doze the app is taken off the list).",
   "notif.already": "Already on the list",

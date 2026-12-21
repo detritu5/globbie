@@ -483,7 +483,7 @@
   "notif.plan_failed": "No se ha podido preparar la lista de apps.",
   "notif.retry": "Reintentar",
   "notif.lost": "Se ha perdido la conexión con el móvil. Vuelve a conectarlo para seguir.",
-  "notif.title": "Apps que se blindan",
+  "notif.title": "Apps que puedes blindar",
   "notif.what": "Qué hace: la saca del ahorro de batería y le permite funcionar en segundo plano.",
   "notif.undo_all": "Para deshacer cada ajuste, Globbie usa los valores de la copia de seguridad (en Doze se quita la app de la lista).",
   "notif.already": "Ya estaba en la lista",
