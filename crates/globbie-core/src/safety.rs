@@ -146,8 +146,11 @@ fn in_tier4(profile: &Profile, pkg: &str) -> bool {
         .any(|p| p.package == pkg)
 }
 
+/// Navegadores chinos cuyo nombre de paquete no dice «browser» (UC de Alibaba, QQ de Tencent).
+const BROWSERS_WITHOUT_THE_WORD: &[&str] = &["com.UCMobile", "com.tencent.mtt"];
+
 fn is_browser(pkg: &str) -> bool {
-    pkg.contains("browser")
+    pkg.contains("browser") || BROWSERS_WITHOUT_THE_WORD.contains(&pkg)
 }
 
 fn is_keyboard(pkg: &str) -> bool {
@@ -827,6 +830,19 @@ mod tests {
             .disabled
             .insert("com.android.chrome".into());
         assert_eq!(f.check(&r, &[]), Err(Rejection::NoOtherBrowser));
+    }
+
+    #[test]
+    fn chinese_browsers_without_the_word_need_another_browser() {
+        for pkg in ["com.UCMobile", "com.tencent.mtt"] {
+            let mut f = Fixture::a57();
+            f.add_to_tier1(pkg, None);
+            f.current.packages.all.remove("com.android.chrome");
+            let r = req(pkg, Uninstall);
+            assert_eq!(f.check(&r, &[]), Err(Rejection::NoOtherBrowser), "{pkg}");
+            f.install("com.android.chrome");
+            assert_eq!(f.check(&r, &[]), Ok(()), "{pkg}");
+        }
     }
 
     fn setting(key: &str, value: &str) -> Tweak {
