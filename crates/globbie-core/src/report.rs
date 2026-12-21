@@ -125,6 +125,8 @@ pub fn verified_tweaks(
 ) -> Result<BTreeSet<u64>, StopReason> {
     let tweaks = journal.tweaks();
     let mut verified = BTreeSet::new();
+    // Cada ajuste se lee una sola vez aunque tenga varios fallos antiguos en el historial.
+    let mut seen: Vec<(&Tweak, bool)> = Vec::new();
     for t in &tweaks {
         if journal.restored(t.id) || journal.restore_failed(t.id) {
             continue;
@@ -135,13 +137,20 @@ pub fn verified_tweaks(
         {
             continue;
         }
-        match read_state(adb, &t.tweak) {
-            Ok(now) if now == t.tweak.target() => {
-                verified.insert(t.id);
+        let ok = match seen.iter().find(|(tw, _)| **tw == t.tweak) {
+            Some((_, ok)) => *ok,
+            None => {
+                let ok = match read_state(adb, &t.tweak) {
+                    Ok(now) => now == t.tweak.target(),
+                    Err(AdbError::DeviceLost(_)) => return Err(StopReason::DeviceLost),
+                    Err(_) => false,
+                };
+                seen.push((&t.tweak, ok));
+                ok
             }
-            Ok(_) => {}
-            Err(AdbError::DeviceLost(_)) => return Err(StopReason::DeviceLost),
-            Err(_) => {}
+        };
+        if ok {
+            verified.insert(t.id);
         }
     }
     Ok(verified)
@@ -1025,6 +1034,27 @@ mod tests {
         );
         assert_eq!(r.tweaks_failed, [doze.label_es()]);
         assert!(matches!(r.verdict, Verdict::NotReady { .. }));
+
+        // Dos fallos antiguos del mismo ajuste (como en el Vivo el 21 dic): se lee una vez.
+        h.tweak(
+            5,
+            StepId::Notifications,
+            Tweak::AppOp {
+                package: "com.rosan.installer.x.revived".into(),
+                op: AppOp::RunInBackground,
+                mode: AppOpMode::Allow,
+            },
+            failed_tweak(),
+        );
+        let before = sim.calls().len();
+        let verified = verified_tweaks(&adb, &vivo, &h.journal()).unwrap();
+        assert_eq!(verified, BTreeSet::from([2, 5]));
+        let reads = sim.calls()[before..]
+            .iter()
+            .filter(|c| c.contains("appops get com.rosan.installer.x.revived"))
+            .count();
+        assert_eq!(reads, 1);
+        let j = h.journal();
 
         // Si el móvil se desconecta al comprobar, devuelve `DeviceLost`.
         sim.lose_on("cmd appops get com.rosan.installer.x.revived RUN_IN_BACKGROUND");
