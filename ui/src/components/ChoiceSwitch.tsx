@@ -24,8 +24,9 @@ export default function ChoiceSwitch({
   label: string;
   disabled?: boolean;
 }) {
-  const startX = useRef(0);
-  const dragged = useRef(0);
+  const startX = useRef<number | null>(null);
+  /** El arrastre ya eligió: el clic que el navegador manda detrás (con ratón) no cuenta. */
+  const skipClick = useRef(false);
 
   const choose = (next: boolean) => {
     if (!disabled && next !== checked) onChange(next);
@@ -33,7 +34,7 @@ export default function ChoiceSwitch({
 
   return (
     <div className="choice-switch">
-      <span aria-hidden="true" data-on={checked ? undefined : ""} onClick={() => choose(false)}>
+      <span aria-hidden="true" data-text={off} data-on={checked ? undefined : ""} onClick={() => choose(false)}>
         {off}
       </span>
       <input
@@ -43,21 +44,29 @@ export default function ChoiceSwitch({
         checked={checked}
         disabled={disabled}
         onPointerDown={(e) => {
-          startX.current = e.clientX;
-          dragged.current = 0;
+          skipClick.current = false;
+          startX.current = e.button === 0 ? e.clientX : null;
           // Así el gesto cuenta aunque se suelte fuera del deslizador (jsdom no lo tiene).
-          e.currentTarget.setPointerCapture?.(e.pointerId);
+          if (e.button === 0) e.currentTarget.setPointerCapture?.(e.pointerId);
         }}
         onPointerUp={(e) => {
-          dragged.current = e.clientX - startX.current;
+          if (startX.current === null) return;
+          const dx = e.clientX - startX.current;
+          startX.current = null;
+          if (Math.abs(dx) < DRAG_PX) return;
+          // Se elige aquí y no en el clic: con el dedo no hay clic después de arrastrar.
+          skipClick.current = true;
+          setTimeout(() => (skipClick.current = false));
+          choose(dx > 0);
         }}
+        onPointerCancel={() => (startX.current = null)}
+        onKeyDown={() => (skipClick.current = false)}
         onChange={() => {
-          const dx = dragged.current;
-          dragged.current = 0;
-          choose(Math.abs(dx) >= DRAG_PX ? dx > 0 : !checked);
+          if (skipClick.current) skipClick.current = false;
+          else choose(!checked);
         }}
       />
-      <span aria-hidden="true" data-on={checked ? "" : undefined} onClick={() => choose(true)}>
+      <span aria-hidden="true" data-text={on} data-on={checked ? "" : undefined} onClick={() => choose(true)}>
         {on}
       </span>
     </div>

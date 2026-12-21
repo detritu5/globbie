@@ -1014,7 +1014,7 @@ test("con todo en Mantener no dice que no haya nada que quitar", async () => {
   setup("novato");
   await screen.findByText("Consejos");
   for (const sw of screen.getAllByRole("switch")) fireEvent.click(sw);
-  expect(screen.getByText("Has elegido mantener todas las apps: no se quitará nada.")).toBeInTheDocument();
+  expect(screen.getByText("Todas las apps están en «Mantener»: no se quitará nada.")).toBeInTheDocument();
   expect(screen.queryByText("No hay nada que quitar en tu móvil con este nivel.")).not.toBeInTheDocument();
 });
 

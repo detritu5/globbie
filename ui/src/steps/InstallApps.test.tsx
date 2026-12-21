@@ -645,6 +645,54 @@ test("si la instalación falla la fila dice Sin instalar", async () => {
   );
   setup("intermedio");
   fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
-  expect(await within(rowOf("Canta")).findByText("Sin instalar")).toBeInTheDocument();
+  expect(await within(rowOf("Canta")).findByText("Sin instalar · se reintentará")).toBeInTheDocument();
   expect(within(rowOf("Canta")).queryByText("Se instalará")).not.toBeInTheDocument();
+});
+
+test("una app que falló y ya no se quiere instalar dice solo Sin instalar, y al reintentar se limpia el fallo", async () => {
+  vi.mocked(api.installApps).mockResolvedValueOnce(
+    outcome([["canta", { kind: "failed", message: "Canta: ha fallado." }]]),
+  );
+  setup("intermedio");
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
+  await screen.findByText("Canta: ha fallado.");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Instalar Canta" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
+  expect(within(rowOf("Canta")).getByText("Sin instalar")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
+  vi.mocked(api.installApps).mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Instalar 2 apps" }));
+  await waitFor(() => expect(screen.queryByText("Canta: ha fallado.")).not.toBeInTheDocument());
+  expect(within(rowOf("Canta")).getByText("Se instalará")).toBeInTheDocument();
+});
+
+test("tras una alerta roja, la app instalada no dice que se instalará y la otra tampoco", async () => {
+  vi.mocked(api.installApps).mockResolvedValue(
+    outcome([["shevery", { kind: "installed", message: "Shevery instalada." }]], {
+      stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+      batch: 1,
+    }),
+  );
+  setup("intermedio");
+  fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
+  await screen.findByText("Shevery instalada.");
+  expect(within(rowOf("Shevery")).getByText("Ya instalada")).toBeInTheDocument();
+  expect(within(rowOf("Shevery")).queryByRole("switch")).not.toBeInTheDocument();
+  expect(within(rowOf("Canta")).getByText("Sin instalar")).toBeInTheDocument();
+  expect(screen.queryByText("Se instalará")).not.toBeInTheDocument();
+});
+
+test("una app marcada a mano no tiene deslizador y una desactivada dice su estado y lo que va a pasar", async () => {
+  setup("intermedio", {
+    rows: rows.map((r) =>
+      r.id === "shevery" ? { ...r, marked: true } : r.id === "canta" ? { ...r, status: "disabled", preselected: false } : r,
+    ),
+  });
+  await screen.findByText("Marcada por ti como instalada");
+  expect(screen.queryByRole("switch", { name: "Instalar Shevery" })).not.toBeInTheDocument();
+  const canta = within(rowOf("Canta"));
+  expect(canta.getByText("Instalada pero desactivada")).toBeInTheDocument();
+  expect(canta.getByText("No se instalará")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
+  expect(canta.getByText("Se instalará")).toBeInTheDocument();
 });

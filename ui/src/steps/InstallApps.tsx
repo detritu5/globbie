@@ -72,11 +72,20 @@ function rowStatus(r: AppRow): string | null {
 
 const succeeded = (res: AppInstallResult) => res.kind === "installed" || res.kind === "already_installed";
 
-/** Etiqueta de una fila que se puede elegir: su estado o, si falta, lo que va a pasar con ella. */
-function rowTag(r: AppRow, chosen: boolean, res: AppInstallResult | undefined): { text: string; cls: string } {
-  const status = rowStatus(r);
-  if (status) return { text: status, cls: "" };
-  if (res && !succeeded(res)) return { text: t("install.not_installed"), cls: " stays" };
+/**
+ * Etiqueta de una fila de Herramientas u Opcionales: lo que hay o lo que va a pasar. Con una parada
+ * sin resolver (`alerted`) no se puede instalar nada y la lista aún no se ha vuelto a leer.
+ */
+function rowTag(r: AppRow, chosen: boolean, res: AppInstallResult | undefined, alerted: boolean): { text: string; cls: string } {
+  if (isDone(r)) return { text: rowStatus(r) ?? t("install.already"), cls: "" };
+  if (alerted) {
+    return res && succeeded(res)
+      ? { text: t("install.already"), cls: "" }
+      : { text: t("install.not_installed"), cls: " stays" };
+  }
+  if (res && !succeeded(res)) {
+    return chosen ? { text: t("install.retry_tag"), cls: " install" } : { text: t("install.not_installed"), cls: " stays" };
+  }
   return chosen ? { text: t("install.will"), cls: " install" } : { text: t("install.wont"), cls: " stays" };
 }
 
@@ -408,6 +417,8 @@ export default function InstallApps() {
     setBusy(true);
     setInstallError(undefined);
     setProgress({});
+    // Lo que se reintenta empieza de cero: el fallo anterior ya no cuenta.
+    setResults((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id))));
     useStore.getState().setWriting(true);
     try {
       const out = await installApps(ids);
@@ -457,6 +468,8 @@ export default function InstallApps() {
       return;
     }
     setRestore(run);
+    // Lo instalado puede haberse quitado: manda lo que diga el móvil.
+    setResults({});
     void load();
     void refreshGate();
     void refreshKeyboards();
@@ -502,17 +515,18 @@ export default function InstallApps() {
     const chosen = checked.has(r.id);
     const res = results[r.id];
     const prog = progress[r.id];
-    // Mientras se reintenta, el resultado anterior ya no cuenta.
-    const tag = rowTag(r, chosen, busy ? undefined : res);
+    const tag = rowTag(r, chosen, res, alerted);
+    const justInstalled = alerted && res !== undefined && succeeded(res);
     const markText = r.marked ? t("install.unmark") : t("install.mark_installed");
     return (
       <li key={r.id} className="plan-row">
         <div className="plan-main">
           <strong>{r.name}</strong>
           {r.warning && <p className="muted">{r.warning}</p>}
+          {r.status === "disabled" && !r.marked && <p className="muted">{t("install.disabled")}</p>}
           {busy && prog && !res && <p className="muted">{progressText(prog)}</p>}
           {res && <p className={succeeded(res) ? "muted" : "blocked-msg"}>{res.message}</p>}
-          {r.status !== "installed" && (
+          {r.status !== "installed" && !justInstalled && (
             <button
               type="button"
               className="link-btn"
@@ -525,7 +539,7 @@ export default function InstallApps() {
           )}
         </div>
         <span className={`tag${tag.cls}`}>{tag.text}</span>
-        {!novato && !isDone(r) && (
+        {!novato && !isDone(r) && !justInstalled && (
           <ChoiceSwitch
             checked={chosen}
             disabled={busy}

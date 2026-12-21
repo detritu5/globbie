@@ -54,3 +54,28 @@ test("desactivado no responde", () => {
   fireEvent.click(screen.getByText("Quitar"));
   expect(onChange).not.toHaveBeenCalled();
 });
+
+test("un arrastre sin clic posterior (pantalla táctil) también cambia de lado", () => {
+  setup(false);
+  fireEvent.pointerDown(sw(), { clientX: 5, pointerId: 1 });
+  fireEvent.pointerUp(sw(), { clientX: 40, pointerId: 1 });
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledWith(true);
+});
+
+test("un arrastre sin clic no se come la pulsación de teclado siguiente", () => {
+  setup(false);
+  fireEvent.pointerDown(sw(), { clientX: 40, pointerId: 1 });
+  fireEvent.pointerUp(sw(), { clientX: 5, pointerId: 1 });
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(sw(), { key: " " });
+  fireEvent.click(sw());
+  expect(onChange).toHaveBeenCalledWith(true);
+});
+
+test("el botón derecho no arrastra", () => {
+  setup(false);
+  fireEvent.pointerDown(sw(), { clientX: 5, pointerId: 1, button: 2 });
+  fireEvent.pointerUp(sw(), { clientX: 40, pointerId: 1, button: 2 });
+  expect(onChange).not.toHaveBeenCalled();
+});

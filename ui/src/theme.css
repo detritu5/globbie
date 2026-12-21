@@ -360,14 +360,24 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .choice-switch { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .choice-switch span { padding: 4px 2px; color: var(--muted); cursor: pointer; user-select: none; }
 .choice-switch span[data-on] { color: var(--text); font-weight: 700; }
+/* Reserva el ancho en negrita para que el deslizador no se mueva al cambiar. */
+.choice-switch span { display: inline-flex; flex-direction: column; }
+.choice-switch span:first-child { align-items: flex-end; }
+.choice-switch span::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
 .choice-switch input { appearance: none; flex: none; margin: 0; width: 46px; height: 26px; border-radius: 999px; position: relative;
-  border: max(2px, var(--line)) solid var(--muted); background: var(--surface-2); cursor: pointer; touch-action: none; }
+  border: max(2px, var(--line)) solid var(--muted); background: var(--surface-2); cursor: pointer; touch-action: pan-y; }
 .choice-switch input::before { content: ""; position: absolute; top: 50%; left: 3px; width: 16px; height: 16px; border-radius: 50%;
   background: var(--muted); transform: translateY(-50%); transition: left 0.15s; }
 .choice-switch input:checked { background: var(--select); border-color: var(--select); }
 .choice-switch input:checked::before { left: calc(100% - 19px); background: var(--surface); }
 .choice-switch:has(input:disabled) { opacity: 0.5; }
 .choice-switch:has(input:disabled) :is(span, input) { cursor: not-allowed; }
+/* Contraste alto de Windows: los fondos se pierden, así que se usan los colores del sistema. */
+@media (forced-colors: active) {
+  .choice-switch input::before { background: ButtonText; }
+  .choice-switch input:checked { background: Highlight; }
+  .choice-switch input:checked::before { background: HighlightText; }
+}
 @media (prefers-reduced-motion: reduce) { .choice-switch input::before { transition: none; } }
 .plan-group { margin-top: 10px; color: var(--muted); }
 .plan-group summary { cursor: pointer; }
