@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/vivo-report-layer3`.
+- Última actualización: **21 dic 2026**, Claude, rama `claude/project-thread-cqp9jo`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -28,10 +28,12 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #4 | `claude/project-thread-9bepni` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar por Detri | Pantalla Ajustes: nivel, 3 temas del logo (Tinta, Viñeta, Globo), inglés, accesibilidad |
 | #5 | `claude/project-thread-rhyhbr` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Perfiles `honor-magicos` y `oppo-coloros`, solo lectura hasta tener la copia de un móvil real |
 | #6 | `claude/project-thread-4vslvn` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Este archivo, `AGENTS.md`, `CLAUDE.md` y la CI también para `antigravity/**` |
-| #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador, lista para revisar: ya lleva la rama de la PR 1 (con las PR 4, 5 y 6) y los 5 textos en `en.json` | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
-| #8 | `antigravity/vivo-report-layer3` | rama de la PR 7 (`claude/project-thread-g0pq75`) | Borrador, lista para revisar | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
+| #7 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Versión para testers: el ZIP de exportar (paso 3, registros, consola e informe) sale sin datos personales (`crates/globbie-core/src/redact.rs`, con `ANONIMIZADO.txt` dentro) y guía `docs/pruebas/guia-testers.md` |
+| #8 | `antigravity/vivo-report-layer3` | rama de la PR 1 (antes la de la PR 7) | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en el Vivo | Vivo: omite en capa 3 los `appops` ignorados por OriginOS 7 (`layer3_appops_refused_by_rom`) y desbloquea el informe final (paso 9) ante ajustes rechazados por la ROM, superados o ya verificados en vivo |
 
-- 21 dic: las PR 4, 5 y 6 se fusionaron en la rama de la PR 1, como pidió Detri. Juntas pasan las
+- 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
+  instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
+- Las PR 4, 5 y 6 se fusionaron primero. Juntas pasan las
   pruebas (412 del núcleo y 237 de la interfaz). Sus ramas ya no se usan.
 - Ramas viejas ya fusionadas en la de la PR 1, no usar: `claude/project-thread-qjl7hg` (PR 2,
   README) y `claude/project-thread-wmfcc4` (PR 3, logo).
@@ -67,8 +69,8 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 1. **Versión para testers** (PR 7). Decisión de Detri (19 dic): los testers **solo hacen la
    copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar. El exportar
    anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
-   de la CI de la PR 7, caduca a los 90 días); nada de Drive ni repos públicos. Falta la revisión de
-   Detri.
+   de la CI de la rama de la PR 1, caduca a los 90 días); nada de Drive ni repos públicos. PR 7
+   fusionada el 21 dic: falta repartirlo.
 2. **Pruebas de Detri con móviles reales:** hito 3 en el Vivo; PR 4 (Ajustes); cambios del 16-18
    dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
@@ -78,7 +80,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 4. ~~Opcional: marcar en el perfil de Vivo los appops que OriginOS ignora, para que la capa 3 no los
    intente en cada limpieza.~~ **Hecho en la PR 8** (`antigravity/vivo-report-layer3`), junto con el
    desbloqueo del informe final (paso 9) para fallos rechazados por la ROM, superados o ya
-   verificados en vivo. Pendiente de revisión y prueba real de Detri.
+   verificados en vivo. Fusionada el 21 dic; falta la prueba real de Detri.
 5. Repetir las capturas de `docs/capturas/` (salen sin logo y con el tema antiguo).
 6. Pendientes menores: cuerpo de la PR 1 y
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
@@ -152,6 +154,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Revisado el turno de Antigravity; fusionadas las PR 7 y 8 (decisión de Detri); AGENTS.md alineado con este archivo (la PR va contra la base usada) y arreglada la prueba `no_layer3_without_protected` | Prueba real de Detri en el Vivo (pasos 4-9 e informe) |
 | 2026-12-21 | Antigravity | `antigravity/vivo-report-layer3` | Marcados en `vivo-originos7` los `appops` de capa 3 que OriginOS 7 ignora (`layer3_appops_refused_by_rom`) para omitirlos en limpieza; arreglado el paso 9 (`report.rs`) para no bloquear por ajustes rechazados por la ROM, superados o ya verificados en vivo (PR 8, basada en PR 7) | Revisión de Detri de la PR 7 y la PR 8 y pasada real en el Vivo |
 | 2026-12-21 | Claude | `claude/project-thread-g0pq75` | Fusionada la rama de la PR 1 en la PR 7 y traducidos al inglés los 5 textos de exportar | Revisión de Detri de la PR 7 |
 | 2026-12-21 | Claude | `claude/project-thread-4vslvn` | Fusionadas las PR 4, 5 y 6 en la rama de la PR 1 (decisión de Detri) | PR 7 pendiente (5 textos de `en.json`); Antigravity ya puede abrir la rama de la PR 1 |

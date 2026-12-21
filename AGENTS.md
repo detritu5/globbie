@@ -26,7 +26,8 @@ otro). Se cargan solas en cada conversación. Detri es el dueño del proyecto: h
   perder su trabajo.
 - **Al terminar:** pruebas en verde, commits pequeños con mensaje en español, `git push`,
   actualiza `HANDOFF.md` (estado, pendientes y una fila en el registro de turnos) y abre una PR en
-  borrador contra la rama de integración. Si no puedes abrir la PR, deja la rama subida y dile a
+  borrador contra la base de la que partiste (la rama de integración o la de la PR anterior sin
+  fusionar). Si no puedes abrir la PR, deja la rama subida y dile a
   Detri su nombre.
 
 ## 3. Reglas inquebrantables de seguridad

@@ -642,7 +642,9 @@ mod tests {
 
     #[test]
     fn no_layer3_without_protected() {
-        let env = Env::x500();
+        let mut env = Env::x500();
+        // Como si la ROM aceptase capa 3: si no, en Vivo la capa 3 nunca sale y no se prueba nada.
+        env.profile.settings.layer3_appops_refused_by_rom.clear();
         let out = debloat(&env, &["com.vivo.magazine"]);
         assert!(matches!(out.results[0].1, ItemResult::Uninstalled));
         assert!(out.layer3.is_none());
