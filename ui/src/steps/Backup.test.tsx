@@ -92,7 +92,8 @@ test("exportar abre el diálogo de guardar y llama a exportSession con la ruta e
   expect(api.exportSession).not.toHaveBeenCalled();
 
   fireEvent.click(exp);
-  expect(await screen.findByText(/Copia exportada/)).toBeInTheDocument();
+  expect(await screen.findByText("Copia exportada sin datos personales: C:\\x\\copia.zip")).toBeInTheDocument();
+  expect(screen.getByText(/sin el número de serie/)).toBeInTheDocument();
   expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\copia.zip");
   const opts = vi.mocked(save).mock.calls[1][0] as { defaultPath: string; filters: unknown };
   expect(opts.defaultPath).toMatch(/^globbie-V2507A-\d{8}-\d{4}\.zip$/);
@@ -108,7 +109,9 @@ test("si la copia falla, novato puede exportar los registros para pedir ayuda", 
   expect(await screen.findByText("No se ha podido hacer la copia.")).toBeInTheDocument();
   expect(screen.queryByText(/boom/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" }));
-  expect(await screen.findByText("Registros exportados: C:\\x\\registros.zip")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Registros exportados sin datos personales: C:\\x\\registros.zip"),
+  ).toBeInTheDocument();
   expect(api.exportSession).toHaveBeenCalledWith("C:\\x\\registros.zip");
   const opts = vi.mocked(save).mock.calls[0][0] as { defaultPath: string; filters: unknown };
   expect(opts.defaultPath).toMatch(/^globbie-registros-\d{8}-\d{4}\.zip$/);

@@ -32,6 +32,7 @@ use globbie_core::profiles::{load_guide, GuideDto, OpenOnPhone, Profile, Profile
 use globbie_core::progress::{
     load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
 };
+use globbie_core::redact::{export_redacted_zip, PublicNames};
 use globbie_core::report::{self, FinalReport};
 use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome, RestoreTarget};
 use globbie_core::safety::{Action, PostCheck, WriteContext};
@@ -477,17 +478,22 @@ pub async fn phone_info(app: AppHandle) -> Result<Vec<InfoSection>, String> {
     .await
 }
 
+/// Exporta la sesión en un zip sin datos personales (serial, IMEI, cuentas, redes, apps de la
+/// persona...): el zip sale del PC, p. ej. lo mandan los testers.
 #[tauri::command]
 pub async fn export_session(app: AppHandle, dest: String) -> Result<(), String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
+        // Sin perfiles legibles se exporta igual: solo salen más apps con nombre neutro.
+        let names = PublicNames::from_profiles_dir(&st.profiles_dir).unwrap_or_default();
         // Sin móvil (p. ej. falló el paso 1) se exporta la sesión del PC: todos pueden
         // exportar los registros para pedir ayuda.
         let mut slot = st.session.lock().unwrap();
         let dir = slot
             .dir_or_pc(&st.store, OffsetDateTime::now_utc())
             .map_err(|e| format!("No se pudo crear la carpeta de la sesión: {e}"))?;
-        dir.export_zip(Path::new(&dest))
+        export_redacted_zip(&dir.path, &names, Path::new(&dest))
+            .map(|_| ())
             .map_err(|e| format!("No se pudo exportar la sesión: {e}"))
     })
     .await
