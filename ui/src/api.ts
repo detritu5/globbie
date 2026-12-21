@@ -10,7 +10,20 @@ export type { GuideDto } from "./guides/types";
 
 export type Level = "novato" | "intermedio" | "avanzado";
 
-export interface AppSettings {
+export type Theme = "tinta" | "vineta" | "globo";
+export type Language = "es" | "en";
+export type FontChoice = "theme" | "legible" | "system";
+export type TextSize = "small" | "normal" | "large" | "larger";
+
+/** Lo que se elige en «Ajustes» además del nivel. `language: null` = el idioma de Windows. */
+export interface Preferences {
+  theme: Theme;
+  language: Language | null;
+  font: FontChoice;
+  text_size: TextSize;
+}
+
+export interface AppSettings extends Partial<Preferences> {
   level: Level;
   sdk_license_sha256: string | null;
 }
@@ -427,7 +440,7 @@ export type BypassItem =
         purpose: string;
       };
     }
-  /** Congelar el verificador de instalaciones de la marca (Vivo: appfilter; OPPO: StdSP). */
+  /** Congelar el verificador de instalaciones de la marca (Vivo: appfilter; OPPO: appdetail). */
   | { kind: "freeze"; detail: { package: string; name: string | null } }
   /** Encender el cortafuegos de Android (cadena 3). */
   | { kind: "firewall" }
@@ -494,6 +507,7 @@ export interface InstallProgress {
 
 export const getSettings = () => invoke<AppSettings>("get_settings");
 export const setLevel = (level: Level) => invoke<void>("set_level", { level });
+export const setPreferences = (preferences: Preferences) => invoke<void>("set_preferences", { preferences });
 export const toolchainStatus = () => invoke<ToolchainStatusDto>("toolchain_status");
 export const acceptSdkLicense = (sha256: string) => invoke<void>("accept_sdk_license", { sha256 });
 export const installPlatformTools = () => invoke<CandidateDto>("install_platform_tools");

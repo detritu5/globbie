@@ -32,7 +32,7 @@ Todavía no hay versión pública. El instalador de Windows lo genera el CI del 
 
 Globbie es una app de escritorio para Windows que "globaliza" un móvil Android con ROM china: lo conecta por ADB y lo deja lo más parecido posible a su versión global **sin cambiar la ROM, sin root y sin desbloquear el bootloader**. Instala las apps de Google y las herramientas libres necesarias, quita el bloqueo del instalador chino, limpia la telemetría y los servicios chinos, arregla las notificaciones y guía al usuario en los ajustes que solo se pueden hacer a mano en la pantalla del móvil.
 
-El primer móvil soportado es el **Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek Dimensity 9600 Pro)**. Después vendrán OPPO, OnePlus, Xiaomi y realme.
+El primer móvil soportado es el **Vivo X500 Pro Max (OriginOS 7, Android 17, MediaTek Dimensity 9600 Pro)**. Ya hay perfiles de Honor (MagicOS) y OPPO/OnePlus (ColorOS) a falta de probarlos con un móvil real; después vendrán Xiaomi y realme.
 
 Todo va en un asistente paso a paso pensado para quien nunca ha usado ADB, con guías en diapositivas ilustradas, comprobaciones después de cada cambio y la opción de deshacerlo todo.
 
@@ -64,7 +64,9 @@ Las ilustraciones de las guías son dibujos propios de cada marca, no capturas r
 | :--- | :--- | :--- |
 | `vivo-originos7` | Vivo X500 Pro Max (V2602A, OriginOS 7, Android 17, MediaTek) | Copia de solo lectura probada y listas revisadas con ella; los pasos 4 a 9, pendientes de probar en el móvil |
 | `samsung-oneui` | Samsung Galaxy A57 (SM-A576B, One UI 9, Android 17) | Copia de solo lectura probada; la limpieza, pendiente de probar en el móvil |
-| Próximamente | OPPO, OnePlus, Xiaomi y realme (ColorOS, HyperOS) | — |
+| `honor-magicos` | Honor con MagicOS 11 y Android 17, ROM china (p. ej. Magic 9 Pro Max) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un Honor |
+| `oppo-coloros` | OPPO y OnePlus con ColorOS 17 y Android 17, ROM china (p. ej. Find X9 Pro, OnePlus 15) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un OPPO |
+| Próximamente | Xiaomi y realme (HyperOS, realme UI) | — |
 
 Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globbie hace la copia y el informe, pero no cambia nada.
 
@@ -90,7 +92,7 @@ Si algo va mal, Globbie para, muestra una **alerta roja** y ofrece «Restaurar e
 | **Intermedio** | Consola plegada. Eliges qué extras opcionales quitar. |
 | **Avanzado** | Consola abierta y el comando exacto de cada cambio. |
 
-En los tres niveles rigen las mismas reglas de seguridad.
+En los tres niveles rigen las mismas reglas de seguridad. El nivel se cambia en **Ajustes**, donde también se eligen el tema (Tinta, Viñeta o Globo), el idioma (español o inglés) y, en Accesibilidad, el tipo y el tamaño de letra.
 
 ## Cómo conseguir el instalador
 

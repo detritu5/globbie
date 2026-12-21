@@ -38,7 +38,7 @@ use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome,
 use globbie_core::safety::{Action, PostCheck, WriteContext};
 use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
-use globbie_core::settings::{AppSettings, Level};
+use globbie_core::settings::{AppSettings, Level, Preferences};
 use globbie_core::snapshot::{
     capture_snapshot, diff_snapshots, latest_snapshot, load_original, quick_snapshot,
     save_snapshot, Snapshot, SnapshotDiff, SnapshotError, SnapshotSummary,
@@ -243,6 +243,20 @@ pub async fn set_level(app: AppHandle, level: Level) -> Result<(), String> {
         let path = st.store.settings_path();
         let mut s = AppSettings::load(&path);
         s.level = level;
+        s.save(&path)
+            .map_err(|e| format!("No se pudieron guardar los ajustes: {e}"))
+    })
+    .await
+}
+
+/// Tema, idioma, tipo y tamaño de letra de «Ajustes». No toca el nivel ni la licencia.
+#[tauri::command]
+pub async fn set_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        let path = st.store.settings_path();
+        let mut s = AppSettings::load(&path);
+        s.set_preferences(preferences);
         s.save(&path)
             .map_err(|e| format!("No se pudieron guardar los ajustes: {e}"))
     })

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { Soc } from "../api";
 import { t } from "../i18n/t";
 import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
-import LevelPicker from "./LevelPicker";
 import PhoneInfo from "./PhoneInfo";
 import logoUrl from "../assets/globbie-logo.png";
 
@@ -94,6 +93,7 @@ export default function Sidebar() {
   const step = useStore((s) => s.step);
   const stepStatus = useStore((s) => s.stepStatus);
   const historyOpen = useStore((s) => s.historyOpen);
+  const settingsOpen = useStore((s) => s.settingsOpen);
   // Mientras se aplican o se restauran cambios no se cambia de pantalla: se perdería el resultado.
   const writing = useStore((s) => s.writing);
   // El historial se puede abrir en cuanto hay copia de seguridad de este móvil.
@@ -110,7 +110,7 @@ export default function Sidebar() {
         <ol className="steps">
           {STEP_ORDER.map((id, i) => {
             const status = stepStatus[id];
-            const here = id === step && !historyOpen;
+            const here = id === step && !historyOpen && !settingsOpen;
             // Tras la copia se puede abrir a mano cualquier paso del 4 en adelante, sin seguir el
             // orden. Cada paso comprueba lo suyo antes de tocar el móvil.
             const jump =
@@ -134,17 +134,34 @@ export default function Sidebar() {
           })}
         </ol>
       </nav>
-      <LevelPicker />
-      <button
-        type="button"
-        className="history-link"
-        disabled={!hasBackup || writing}
-        title={hasBackup && writing ? t("history.link_busy") : undefined}
-        aria-current={historyOpen ? "page" : undefined}
-        onClick={() => useStore.getState().setHistoryOpen(true)}
-      >
-        {t("history.link")}
-      </button>
+      <div className="sidebar-foot">
+        <button
+          type="button"
+          className="history-link"
+          disabled={!hasBackup || writing}
+          title={hasBackup && writing ? t("history.link_busy") : undefined}
+          aria-current={historyOpen ? "page" : undefined}
+          onClick={() => useStore.getState().setHistoryOpen(true)}
+        >
+          {t("history.link")}
+        </button>
+        {/* Mientras se aplican cambios no se sale del paso: se perdería el resultado. */}
+        <button
+          type="button"
+          className="settings-link"
+          disabled={writing}
+          title={writing ? t("settings.busy") : undefined}
+          aria-current={settingsOpen ? "page" : undefined}
+          onClick={() => useStore.getState().setSettingsOpen(true)}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+          {t("settings.link")}
+        </button>
+      </div>
     </aside>
   );
 }

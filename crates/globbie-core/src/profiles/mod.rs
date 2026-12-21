@@ -133,7 +133,7 @@ pub struct SettingFlag {
 }
 
 /// Verificador de instalaciones de la marca que el paso 5 congela con `pm disable-user`
-/// (Vivo: `com.vivo.appfilter`; OPPO/ColorOS: `com.oplus.stdsp`). Nunca se desinstala.
+/// (Vivo: `com.vivo.appfilter`; OPPO/ColorOS: `com.oplus.appdetail`). Nunca se desinstala.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreezeSpec {
     pub package: String,
@@ -844,7 +844,15 @@ mod tests {
     fn bundled_profiles_load_and_validate() {
         let profiles = vivo();
         let ids: Vec<_> = profiles.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["samsung-oneui", "vivo-originos7"]);
+        assert_eq!(
+            ids,
+            [
+                "honor-magicos",
+                "oppo-coloros",
+                "samsung-oneui",
+                "vivo-originos7"
+            ]
+        );
         let p = &bundled("vivo-originos7");
         assert!(validate_profile(p).is_empty());
         let untouchable = p.all_untouchable();
@@ -858,6 +866,141 @@ mod tests {
             .setting_keys()
             .contains(&(Namespace::Secure, "default_input_method".to_string())));
         assert!(p.setting_keys().len() > 1);
+    }
+
+    /// Honor y OPPO se escribieron sin copia de un móvil real: solo miran hasta tener un modelo.
+    #[test]
+    fn honor_and_oppo_profiles_are_read_only_and_keep_the_critical_packages() {
+        let honor = bundled("honor-magicos");
+        let oppo = bundled("oppo-coloros");
+        for p in [&honor, &oppo] {
+            assert!(validate_profile(p).is_empty(), "{}", p.id);
+            assert!(!p.allows_writes(), "{} no tiene modelo confirmado", p.id);
+            assert!(p.has_installer_step(), "{}", p.id);
+            assert_eq!(p.settings.installer_bypass_flags.len(), 3);
+            assert!(p.settings.autostart.is_none());
+            assert!(!p
+                .settings
+                .default_pem_whitelist_candidates
+                .iter()
+                .any(|c| c.contains("solcube")));
+        }
+
+        let u = honor.all_untouchable();
+        for pkg in [
+            "com.hihonor.systemmanager",
+            "com.hihonor.packageinstaller",
+            "com.hihonor.android.launcher",
+            "com.hihonor.ddmp",
+            "com.hihonor.dsdscardmanager",
+            "com.huawei.lbs",
+            "com.android.keyguard",
+        ] {
+            assert!(u.contains(pkg), "{pkg} debe ser intocable en Honor");
+        }
+        assert!(honor.settings.installer_verifier_freeze.is_empty());
+        assert!(honor.blocks_network_of("com.hihonor.packageinstaller"));
+        // YOYO se congela, no se borra (manual de Detri).
+        for pkg in ["com.hihonor.magicvoice", "com.hihonor.voiceengine"] {
+            assert_eq!(
+                crate::safety::policy_action(&honor, pkg),
+                Some((1, crate::safety::Action::Disable)),
+                "{pkg}"
+            );
+        }
+
+        let u = oppo.all_untouchable();
+        for pkg in [
+            "com.oplus.appplatform",
+            "com.oplus.safecenter",
+            "com.oplus.securitypermission",
+            "com.coloros.phonemanager",
+            "com.oplus.smartengine",
+            "com.oplus.metis",
+            "com.coloros.sceneservice",
+            "com.coloros.bootreg",
+        ] {
+            assert!(u.contains(pkg), "{pkg} debe ser intocable en OPPO");
+        }
+        let freeze: Vec<_> = oppo
+            .settings
+            .installer_verifier_freeze
+            .iter()
+            .map(|f| f.package.as_str())
+            .collect();
+        assert_eq!(freeze, ["com.oplus.appdetail"]);
+        assert!(oppo.settings.installer_network_block.is_empty());
+        // Las apps del sistema de OPPO solo se desactivan; las chinas de usuario se quitan.
+        assert_eq!(
+            crate::safety::policy_action(&oppo, "com.heytap.browser"),
+            Some((2, crate::safety::Action::Disable))
+        );
+        assert_eq!(
+            crate::safety::policy_action(&oppo, "com.ss.android.ugc.aweme"),
+            Some((2, crate::safety::Action::Uninstall))
+        );
+        assert_eq!(crate::safety::policy_action(&oppo, "com.oplus.ota"), None);
+    }
+
+    #[test]
+    fn honor_and_oppo_are_recognised_by_their_rom() {
+        let profiles = vivo();
+        let honor = props(&[
+            ("ro.product.brand", "HONOR"),
+            ("ro.product.model", "WKL-AN20"),
+            ("ro.build.version.release", "17"),
+            ("ro.build.version.magic", "MagicOS_11.0.0"),
+        ]);
+        assert_eq!(
+            match_profile(&profiles, &honor),
+            MatchResult::Supported {
+                profile_id: "honor-magicos".into(),
+                tested: false
+            }
+        );
+        // Sin ro.build.version.magic, la versión sale del número de compilación.
+        let mut by_display = honor.clone();
+        by_display.remove("ro.build.version.magic");
+        by_display.insert(
+            "ro.build.display.id".into(),
+            "WKL-AN20 11.0.0.111(SP7C00E110R101P7)".into(),
+        );
+        assert!(matches!(
+            match_profile(&profiles, &by_display),
+            MatchResult::Supported { .. }
+        ));
+        let mut magic10 = honor.clone();
+        magic10.insert("ro.build.version.magic".into(), "MagicOS_10.0.0".into());
+        assert!(matches!(
+            match_profile(&profiles, &magic10),
+            MatchResult::UnsupportedVersion { .. }
+        ));
+
+        for brand in ["OPPO", "OnePlus"] {
+            let oppo = props(&[
+                ("ro.product.brand", brand),
+                ("ro.product.model", "PLK110"),
+                ("ro.build.version.release", "17"),
+                ("ro.build.version.oplusrom", "V17.0.0"),
+            ]);
+            assert_eq!(
+                match_profile(&profiles, &oppo),
+                MatchResult::Supported {
+                    profile_id: "oppo-coloros".into(),
+                    tested: false
+                },
+                "{brand}"
+            );
+        }
+        let coloros16 = props(&[
+            ("ro.product.brand", "OPPO"),
+            ("ro.build.version.release", "16"),
+            ("ro.build.version.oplusrom", "V16.0.0"),
+        ]);
+        assert!(matches!(
+            match_profile(&profiles, &coloros16),
+            MatchResult::UnsupportedVersion { .. }
+        ));
     }
 
     fn write_common(root: &Path) {
@@ -1373,13 +1516,22 @@ mod tests {
 
     #[test]
     fn every_phone_guide_loads() {
-        let vivo = bundled("vivo-originos7");
-        let mut ids: Vec<String> = vivo.phone_settings_guides.clone();
-        ids.extend(vivo.installer_bypass_guides.clone());
-        ids.push("servicios-google".into());
-        for id in &ids {
-            let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", id)
-                .unwrap_or_else(|e| panic!("la guía {id} no carga: {e}"));
+        let mut all: Vec<(String, String)> = Vec::new();
+        for p in vivo() {
+            for id in p
+                .phone_settings_guides
+                .iter()
+                .chain(&p.installer_bypass_guides)
+            {
+                all.push((p.id.clone(), id.clone()));
+            }
+        }
+        all.push(("vivo-originos7".into(), "servicios-google".into()));
+        assert!(all.iter().any(|(p, _)| p == "honor-magicos"));
+        assert!(all.iter().any(|(p, _)| p == "oppo-coloros"));
+        for (profile, id) in &all {
+            let g = load_guide(Path::new(PROFILES_DIR), profile, id)
+                .unwrap_or_else(|e| panic!("la guía {id} de {profile} no carga: {e}"));
             assert!(g.slides.len() >= 2, "{id} tiene menos de 2 diapositivas");
             for s in &g.slides {
                 if let Some(r) = &s.highlight {
