@@ -74,6 +74,7 @@ test("una alerta roja del paso 6 sigue a la vista tras abrir y cerrar el histori
         action: "uninstall", status: { kind: "proposed", detail: { selected: true } },
         command: "pm uninstall -k --user 0 com.facebook.appmanager",
         undo: "cmd package install-existing --user 0 com.facebook.appmanager",
+        system: true,
       },
     ],
     kept: [],

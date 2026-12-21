@@ -44,6 +44,8 @@ pub struct PlanItem {
     pub status: ItemStatus,
     pub command: String,
     pub undo: String,
+    /// Viene en el sistema del móvil (`pm list packages -s`).
+    pub system: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -80,7 +82,13 @@ fn commands(action: Action, pkg: &str) -> (WriteCommand, WriteCommand) {
     }
 }
 
-fn plan_item(p: &DebloatPackage, tier: u8, action: Action, status: ItemStatus) -> PlanItem {
+fn plan_item(
+    p: &DebloatPackage,
+    tier: u8,
+    action: Action,
+    status: ItemStatus,
+    system: bool,
+) -> PlanItem {
     let (cmd, undo) = commands(action, &p.package);
     PlanItem {
         package: p.package.clone(),
@@ -91,6 +99,7 @@ fn plan_item(p: &DebloatPackage, tier: u8, action: Action, status: ItemStatus) -
         status,
         command: cmd.display(),
         undo: undo.display(),
+        system,
     }
 }
 
@@ -153,7 +162,7 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                     },
                 }
             };
-            plan_item(p, *tier, *action, status)
+            plan_item(p, *tier, *action, status, lists.system.contains(pkg))
         })
         .collect();
 
@@ -170,6 +179,7 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                 4,
                 Action::Disable,
                 ItemStatus::Blocked(Rejection::KeepTier),
+                lists.system.contains(&p.package),
             )
         })
         .collect();
@@ -1337,6 +1347,17 @@ pub(crate) mod tests {
             .iter()
             .find(|i| i.package == pkg)
             .unwrap_or_else(|| panic!("{pkg} no está en el plan"))
+    }
+
+    #[test]
+    fn plan_says_which_apps_come_with_the_system() {
+        let p = bundled_profile("samsung-oneui");
+        let mut s = a57_snapshot();
+        let system =
+            |s: &Snapshot| item(&plan_debloat(&ctx(&p, s, Some(s)), Level::Novato), OMC).system;
+        assert!(system(&s));
+        s.packages.system.remove(OMC);
+        assert!(!system(&s));
     }
 
     #[test]

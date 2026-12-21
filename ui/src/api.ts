@@ -149,6 +149,18 @@ export interface PlanItem {
   status: ItemStatus;
   command: string;
   undo: string;
+  /** Viene en el sistema del móvil. */
+  system: boolean;
+}
+
+/** Nivel de UAD-ng, de menos a más arriesgado. */
+export type Removal = "recommended" | "advanced" | "expert" | "unsafe";
+
+export interface SafetyLabels {
+  /** Hay lista de UAD-ng. Sin ella no se sabe qué apps están sin clasificar. */
+  available: boolean;
+  /** Solo los paquetes pedidos que UAD-ng clasifica. */
+  labels: Record<string, Removal>;
 }
 
 export interface DebloatPlan {
@@ -582,6 +594,8 @@ export const ALERT_UNRESOLVED_ERROR = "Hubo una alerta roja sin resolver: no rei
 
 /** Plan del nivel guardado en los ajustes (el nivel lo decide el PC, no la interfaz). */
 export const debloatPlan = () => invoke<DebloatPlan>("debloat_plan");
+/** Etiquetas de seguridad de UAD-ng. Solo informan: no cambian el plan. */
+export const safetyLabels = (packages: string[]) => invoke<SafetyLabels>("safety_labels", { packages });
 export const applyDebloat = (packages: string[]) =>
   invoke<ApplyOutcome>("apply_debloat", { packages });
 /** Abre en el móvil la ventana de Android para desinstalar una app de `/data/preload`. */

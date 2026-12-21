@@ -77,7 +77,7 @@ Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globb
 3. **Copia de seguridad:** guarda el estado original del móvil (paquetes, ajustes, teclado, registros) en el PC. Sin copia no se toca nada.
 4. **Instalar apps:** las herramientas libres se descargan de sus GitHub oficiales (cada archivo se comprueba antes de instalarlo) y las apps de Google se abren en Play Store en el móvil. Gboard pasa a ser el teclado solo si está instalado y activo.
 5. **Quitar el bloqueo del instalador** *(solo en ROM china)*: ajustes de Android 17 y `com.vivo.appfilter` congelado, sin tocar el instalador del sistema.
-6. **Limpieza:** revisa la lista, pon el deslizador en «Mantener» o en «Quitar» en cada app y aplica. Se hace en lotes de 8 y, después de cada lote, se comprueba que el móvil sigue sano.
+6. **Limpieza:** revisa la lista, pon el deslizador en «Mantener» o en «Quitar» en cada app y aplica. Cada una lleva la etiqueta de la comunidad de UAD-ng (Recomendada, Avanzada, Experta, No segura o Sin clasificar), solo como orientación. Se hace en lotes de 8 y, después de cada lote, se comprueba que el móvil sigue sano.
 7. **Notificaciones y batería:** Doze y AppOps para que Google Play Services, la mensajería y las apps clave avisen al momento.
 8. **Ajustes en el móvil:** guías ilustradas para lo que solo se puede hacer a mano, con un botón que abre la pantalla exacta del móvil.
 9. **Informe final:** vuelve a comprobar el móvil y solo dice «Todo en orden. Ya puedes reiniciar el móvil.» si de verdad lo está.
@@ -130,7 +130,7 @@ De momento Globbie está solo en español (los textos de la interfaz viven apart
 
 ## Agradecimientos
 
-* [Universal Android Debloater Next Generation (UAD-ng)](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/), cuyas listas se usaron como referencia para contrastar las nuestras (no se incluyen en la app)
+* [Universal Android Debloater Next Generation (UAD-ng)](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/), cuyas listas se usaron como referencia para contrastar las nuestras. De ahí salen también las etiquetas de seguridad de Limpieza: la lista (GPL-3) no va dentro de Globbie, se descarga de su repositorio al PC de quien la usa
 * [Canta](https://github.com/samolego/Canta) de @samolego, en cuyo README se inspiran la estructura y el aviso de este
 * [Prune](https://github.com/cyb3rl00m/prune-debloater), referencia visual de la interfaz (solo ideas, nada de código)
 * Las [platform-tools](https://developer.android.com/tools/releases/platform-tools) de Google y [Tauri](https://tauri.app/)

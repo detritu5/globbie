@@ -24,7 +24,7 @@ function item(
   }[action];
   const undo =
     action === "disable" ? `pm enable --user 0 ${pkg}` : `cmd package install-existing --user 0 ${pkg}`;
-  return { package: pkg, name, notes, tier, action, status, command, undo };
+  return { package: pkg, name, notes, tier, action, status, command, undo, system: true };
 }
 
 const on = { kind: "proposed", detail: { selected: true } } as const;
@@ -82,6 +82,7 @@ beforeEach(() => {
   // Tras restaurar se vuelve a preguntar al PC por la alerta: por defecto, ninguna.
   vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   vi.mocked(api.debloatPlan).mockResolvedValue(plan);
+  vi.mocked(api.safetyLabels).mockResolvedValue({ available: true, labels: {} });
   vi.mocked(api.onDebloatProgress).mockImplementation(async (cb) => {
     emitProgress = cb;
     return vi.fn<() => void>();
@@ -1025,4 +1026,57 @@ test("con el filtro «Para quitar», mantener una app la saca de la lista y baja
   fireEvent.click(screen.getByRole("switch", { name: "Quitar Consejos" }));
   expect(screen.queryByText("Consejos")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Quitar 2 apps" })).toBeInTheDocument();
+});
+
+test("cada app lleva su etiqueta de UAD-ng y no cambia lo que se va a quitar", async () => {
+  vi.mocked(api.debloatPlan).mockResolvedValue({
+    ...plan,
+    items: plan.items.map((it) => (it.name === "Bixby" ? { ...it, system: false } : it)),
+  });
+  vi.mocked(api.safetyLabels).mockResolvedValue({
+    available: true,
+    labels: {
+      "com.facebook.appmanager": "recommended",
+      "com.samsung.android.ardrawing": "advanced",
+      "com.samsung.android.app.tips": "expert",
+      "com.sec.android.app.sbrowser": "unsafe",
+    },
+  });
+  setup("intermedio");
+  expect(await screen.findByText("Facebook App Manager")).toBeInTheDocument();
+  await waitFor(() => expect(within(rowOf("Facebook App Manager")).getByText("Recomendada")).toBeInTheDocument());
+  expect(within(rowOf("AR Doodle")).getByText("Avanzada")).toBeInTheDocument();
+  expect(within(rowOf("Consejos")).getByText("Experta")).toBeInTheDocument();
+  expect(within(rowOf("Consejos")).getByText("Sistema")).toBeInTheDocument();
+  expect(within(rowOf("Samsung Internet")).getByText("No segura")).toBeInTheDocument();
+  expect(within(rowOf("Bixby")).getByText("Sin clasificar")).toBeInTheDocument();
+  expect(within(rowOf("Bixby")).queryByText("Sistema")).not.toBeInTheDocument();
+  expect(api.safetyLabels).toHaveBeenCalledWith(plan.items.map((it) => it.package));
+  // La selección sigue siendo la del plan, también en una «Experta».
+  expect(screen.getByRole("switch", { name: "Quitar Consejos" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Quitar Bixby" })).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Quitar 3 apps" })).toBeEnabled();
+  expect(screen.getByText("¿Qué significan las etiquetas?")).toBeInTheDocument();
+});
+
+test("mientras llegan las etiquetas la lista ya se puede usar, sin decir «Sin clasificar»", async () => {
+  vi.mocked(api.safetyLabels).mockReturnValue(new Promise(() => {}));
+  setup("novato");
+  expect(await screen.findByRole("button", { name: "Quitar 3 apps" })).toBeEnabled();
+  expect(within(rowOf("Consejos")).queryByText("Sin clasificar")).not.toBeInTheDocument();
+  expect(within(rowOf("Consejos")).getByText("Sistema")).toBeInTheDocument();
+});
+
+test.each([
+  ["sin lista", () => vi.mocked(api.safetyLabels).mockResolvedValueOnce({ available: false, labels: {} })],
+  ["con un error", () => vi.mocked(api.safetyLabels).mockRejectedValueOnce("x")],
+])("%s avisa, deja limpiar y se puede reintentar", async (_, fail) => {
+  fail();
+  setup("novato");
+  expect(await screen.findByText(/No se han podido descargar las etiquetas/)).toBeInTheDocument();
+  expect(within(rowOf("Consejos")).queryByText("Sin clasificar")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar 3 apps" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await waitFor(() => expect(within(rowOf("Consejos")).getByText("Sin clasificar")).toBeInTheDocument());
+  expect(screen.queryByText(/No se han podido descargar las etiquetas/)).not.toBeInTheDocument();
 });
