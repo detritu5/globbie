@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque1b-bateria-y-progreso`.
+- Última actualización: **21 dic 2026**, Antigravity, rama `antigravity/bloque2-modo-tester`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -33,6 +33,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
 | — | `antigravity/bloque1a-filtros-y-cambio-movil` | rama de la PR 1 | Subida, pendiente de PR y revisión de Detri | Bloque 1A (interfaz): buscador y filtros en Limpieza e Historial + detección en caliente de cambio de móvil conectado |
 | — | `antigravity/bloque1b-bateria-y-progreso` | `antigravity/bloque1a-filtros-y-cambio-movil` | Subida, pendiente de PR y revisión de Detri | Bloque 1B (núcleo + interfaz): batería en la tarjeta lateral con aviso <30% y progreso real `X de N` en Copia e Informe |
+| — | `antigravity/bloque2-modo-tester` | `antigravity/bloque1b-bateria-y-progreso` | Subida, pendiente de PR y revisión de Detri | Bloque 2 (interfaz): modo tester con ficha copiable sin datos personales en paso 3 y versión visible en barra lateral |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -157,6 +158,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | Antigravity | `antigravity/bloque2-modo-tester` | Bloque 2 (Enfoque A): tarjeta «Modo tester · Solo lectura» con botón de copiar ficha técnica sin número de serie ni datos personales y versión visible en la barra lateral (244 pruebas de interfaz + `build` en verde) | Revisión de Detri y seguir con el Bloque 3 (post-OTA y resumen legible) |
 | 2026-12-21 | Antigravity | `antigravity/bloque1b-bateria-y-progreso` | Bloque 1B: lectura de batería (`dumpsys battery`) en tarjeta lateral con aviso <30% y progreso real `X de N` en Copia (`backup-progress`) e Informe (`report-progress`), con pruebas de interfaz + `build` en verde | Revisión de Detri y CI de Rust en GitHub Actions; seguir con el Bloque 2 (modo tester y aviso de versión) |
 | 2026-12-21 | Antigravity | `antigravity/bloque1a-filtros-y-cambio-movil` | Diseño del Bloque 1 y entrega de la PR 1A (solo interfaz): buscador y chips de filtro en Limpieza e Historial y detección en caliente de cambio de móvil conectado (240 pruebas de interfaz + `build` en verde) | Revisión de Detri de la PR 1A y continuar con la PR 1B (batería en tarjeta lateral + progreso real `X de N` en Copia e Informe) |
 | 2026-12-21 | Claude | `claude/project-thread-cqp9jo` | Analizada la prueba real del Vivo (paso 9 en PASS, sin cuelgues). La limpieza ya no reintenta las apps que el historial da por protegidas y siguen igual; el informe lee cada ajuste una sola vez | Revisión de Detri de esta PR |
