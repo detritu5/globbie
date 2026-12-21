@@ -925,3 +925,29 @@ test("al volver a empezar solo salen las que el móvil dice que siguen", async (
   await screen.findByText("Pulsa «Aceptar» en el móvil para desinstalar Taobao");
   expect(screen.getByText("App 1 de 1")).toBeInTheDocument();
 });
+
+test("el buscador y los filtros de Limpieza filtran sin perder la selección", async () => {
+  setup("intermedio");
+  await screen.findByText("Facebook App Manager");
+
+  // Filtrar por texto encuentra por paquete y oculta el resto.
+  const search = screen.getByRole("searchbox", { name: "Buscar en la lista de limpieza" });
+  fireEvent.change(search, { target: { value: "bixby" } });
+  expect(screen.queryByText("Facebook App Manager")).not.toBeInTheDocument();
+  expect(screen.getByText("Bixby")).toBeInTheDocument();
+
+  // Sin coincidencias muestra aviso y botón de limpiar filtro.
+  fireEvent.change(search, { target: { value: "inexistente-xyz" } });
+  expect(screen.getByText("Ninguna app coincide con ese filtro.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtro" }));
+  expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
+
+  // Filtro «Bloqueadas» deja solo las bloqueadas.
+  fireEvent.click(screen.getByRole("button", { name: "Bloqueadas" }));
+  expect(screen.queryByText("Facebook App Manager")).not.toBeInTheDocument();
+  expect(screen.getByText("Samsung Internet")).toBeInTheDocument();
+
+  // Al volver a «Todas», el contador de seleccionadas sigue intacto.
+  fireEvent.click(screen.getByRole("button", { name: "Todas" }));
+  expect(screen.getByRole("button", { name: "Aplicar 3 cambios" })).toBeInTheDocument();
+});

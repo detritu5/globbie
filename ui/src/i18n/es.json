@@ -563,5 +563,21 @@
   "size.larger": "Muy grande",
   "settings.sample": "Toca 7 veces seguidas en Número de compilación. Si el móvil te pide el PIN, escríbelo.",
   "error.preferences": "No se pudieron guardar los ajustes: {detail}",
-  "settings.sample_label": "Así se lee un paso de la app:"
+  "settings.sample_label": "Así se lee un paso de la app:",
+  "debloat.search_placeholder": "Buscar app, paquete o nota…",
+  "debloat.search_aria": "Buscar en la lista de limpieza",
+  "debloat.filter_all": "Todas",
+  "debloat.filter_selected": "Para quitar",
+  "debloat.filter_blocked": "Bloqueadas",
+  "debloat.filter_empty": "Ninguna app coincide con ese filtro.",
+  "debloat.filter_clear": "Limpiar filtro",
+  "history.search_placeholder": "Buscar en el historial…",
+  "history.search_aria": "Buscar en el historial",
+  "history.filter_all": "Todos",
+  "history.filter_active": "Activos",
+  "history.filter_restored": "Restaurados",
+  "history.filter_protected": "Protegidos",
+  "history.filter_empty": "Ningún cambio coincide con ese filtro.",
+  "history.filter_clear": "Limpiar filtro",
+  "device.swapped": "Has conectado otro móvil distinto ({model}). Volvemos a «Conectar el móvil» para no mezclar copias ni cambios."
 }

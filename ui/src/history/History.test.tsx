@@ -385,3 +385,34 @@ test("una app desinstalada en el móvil se ve como tal en el historial", async (
   // Si el usuario no la aceptó, quedó desactivada.
   expect(within(row("Vivo Smart Remote")).getByText("Desactivado (no se dejó desinstalar)")).toBeInTheDocument();
 });
+
+test("el buscador y los filtros del Historial ocultan lotes vacíos y permiten limpiar", async () => {
+  vi.mocked(api.history).mockResolvedValue({
+    items: [
+      change(1, 1, "com.facebook.appmanager", "Facebook App Manager", done(), true),
+      change(2, 2, "com.samsung.android.bixby.agent", "Bixby", done(), false),
+      change(3, 2, "com.vivo.protected", "Protegida", { kind: "protected", detail: { detail: "no" } }, false),
+    ],
+    tweaks: [],
+    skipped_lines: 0,
+    alert: null,
+  });
+  setup();
+  await screen.findByText("Bixby");
+
+  fireEvent.click(screen.getByRole("button", { name: "Restaurados" }));
+  expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
+  expect(screen.queryByText("Bixby")).not.toBeInTheDocument();
+  expect(screen.queryByText("Protegida")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Protegidos" }));
+  expect(screen.getByText("Protegida")).toBeInTheDocument();
+  expect(screen.queryByText("Facebook App Manager")).not.toBeInTheDocument();
+
+  const search = screen.getByRole("searchbox", { name: "Buscar en el historial" });
+  fireEvent.change(search, { target: { value: "nada-que-ver" } });
+  expect(screen.getByText("Ningún cambio coincide con ese filtro.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtro" }));
+  expect(screen.getByText("Bixby")).toBeInTheDocument();
+  expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
+});

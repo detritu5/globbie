@@ -563,5 +563,21 @@
   "size.larger": "Extra large",
   "settings.sample": "Tap Build number 7 times in a row. If the phone asks for your PIN, type it in.",
   "error.preferences": "Couldn't save the settings: {detail}",
-  "settings.sample_label": "This is how a step reads in the app:"
+  "settings.sample_label": "This is how a step reads in the app:",
+  "debloat.search_placeholder": "Search app, package or note…",
+  "debloat.search_aria": "Search the cleanup list",
+  "debloat.filter_all": "All",
+  "debloat.filter_selected": "To remove",
+  "debloat.filter_blocked": "Blocked",
+  "debloat.filter_empty": "No apps match that filter.",
+  "debloat.filter_clear": "Clear filter",
+  "history.search_placeholder": "Search history…",
+  "history.search_aria": "Search history",
+  "history.filter_all": "All",
+  "history.filter_active": "Active",
+  "history.filter_restored": "Restored",
+  "history.filter_protected": "Protected",
+  "history.filter_empty": "No changes match that filter.",
+  "history.filter_clear": "Clear filter",
+  "device.swapped": "A different phone was connected ({model}). Returning to «Connect the phone» so backups and changes don't get mixed up."
 }

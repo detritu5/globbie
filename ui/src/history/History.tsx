@@ -25,6 +25,24 @@ type Phase =
 /** Como en la limpieza, más la confirmación de «Restaurar todo». */
 type Restore = RestoreShown | { kind: "confirm_all" };
 
+type HistoryFilter = "all" | "active" | "restored" | "protected";
+
+function matchesChangeFilter(it: HistoryItem, needle: string, filter: HistoryFilter): boolean {
+  if (needle && !`${it.entry.name ?? ""} ${it.entry.package}`.toLowerCase().includes(needle)) return false;
+  if (filter === "active") return restorable(it);
+  if (filter === "restored") return it.restored;
+  if (filter === "protected") return !it.restored && it.entry.status.kind === "protected";
+  return true;
+}
+
+function matchesTweakFilter(it: TweakItem, needle: string, filter: HistoryFilter): boolean {
+  if (needle && !it.label.toLowerCase().includes(needle)) return false;
+  if (filter === "active") return tweakRestorable(it);
+  if (filter === "restored") return it.restored;
+  if (filter === "protected") return false;
+  return true;
+}
+
 const nameOf = (it: HistoryItem) => it.entry.name ?? it.entry.package;
 
 /** Restaurar puede actuar: pendiente, hecho o fallido, y todavía sin restaurar. */
@@ -109,6 +127,8 @@ export default function History() {
   const tweaks = phase.kind === "ready" ? phase.view.tweaks : [];
   /** «Restaurar todo» también desinstala las apps que instaló Globbie (si se marca). */
   const [uninstallInstalled, setUninstallInstalled] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<HistoryFilter>("all");
 
   const load = async () => {
     const id = ++loadId.current;
@@ -254,65 +274,117 @@ export default function History() {
                   )}
                 </div>
               )}
-              {batches(items, tweaks).map(({ n, changes: list, tweaks: tweakList, ts }) => (
-                <section key={n} className="tier-card">
-                  <h3>{t("history.batch", { n, date: localTime(ts) })}</h3>
-                  <ul className="plan-rows">
-                    {list.map((it) => (
-                      <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
-                        <div className="plan-main">
-                          <strong>{nameOf(it)}</strong>
-                          {level !== "novato" && it.entry.name && (
-                            <p className="muted">
-                              <code>{it.entry.package}</code>
-                            </p>
-                          )}
-                        </div>
-                        <span className="tag">{statusText(it)}</span>
-                        {restorable(it) && (
+              {(() => {
+                const needle = query.trim().toLowerCase();
+                const filtering = needle.length > 0 || filter !== "all";
+                const visibleBatches = batches(items, tweaks)
+                  .map((b) => ({
+                    ...b,
+                    changes: b.changes.filter((it) => matchesChangeFilter(it, needle, filter)),
+                    tweaks: b.tweaks.filter((it) => matchesTweakFilter(it, needle, filter)),
+                  }))
+                  .filter((b) => b.changes.length > 0 || b.tweaks.length > 0);
+                return (
+                  <>
+                    <div className="filter-bar">
+                      <input
+                        type="search"
+                        className="filter-input"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder={t("history.search_placeholder")}
+                        aria-label={t("history.search_aria")}
+                      />
+                      <div className="filter-chips" role="group" aria-label={t("history.search_aria")}>
+                        {(["all", "active", "restored", "protected"] as const).map((kind) => (
                           <button
+                            key={kind}
                             type="button"
-                            aria-label={t("history.undo_aria", { name: nameOf(it) })}
-                            disabled={working}
-                            onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
+                            className="filter-chip"
+                            aria-pressed={filter === kind}
+                            onClick={() => setFilter(kind)}
                           >
-                            {t("history.undo")}
+                            {t(`history.filter_${kind}`)}
                           </button>
-                        )}
-                      </li>
-                    ))}
-                    {tweakList.map((it) => (
-                      <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
-                        <div className="plan-main">
-                          <strong>{it.label}</strong>
-                        </div>
-                        <span className="tag">{tweakStatusText(it)}</span>
-                        {tweakRestorable(it) && (
-                          <button
-                            type="button"
-                            aria-label={t("history.undo_aria", { name: it.label })}
-                            disabled={working}
-                            onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
-                          >
-                            {t("history.undo")}
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {(list.some(restorable) || tweakList.some(tweakRestorable)) && (
-                    <div className="restore-actions">
-                      <button
-                        type="button"
-                        disabled={working}
-                        onClick={() => void restoreNow({ kind: "batch", detail: n })}
-                      >
-                        {t("history.undo_batch")}
-                      </button>
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </section>
-              ))}
+                    {filtering && visibleBatches.length === 0 && (
+                      <div className="filter-empty">
+                        <span className="muted">{t("history.filter_empty")}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery("");
+                            setFilter("all");
+                          }}
+                        >
+                          {t("history.filter_clear")}
+                        </button>
+                      </div>
+                    )}
+                    {visibleBatches.map(({ n, changes: list, tweaks: tweakList, ts }) => (
+                      <section key={n} className="tier-card">
+                        <h3>{t("history.batch", { n, date: localTime(ts) })}</h3>
+                        <ul className="plan-rows">
+                          {list.map((it) => (
+                            <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
+                              <div className="plan-main">
+                                <strong>{nameOf(it)}</strong>
+                                {level !== "novato" && it.entry.name && (
+                                  <p className="muted">
+                                    <code>{it.entry.package}</code>
+                                  </p>
+                                )}
+                              </div>
+                              <span className="tag">{statusText(it)}</span>
+                              {restorable(it) && (
+                                <button
+                                  type="button"
+                                  aria-label={t("history.undo_aria", { name: nameOf(it) })}
+                                  disabled={working}
+                                  onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
+                                >
+                                  {t("history.undo")}
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                          {tweakList.map((it) => (
+                            <li key={it.entry.id} className="plan-row" data-status={it.restored ? "restored" : it.entry.status.kind}>
+                              <div className="plan-main">
+                                <strong>{it.label}</strong>
+                              </div>
+                              <span className="tag">{tweakStatusText(it)}</span>
+                              {tweakRestorable(it) && (
+                                <button
+                                  type="button"
+                                  aria-label={t("history.undo_aria", { name: it.label })}
+                                  disabled={working}
+                                  onClick={() => void restoreNow({ kind: "change", detail: it.entry.id })}
+                                >
+                                  {t("history.undo")}
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                        {(list.some(restorable) || tweakList.some(tweakRestorable)) && (
+                          <div className="restore-actions">
+                            <button
+                              type="button"
+                              disabled={working}
+                              onClick={() => void restoreNow({ kind: "batch", detail: n })}
+                            >
+                              {t("history.undo_batch")}
+                            </button>
+                          </div>
+                        )}
+                      </section>
+                    ))}
+                  </>
+                );
+              })()}
             </>
           )}
         </>
