@@ -68,8 +68,8 @@ function setup(level: Level = "novato") {
 }
 
 async function applyAndConfirm(n: number) {
-  fireEvent.click(await screen.findByRole("button", { name: `Aplicar ${n} cambios` }));
-  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Quitar ${n} apps` }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
 }
 
 afterEach(() => {
@@ -109,14 +109,14 @@ test("novato no ve el tier 3 y aplica solo lo marcado", async () => {
   // Novato no ve los comandos.
   expect(screen.queryByText("pm uninstall -k --user 0 com.facebook.appmanager")).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar 3 cambios" }));
+  fireEvent.click(screen.getByRole("button", { name: "Quitar 3 apps" }));
   expect(
     screen.getByText(
       "Se quitarán 3 apps en lotes de 8. Después de cada lote Globbie comprueba que el móvil sigue bien.",
     ),
   ).toBeInTheDocument();
   expect(api.applyDebloat).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
   await waitFor(() => expect(api.applyDebloat).toHaveBeenCalledTimes(1));
   expect(api.applyDebloat).toHaveBeenCalledWith([
     "com.facebook.appmanager",
@@ -128,14 +128,14 @@ test("novato no ve el tier 3 y aplica solo lo marcado", async () => {
 test("Mantener excluye un paquete de la orden apply_debloat", async () => {
   vi.mocked(api.applyDebloat).mockResolvedValue(ok([]));
   setup("intermedio");
-  const keep = await screen.findByRole("checkbox", { name: "Mantener Consejos" });
-  expect(keep).not.toBeChecked();
-  fireEvent.click(keep);
+  const keep = await screen.findByRole("switch", { name: "Quitar Consejos" });
   expect(keep).toBeChecked();
-  // El tier 3 sale apagado por defecto y se elige con «Quitar».
-  const bixby = screen.getByRole("checkbox", { name: "Quitar Bixby" });
+  fireEvent.click(keep);
+  expect(keep).not.toBeChecked();
+  // El tier 3 sale en «Mantener» por defecto y se elige con «Quitar».
+  const bixby = screen.getByRole("switch", { name: "Quitar Bixby" });
   expect(bixby).not.toBeChecked();
-  expect(screen.getByRole("button", { name: "Aplicar 2 cambios" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar 2 apps" })).toBeInTheDocument();
   fireEvent.click(bixby);
   await applyAndConfirm(3);
   await waitFor(() => expect(api.applyDebloat).toHaveBeenCalledTimes(1));
@@ -158,14 +158,14 @@ test("al cambiar de nivel en Ajustes vuelve a pedir la lista cuando el nivel ya 
       <Debloat />
     </>,
   );
-  await screen.findByRole("button", { name: "Aplicar 3 cambios" });
+  await screen.findByRole("button", { name: "Quitar 3 apps" });
   fireEvent.click(screen.getByRole("radio", { name: "Intermedio" }));
   // El plan lo decide el PC con el nivel guardado: hasta guardarlo no se pide otro.
   expect(api.setLevel).toHaveBeenCalledWith("intermedio");
   expect(api.debloatPlan).toHaveBeenCalledTimes(1);
   await act(async () => saved());
   expect(await screen.findByText("3 · Opcionales: tú eliges")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Quitar Bixby" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Quitar Bixby" })).not.toBeChecked();
   expect(api.debloatPlan).toHaveBeenCalledTimes(2);
 });
 
@@ -176,6 +176,8 @@ test("intermedio ve el comando y cómo deshacerlo", async () => {
   expect(screen.getByText("cmd package install-existing --user 0 com.facebook.appmanager")).toBeInTheDocument();
   expect(screen.getAllByText("Para deshacer:").length).toBeGreaterThan(0);
   expect(screen.getByText("pm disable-user --user 0 com.samsung.android.bixby.agent")).toBeInTheDocument();
+  // La acción de Bixby (grupo 3) solo se anuncia al elegir quitarla.
+  fireEvent.click(screen.getByRole("switch", { name: "Quitar Bixby" }));
   expect(screen.getByText("Se desactiva")).toBeInTheDocument();
 });
 
@@ -224,14 +226,14 @@ test("la alerta roja ofrece restaurar el lote y nunca reiniciar", async () => {
 test("con BUSY_ERROR muestra el aviso y no duplica la orden", async () => {
   vi.mocked(api.applyDebloat).mockRejectedValue(api.BUSY_ERROR);
   setup("novato");
-  fireEvent.click(await screen.findByRole("button", { name: "Aplicar 3 cambios" }));
-  const yes = screen.getByRole("button", { name: "Sí, aplicar" });
+  fireEvent.click(await screen.findByRole("button", { name: "Quitar 3 apps" }));
+  const yes = screen.getByRole("button", { name: "Sí, quitar" });
   fireEvent.click(yes);
   fireEvent.click(yes);
   expect(await screen.findByText("Ya hay cambios en marcha. Espera a que terminen.")).toBeInTheDocument();
   expect(api.applyDebloat).toHaveBeenCalledTimes(1);
   // Se vuelve a la revisión sin lanzar otra orden.
-  expect(screen.getByRole("button", { name: "Aplicar 3 cambios" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Quitar 3 apps" })).toBeEnabled();
   expect(api.applyDebloat).toHaveBeenCalledTimes(1);
 });
 
@@ -437,7 +439,7 @@ test("con una alerta roja pendiente no prepara otro plan; restaurar bien la resu
   expect(screen.queryByText("Algo no va bien.")).not.toBeInTheDocument();
   unmount();
   render(<Debloat />);
-  expect(await screen.findByRole("button", { name: "Aplicar 3 cambios" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Quitar 3 apps" })).toBeInTheDocument();
   expect(api.debloatPlan).toHaveBeenCalledTimes(1);
 });
 
@@ -949,7 +951,7 @@ test("el buscador y los filtros de Limpieza filtran sin perder la selección", a
 
   // Al volver a «Todas», el contador de seleccionadas sigue intacto.
   fireEvent.click(screen.getByRole("button", { name: "Todas" }));
-  expect(screen.getByRole("button", { name: "Aplicar 3 cambios" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar 3 apps" })).toBeInTheDocument();
 });
 
 test("con apps marcadas ocultas por el filtro Limpieza avisa antes de aplicar y al confirmar", async () => {
@@ -960,11 +962,11 @@ test("con apps marcadas ocultas por el filtro Limpieza avisa antes de aplicar y 
   // Buscar «consejos» esconde las otras dos marcadas, que se quitarían igual.
   const search = screen.getByRole("searchbox", { name: "Buscar en la lista de limpieza" });
   fireEvent.change(search, { target: { value: "consejos" } });
-  expect(screen.getByText("2 apps marcadas ocultas por el filtro: también se quitarán")).toBeInTheDocument();
+  expect(screen.getByText("2 apps en «Quitar» ocultas por el filtro: también se quitarán")).toBeInTheDocument();
 
   // El aviso sigue a la vista en la confirmación.
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar 3 cambios" }));
-  const warn = screen.getByText("2 apps marcadas ocultas por el filtro: también se quitarán").closest("div")!;
+  fireEvent.click(screen.getByRole("button", { name: "Quitar 3 apps" }));
+  const warn = screen.getByText("2 apps en «Quitar» ocultas por el filtro: también se quitarán").closest("div")!;
 
   // Limpiar el filtro devuelve las filas, con la selección intacta, y quita el aviso.
   fireEvent.click(within(warn).getByRole("button", { name: "Limpiar filtro" }));
@@ -979,4 +981,48 @@ test("si el filtro solo oculta apps sin marcar, Limpieza no avisa", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Para quitar" }));
   expect(screen.queryByText("Bixby")).not.toBeInTheDocument();
   expect(screen.queryByText(/ocultas? por el filtro/)).not.toBeInTheDocument();
+});
+
+const rowOf = (name: string) => screen.getByText(name).closest("li")!;
+
+test("la etiqueta de cada fila sigue al deslizador", async () => {
+  setup("intermedio");
+  await screen.findByText("Bixby");
+  // Grupo 3: viene en «Mantener» y no dice que se quite.
+  expect(within(rowOf("Bixby")).getByText("Se mantiene")).toBeInTheDocument();
+  expect(within(rowOf("Bixby")).queryByText("Se desactiva")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "Quitar Bixby" }));
+  expect(within(rowOf("Bixby")).getByText("Se desactiva")).toBeInTheDocument();
+  // Grupo 2: viene en «Quitar»; al mantenerla deja de decir que se desinstala.
+  const tips = screen.getByRole("switch", { name: "Quitar Consejos" });
+  expect(tips).toBeChecked();
+  fireEvent.click(tips);
+  expect(within(rowOf("Consejos")).getByText("Se mantiene")).toBeInTheDocument();
+  expect(within(rowOf("Consejos")).queryByText("Se desinstala")).not.toBeInTheDocument();
+});
+
+test("una app bloqueada dice que no se toca y no tiene deslizador", async () => {
+  setup("intermedio");
+  await screen.findByText("Samsung Internet");
+  const row = within(rowOf("Samsung Internet"));
+  expect(row.getByText("No se toca")).toBeInTheDocument();
+  expect(row.queryByText("Se desinstala")).not.toBeInTheDocument();
+  expect(row.queryByRole("switch")).not.toBeInTheDocument();
+});
+
+test("con todo en Mantener no dice que no haya nada que quitar", async () => {
+  setup("novato");
+  await screen.findByText("Consejos");
+  for (const sw of screen.getAllByRole("switch")) fireEvent.click(sw);
+  expect(screen.getByText("Has elegido mantener todas las apps: no se quitará nada.")).toBeInTheDocument();
+  expect(screen.queryByText("No hay nada que quitar en tu móvil con este nivel.")).not.toBeInTheDocument();
+});
+
+test("con el filtro «Para quitar», mantener una app la saca de la lista y baja el recuento", async () => {
+  setup("intermedio");
+  await screen.findByText("Consejos");
+  fireEvent.click(screen.getByRole("button", { name: "Para quitar" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Quitar Consejos" }));
+  expect(screen.queryByText("Consejos")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar 2 apps" })).toBeInTheDocument();
 });
