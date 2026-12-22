@@ -554,6 +554,8 @@
   "theme.vineta_hint": "Light comic look: thick outlines, halftone dots and hard shadows.",
   "theme.globo": "Balloon",
   "theme.globo_hint": "Light and rounded, with puffy buttons like the G in the logo.",
+  "theme.recreativa": "Arcade",
+  "theme.recreativa_hint": "An 80s arcade cabinet: CRT screen, terminal type and chunky buttons.",
   "settings.language.hint": "Language of Globbie's texts.",
   "language.system": "Same as Windows",
   "language.system_hint": "Now: {name}",

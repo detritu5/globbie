@@ -47,6 +47,15 @@ test("elegir un tema lo aplica y guarda todas las preferencias", () => {
   expect(api.setPreferences).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, theme: "vineta" });
 });
 
+test("el tema Recreativa se puede elegir y se guarda", () => {
+  render(<Settings />);
+  openSection("Tema");
+  expect(screen.getAllByRole("radio")).toHaveLength(4);
+  fireEvent.click(screen.getByRole("radio", { name: "Recreativa" }));
+  expect(useStore.getState().preferences.theme).toBe("recreativa");
+  expect(api.setPreferences).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, theme: "recreativa" });
+});
+
 test("si guardar las preferencias falla, el cambio sigue y se avisa", async () => {
   vi.mocked(api.setPreferences).mockRejectedValueOnce(new Error("disco lleno"));
   render(<Settings />);

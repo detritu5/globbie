@@ -554,6 +554,8 @@
   "theme.vineta_hint": "Cómic claro: contornos gruesos, trama de puntos y sombras duras.",
   "theme.globo": "Globo",
   "theme.globo_hint": "Claro y redondo, con botones hinchados como la G del logo.",
+  "theme.recreativa": "Recreativa",
+  "theme.recreativa_hint": "Máquina recreativa de los 80: pantalla de tubo, letra de terminal y botones de mueble.",
   "settings.language.hint": "Idioma de los textos de Globbie.",
   "language.system": "Igual que Windows",
   "language.system_hint": "Ahora: {name}",

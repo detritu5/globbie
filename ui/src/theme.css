@@ -1,4 +1,4 @@
-/* Temas de Globbie. Los tres usan los colores del logo (rojo #ED1D28, cian #00CDE3, rosa #FD3D94,
+/* Temas de Globbie. Todos usan los colores del logo (rojo #ED1D28, cian #00CDE3, rosa #FD3D94,
    amarillo #FCDF1A, tinta #111114); cambian el reparto, las letras y los bordes.
    Regla común: el rojo es solo peligro, nunca el botón principal.
    Cada tema se declara también en `[data-theme]` para que las miniaturas de Ajustes se pinten
@@ -165,6 +165,70 @@
   --head-tracking: 0;
   --head-shadow: none;
   --head-scale: 1.15;
+}
+
+/* Recreativa: terminal retro dentro de un mueble de máquina recreativa de los 80. La barra lateral es
+   el lateral del mueble y la pantalla, un tubo de fósforo verde. Todo son formas propias: nada de
+   personajes ni gráficos de juegos reales. */
+@font-face {
+  /* VT323 dibuja muy pequeño: se agranda aquí para que 1rem se lea igual que en los otros temas. */
+  font-family: "Globbie Terminal";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/vt323/files/vt323-latin-400-normal.woff2") format("woff2");
+  size-adjust: 132%;
+}
+[data-theme="recreativa"] {
+  color-scheme: dark;
+  --bg: #04140d;
+  --surface: #08201a;
+  --surface-2: #04140d;
+  --row-active: #14463a;
+  --border: #2a6b52;
+  --card-border: #2f7d5e;
+  --text: #c9ffd9;
+  --muted: #7fc79c;
+  --accent: #fcdf1a;
+  --on-accent: #1c1300;
+  --primary-border: #7a5a00;
+  --ok: #4dffa0;
+  --ok-bg: rgba(77, 255, 160, 0.1);
+  --done: #4dffa0;
+  --on-done: #04140d;
+  --current: #fd3d94;
+  --on-current: #14030b;
+  --select: #ff6db0;
+  --amber: #ffb52e;
+  --warn-bg: rgba(255, 181, 46, 0.1);
+  --danger: #ff7a80;
+  --danger-fill: #d7141f;
+  --on-danger: #ffffff;
+  --danger-bg: #330a10;
+  --progress: #4dffa0;
+  --num-border: #2f7d5e;
+  --num-bg: #04140d;
+  --line: 2px;
+  --line-thin: 1px;
+  --radius-s: 0px;
+  --radius-btn: 0px;
+  --radius-m: 0px;
+  --radius-l: 0px;
+  --btn-bg: #08201a;
+  --btn-border: #4da37d;
+  --shadow-primary: inset 0 3px 0 rgba(255, 255, 255, 0.6), inset 0 -4px 0 rgba(122, 90, 0, 0.55), 0 5px 0 #7a5a00;
+  --shadow-card: none;
+  --gloss: none;
+  --sidebar-bg: #2b0f3f;
+  --sidebar-border: #0c0412;
+  --logo-bg: linear-gradient(#ffe95c, #f8b826 55%, #fd3d94);
+  --logo-pad: 5px 12px;
+  --font-text: "Globbie Terminal", ui-monospace, monospace;
+  --font-head: "Jersey 10", "Globbie Terminal", ui-monospace, monospace;
+  --font-mono: "Globbie Terminal", ui-monospace, monospace;
+  --head-weight: 400;
+  --head-tracking: 0.02em;
+  --head-shadow: none;
+  --head-scale: 1.6;
 }
 
 /* Accesibilidad: tipo de letra elegido en Ajustes (va detrás de los temas para ganarles). */
@@ -453,6 +517,8 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
   font-size: calc(1.15rem * var(--head-scale)); padding: 0; margin-bottom: 10px; }
 .choice-list.rows { display: flex; flex-direction: column; gap: 10px; max-width: 680px; }
 .choice-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+/* Cuatro opciones: dos y dos, para que no quede una suelta. */
+.choice-list.grid:not(.tiles):has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .choice-list.tiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); max-width: 680px; }
 .choice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; background: var(--surface);
   border: var(--line) solid var(--card-border); border-radius: var(--radius-l); cursor: pointer; box-shadow: var(--shadow-card); }
@@ -519,6 +585,55 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 [data-theme="globo"] .red-alert { border-color: transparent; }
 [data-theme="globo"] .confirm { border-color: transparent; outline: 2px solid var(--current); }
 [data-theme="globo"] .choice[data-on] { outline: 2px solid var(--current); }
+
+/* ---- Recreativa: mueble, tubo y botones de máquina ------------------------------------ */
+/* Líneas de barrido, siempre por detrás del texto. */
+[data-theme="recreativa"] .stage, .theme-sample[data-theme="recreativa"] {
+  background: repeating-linear-gradient(rgba(77, 255, 160, 0.055) 0 1px, transparent 1px 4px),
+    radial-gradient(120% 90% at 50% 40%, #0a2a1e, #04140d 75%);
+}
+/* El tubo va encajado en un marco de plástico negro. */
+[data-theme="recreativa"] .main { background: #0c0412; padding: 14px; gap: 12px; }
+[data-theme="recreativa"] .stage { border-radius: 22px; box-shadow: inset 0 0 0 2px #1d4a38, inset 0 0 60px rgba(0, 0, 0, 0.55); }
+[data-theme="recreativa"] .stage h2 { color: #fcdf1a; }
+[data-theme="recreativa"] .stage h2::after { content: "" / ""; display: inline-block; width: 0.5em; height: 0.72em; margin-left: 0.3em;
+  background: var(--ok); animation: globbie-cursor 1s steps(1) 4; }
+@keyframes globbie-cursor { 50% { opacity: 0; } }
+[data-theme="recreativa"] :is(.tier-card, .choices, .settings-panel, .slide-text) :is(h3, legend) { color: #fcdf1a; }
+
+/* Lateral del mueble: marquesina encendida arriba y franjas pintadas en el canto. */
+[data-theme="recreativa"] .sidebar { --muted: #cdb2e0; --border: #6b3f8a; --row-active: #c9ffd9; padding-right: 28px; gap: 12px; border-right: 0;
+  background: linear-gradient(90deg, #fd3d94 0 4px, #0c0412 4px 6px, #f8b826 6px 10px, #0c0412 10px 12px, #00cde3 12px 16px) right / 16px 100% no-repeat,
+    var(--sidebar-bg); }
+[data-theme="recreativa"] .logo { font-size: calc(1.44rem * var(--head-scale)); color: #1c0716; border: 3px solid #0c0412; box-shadow: 0 0 22px rgba(248, 184, 38, 0.45); }
+[data-theme="recreativa"] .sidebar .phone-card { --muted: #7fc79c; }
+[data-theme="recreativa"] .steps .num { font-family: var(--font-head); font-size: calc(0.82rem * var(--head-scale)); font-weight: 400; line-height: 1; border-radius: 0; }
+/* Vídeo inverso, como la línea elegida en un terminal. */
+[data-theme="recreativa"] .steps li[data-status="active"] { color: #04140d; }
+[data-theme="recreativa"] .steps li[aria-current="step"] { outline: 0; }
+
+/* La letra de terminal es ancha: «Después de la copia» va debajo del nombre del paso. */
+[data-theme="recreativa"] .steps li[data-status="locked"] { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding-block: 4px; }
+[data-theme="recreativa"] .steps li[data-status="locked"] .num { grid-row: span 2; }
+
+/* Botón principal: pulsador de máquina, que se hunde al apretar. */
+[data-theme="recreativa"] button.primary { border-radius: 999px; padding: 10px 24px; }
+.theme-sample[data-theme="recreativa"] .theme-sample-button { border-radius: 999px; box-shadow: 0 3px 0 #7a5a00; }
+.theme-sample[data-theme="recreativa"] .theme-sample-title { color: #fcdf1a; font-size: 34px; }
+[data-theme="recreativa"] button.primary:not(:disabled):active { transform: translateY(4px);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.4), 0 1px 0 #7a5a00; }
+[data-theme="recreativa"] .plan-row { border-top-style: dashed; }
+[data-theme="recreativa"] :is(.tag, .badge, .safety-badge, .slide-dots .dot, .progress, .choice-switch input) { border-radius: 0; }
+[data-theme="recreativa"] .choice-switch input::before { border-radius: 0; }
+[data-theme="recreativa"] ::placeholder { color: var(--muted); opacity: 1; }
+/* Barra de energía por bloques. */
+[data-theme="recreativa"] .progress { height: 14px; }
+[data-theme="recreativa"] .progress.determinate span, [data-theme="recreativa"] .progress.indeterminate::after {
+  background: repeating-linear-gradient(90deg, var(--progress) 0 10px, transparent 10px 13px); }
+/* La consola es otro monitor, de fósforo ámbar. */
+[data-theme="recreativa"] .console { --text: #ffc766; --muted: #c98f35; --border: #6b4512; --btn-bg: transparent; --btn-border: #a87124; --amber: #ff8f7a;
+  color: var(--text); background: #170d02; border: 2px solid #4a300c; border-radius: 14px; }
+[data-theme="recreativa"] .console li code::before { content: "> " / ""; }
 
 .filter-bar {
   display: flex;

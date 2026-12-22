@@ -14,7 +14,8 @@ pub enum Level {
     Avanzado,
 }
 
-/// Aspecto de la app: Tinta (oscuro), Viñeta (cómic claro) o Globo (claro y redondo).
+/// Aspecto de la app: Tinta (oscuro), Viñeta (cómic claro), Globo (claro y redondo) o
+/// Recreativa (terminal retro con mueble de los 80).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -22,6 +23,7 @@ pub enum Theme {
     Tinta,
     Vineta,
     Globo,
+    Recreativa,
 }
 
 /// Idioma de la interfaz. Sin elegir (`None` en los ajustes), la app sigue el de Windows.
@@ -142,6 +144,16 @@ mod tests {
         assert_eq!(s.language, None);
         assert_eq!(s.font, FontChoice::Theme);
         assert_eq!(s.text_size, TextSize::Normal);
+    }
+
+    #[test]
+    fn arcade_theme_survives_save_and_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("settings.json");
+        let mut s = AppSettings::default();
+        s.set_preferences(serde_json::from_str(r#"{"theme":"recreativa"}"#).unwrap());
+        s.save(&p).unwrap();
+        assert_eq!(AppSettings::load(&p).theme, Theme::Recreativa);
     }
 
     #[test]

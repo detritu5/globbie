@@ -10,7 +10,7 @@ export type { GuideDto } from "./guides/types";
 
 export type Level = "novato" | "intermedio" | "avanzado";
 
-export type Theme = "tinta" | "vineta" | "globo";
+export type Theme = "tinta" | "vineta" | "globo" | "recreativa";
 export type Language = "es" | "en";
 export type FontChoice = "theme" | "legible" | "system";
 export type TextSize = "small" | "normal" | "large" | "larger";
