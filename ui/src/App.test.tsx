@@ -92,8 +92,8 @@ test("una alerta roja del paso 6 sigue a la vista tras abrir y cerrar el histori
   useStore.setState({ ...initialState(), step: "debloat" });
   useStore.getState().completeBackup();
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Aplicar 1 cambio" }));
-  fireEvent.click(screen.getByRole("button", { name: "Sí, aplicar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Quitar 1 app" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
   expect(await screen.findByText("Algo no va bien.")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Restaurar e historial" }));

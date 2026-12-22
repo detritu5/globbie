@@ -18,6 +18,7 @@ import {
   type RestoreTarget,
   type TweakOutcome,
 } from "../api";
+import ChoiceSwitch from "../components/ChoiceSwitch";
 import ExportLogsButton from "../components/ExportLogsButton";
 import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
@@ -92,6 +93,8 @@ function Row({
 }) {
   const name = nameOf(it);
   const blocked = it.status.kind === "blocked" ? it.status.detail : undefined;
+  // La etiqueta dice lo que va a pasar, no lo que Globbie podría hacer.
+  const removing = it.status.kind === "proposed" && selected;
   return (
     <li className={`plan-row${blocked ? " blocked" : ""}`}>
       <div className="plan-main">
@@ -116,29 +119,18 @@ function Row({
           </dl>
         )}
       </div>
-      <span className={`tag ${it.action}`}>{t(`debloat.action.${it.action}`)}</span>
-      {it.status.kind === "proposed" &&
-        (it.tier === 3 ? (
-          <label className="toggle">
-            <input
-              type="checkbox"
-              aria-label={t("debloat.remove_aria", { name })}
-              checked={selected}
-              onChange={onToggle}
-            />
-            {t("debloat.remove")}
-          </label>
-        ) : (
-          <label className="toggle">
-            <input
-              type="checkbox"
-              aria-label={t("debloat.keep_aria", { name })}
-              checked={!selected}
-              onChange={onToggle}
-            />
-            {t("debloat.keep")}
-          </label>
-        ))}
+      <span className={`tag ${removing ? it.action : "stays"}`}>
+        {removing ? t(`debloat.action.${it.action}`) : blocked ? t("debloat.untouched") : t("debloat.stays")}
+      </span>
+      {it.status.kind === "proposed" && (
+        <ChoiceSwitch
+          checked={selected}
+          onChange={onToggle}
+          off={t("debloat.keep")}
+          on={t("debloat.remove")}
+          label={t("debloat.remove_aria", { name })}
+        />
+      )}
     </li>
   );
 }
@@ -260,6 +252,9 @@ function Review({
       {tiers.map(({ tier, rows, notPresent, alreadyDone }) => (
         <section key={tier} className="tier-card">
           <h3>{t(`debloat.tier.${tier}`)}</h3>
+          {rows.some((it) => it.status.kind === "proposed") && (
+            <p className="muted tier-hint">{t(`debloat.tier_hint.${tier}`)}</p>
+          )}
           {rows.length > 0 && (
             <ul className="plan-rows">
               {rows.map((it) => (
@@ -431,7 +426,10 @@ export default function Debloat() {
       .filter((it) => it.status.kind === "proposed" && selected.has(it.package))
       .map((it) => it.package);
 
-  /** Marcadas que el filtro no deja ver y que se quitarían igual al aplicar. */
+  /** Hay algo que quitar en este nivel, aunque el usuario lo mantenga todo. */
+  const canRemove = (plan: DebloatPlan) => visible(plan.items, level).some((it) => it.status.kind === "proposed");
+
+  /** En «Quitar» que el filtro no deja ver y que se quitarían igual al aplicar. */
   const hiddenChosen = (plan: DebloatPlan) => {
     const packages = new Set(chosen(plan));
     const needle = query.trim().toLowerCase();
@@ -607,7 +605,9 @@ export default function Debloat() {
                 </button>
               </div>
             )}
-            {chosen(phase.plan).length === 0 && <p className="muted">{t("debloat.nothing")}</p>}
+            {chosen(phase.plan).length === 0 && (
+              <p className="muted">{t(canRemove(phase.plan) ? "debloat.all_kept" : "debloat.nothing")}</p>
+            )}
             {phase.kind === "review" ? (
               <>
                 <button
