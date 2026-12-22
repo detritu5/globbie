@@ -72,6 +72,9 @@ están convertidas en código (`crates/globbie-core/src/safety.rs`, `adb/guard.r
     `policy` `UNINSTALL_ON_PHONE`, que desinstala el usuario pulsando «Aceptar» en el móvil.
 11. **Las reglas de nuestros perfiles ganan** a UAD-ng, Canta y a cualquier guía de internet. No se
     copia código ni listas GPL (UAD-ng, Canta, Prune): solo sirven de referencia.
+12. **Globbie Testers** (feature `testers`, `edition.rs`): `Adb` no envía ninguna escritura y la
+    interfaz solo enseña los pasos 1 a 3. Ese bloqueo no se abre ni se salta; cada `WriteCommand`
+    nuevo se suma a la prueba `read_only_blocks_every_write_command`.
 
 ## 4. El móvil real
 
@@ -104,7 +107,8 @@ npm --prefix ui run build           # tsc + vite
 - En Windows hacen falta Rust (rustup, toolchain MSVC), las Build Tools de Visual Studio
   («Desarrollo para el escritorio con C++»), Node 22 y WebView2 (ya viene en Windows 11).
 - La CI (`.github/workflows/ci.yml`) pasa las pruebas en Linux y Windows y genera el instalador
-  como artefacto `Globbie-instalador`. Se lanza en cada PR y al subir ramas `claude/**` y
+  como artefacto `Globbie-instalador`, y el de testers («Globbie Testers», solo lectura, feature
+  `testers`) como `Globbie-testers-instalador`. Se lanza en cada PR y al subir ramas `claude/**` y
   `antigravity/**`.
 - El repositorio usa **objetos SHA-256**: hace falta un Git reciente (Git for Windows al día). Si
   el panel de Git del editor da errores raros, usa Git desde la terminal.
