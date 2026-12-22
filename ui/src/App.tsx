@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from "react";
-import { deviceState, getSettings, onConsoleLine } from "./api";
+import { appEdition, deviceState, getSettings, onConsoleLine } from "./api";
 import Console from "./components/Console";
 import Sidebar from "./components/Sidebar";
 import Backup from "./steps/Backup";
@@ -48,6 +48,7 @@ export default function App() {
   const setError = useStore((s) => s.setError);
   const completePreparePc = useStore((s) => s.completePreparePc);
   const completeConnect = useStore((s) => s.completeConnect);
+  const testers = useStore((s) => s.edition) === "testers";
 
   // El idioma se fija antes de pintar los hijos: así toda la interfaz cambia a la vez.
   setLanguage(preferences.language ?? systemLanguage());
@@ -63,6 +64,14 @@ export default function App() {
     const fail = useStore.getState().setError;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    // La edición la decide el PC (cómo se compiló): la de testers solo enseña los pasos 1 a 3.
+    Promise.resolve(appEdition())
+      .then((e) => {
+        if (!cancelled && e) useStore.getState().setEdition(e);
+      })
+      .catch(() => {
+        // Sin respuesta se queda la principal; el PC igualmente rechaza escribir en la de testers.
+      });
     getSettings()
       .then((s) => {
         if (cancelled) return;
@@ -122,6 +131,11 @@ export default function App() {
     <div className="app">
       <Sidebar />
       <div className="main">
+        {testers && (
+          <p role="note" className="testers-banner">
+            {t("testers.banner")}
+          </p>
+        )}
         {error && (
           <div role="alert" className="error-banner">
             <span>{error}</span>

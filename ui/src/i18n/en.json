@@ -1,5 +1,9 @@
 {
   "app.name": "Globbie",
+  "app.name_testers": "Globbie Testers",
+  "testers.banner": "Testers version: it only reads the phone and never changes anything. Do steps 1 to 3 and send the backup.",
+  "testers.done_title": "Done. Just send the backup",
+  "testers.done_hint": "Press “Export for review”, save the file and send it, with the short summary, to the person who gave you Globbie. You can unplug the phone now: this version hasn't changed anything.",
   "step.prepare_pc": "Prepare the PC",
   "step.connect": "Connect the phone",
   "step.backup": "Backup",

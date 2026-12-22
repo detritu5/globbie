@@ -360,3 +360,16 @@ test("si solo se reactivaron apps no dice que hubo una actualización del sistem
   fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza" }));
   expect(useStore.getState().step).toBe("debloat");
 });
+
+test("versión para testers: al terminar la copia pide exportar y enviar, sin Continuar", async () => {
+  useStore.setState({ edition: "testers" });
+  // Aunque el PC dijera que se puede escribir, la versión para testers no ofrece seguir.
+  vi.mocked(api.captureBackup).mockResolvedValue({ ...summary, writes_allowed: true });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByRole("heading", { name: "Ya está. Solo falta enviar la copia" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Exportar para revisar" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copiar ficha para enviar" })).toBeInTheDocument();
+  expect(screen.queryByText("Modo tester · Solo lectura")).not.toBeInTheDocument();
+});

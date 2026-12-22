@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import pkg from "../../package.json";
 import { batteryStatus, type BatteryStatus, type Soc } from "../api";
 import { t } from "../i18n/t";
-import { STEP_ORDER, useStore, type DeviceInfo } from "../state/store";
+import { STEP_ORDER, useStore, visibleSteps, type DeviceInfo } from "../state/store";
 import PhoneInfo from "./PhoneInfo";
 import logoUrl from "../assets/globbie-logo.png";
 
@@ -139,6 +139,8 @@ function InfoButton() {
 }
 
 export default function Sidebar() {
+  const edition = useStore((s) => s.edition);
+  const testers = edition === "testers";
   const device = useStore((s) => s.device);
   const step = useStore((s) => s.step);
   const stepStatus = useStore((s) => s.stepStatus);
@@ -153,12 +155,13 @@ export default function Sidebar() {
     <aside className="sidebar">
       <h1 className="logo">
         <img src={logoUrl} alt="" width={40} height={40} />
-        {t("app.name")}
+        {t(testers ? "app.name_testers" : "app.name")}
       </h1>
       <PhoneCard device={device} />
       <nav aria-label={t("steps.title")}>
         <ol className="steps">
-          {STEP_ORDER.map((id, i) => {
+          {/* La versión para testers solo enseña los pasos 1 a 3. */}
+          {visibleSteps(edition).map((id, i) => {
             const status = stepStatus[id];
             const here = id === step && !historyOpen && !settingsOpen;
             // Tras la copia se puede abrir a mano cualquier paso del 4 en adelante, sin seguir el
@@ -185,16 +188,19 @@ export default function Sidebar() {
         </ol>
       </nav>
       <div className="sidebar-foot">
-        <button
-          type="button"
-          className="history-link"
-          disabled={!hasBackup || writing}
-          title={hasBackup && writing ? t("history.link_busy") : undefined}
-          aria-current={historyOpen ? "page" : undefined}
-          onClick={() => useStore.getState().setHistoryOpen(true)}
-        >
-          {t("history.link")}
-        </button>
+        {/* La versión para testers no cambia nada: no hay historial que restaurar. */}
+        {!testers && (
+          <button
+            type="button"
+            className="history-link"
+            disabled={!hasBackup || writing}
+            title={hasBackup && writing ? t("history.link_busy") : undefined}
+            aria-current={historyOpen ? "page" : undefined}
+            onClick={() => useStore.getState().setHistoryOpen(true)}
+          >
+            {t("history.link")}
+          </button>
+        )}
         {/* Mientras se aplican cambios no se sale del paso: se perdería el resultado. */}
         <button
           type="button"
