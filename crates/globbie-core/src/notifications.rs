@@ -34,6 +34,8 @@ pub struct NotifPlan {
     pub rows: Vec<NotifRow>,
     /// Intermedio y Avanzado pueden añadir cualquier app de terceros instalada.
     pub extra_allowed: bool,
+    /// Permisos especiales que esta ROM no guarda por ADB: no se intentan.
+    pub refused_ops: Vec<AppOp>,
 }
 
 /// Los cuatro ajustes básicos de una app, en el orden de `plan.md`. Son los que mira la puerta.
@@ -75,7 +77,8 @@ pub fn is_extra(t: &Tweak) -> bool {
 /// No hacen falta ni `am set-standby-bucket` (fuera de Doze, Android ya no limita la app por
 /// uso) ni `cmd app_hibernation` (solo la despierta una vez; lo que la excluye es
 /// `AUTO_REVOKE_PERMISSIONS_IF_UNUSED`).
-fn extra_tweaks(adb: &Adb, current: &Snapshot, package: &str) -> Vec<Tweak> {
+fn extra_tweaks(adb: &Adb, ctx: &WriteContext, package: &str) -> Vec<Tweak> {
+    let refused = &ctx.profile.settings.notif_appops_refused_by_rom;
     let Ok(Some(info)) = package_info(adb, package) else {
         return Vec::new();
     };
@@ -102,11 +105,16 @@ fn extra_tweaks(adb: &Adb, current: &Snapshot, package: &str) -> Vec<Tweak> {
         (
             AppOp::AutoRevokePermissionsIfUnused,
             AppOpMode::Ignore,
-            !current.packages.system.contains(package),
+            !ctx.current.packages.system.contains(package),
         ),
     ];
     for (op, mode, wanted) in ops {
-        if wanted && matches!(chosen_in_settings(adb, package, op), Ok(false)) {
+        // Van por identidad: con identidad compartida cambiarían también para otras apps.
+        if wanted
+            && !refused.contains(&op)
+            && !info.shared
+            && matches!(chosen_in_settings(adb, package, op), Ok(false))
+        {
             out.push(Tweak::AppOp {
                 package: package.to_string(),
                 op,
@@ -175,6 +183,7 @@ pub fn plan_notifications(
     NotifPlan {
         rows,
         extra_allowed: level != Level::Novato,
+        refused_ops: profile.settings.notif_appops_refused_by_rom.clone(),
     }
 }
 
@@ -190,7 +199,7 @@ pub fn apply_notifications(
     let tweaks: Vec<Tweak> = packages
         .iter()
         .flat_map(|p| {
-            let extras = extra_tweaks(adb, ctx.current, p);
+            let extras = extra_tweaks(adb, ctx, p);
             notif_tweaks(p).into_iter().chain(extras)
         })
         .collect();
@@ -304,7 +313,9 @@ mod tests {
             let snap = x500_snapshot();
             let sim = PhoneSim::new(base, SERIAL, &snap.packages);
             let dir = tempfile::tempdir().unwrap();
-            let profile = vivo_profile();
+            let mut profile = vivo_profile();
+            // Como si la ROM los guardase: así se prueba el mecanismo para otros perfiles.
+            profile.settings.notif_appops_refused_by_rom.clear();
             Env {
                 catalog: parse_catalog(&profile.apps).unwrap(),
                 profile,
@@ -489,9 +500,9 @@ mod tests {
         let writes = env.sim.writes();
         for w in [
             format!("pm grant --user 0 {pkg} android.permission.POST_NOTIFICATIONS"),
-            format!("cmd appops set {pkg} USE_FULL_SCREEN_INTENT allow"),
-            format!("cmd appops set {pkg} SCHEDULE_EXACT_ALARM allow"),
-            format!("cmd appops set {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"),
+            format!("cmd appops set --uid {pkg} USE_FULL_SCREEN_INTENT allow"),
+            format!("cmd appops set --uid {pkg} SCHEDULE_EXACT_ALARM allow"),
+            format!("cmd appops set --uid {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"),
             "cmd netpolicy add restrict-background-whitelist 10425".to_string(),
         ] {
             assert!(writes.contains(&w), "falta {w}: {writes:?}");
@@ -518,12 +529,81 @@ mod tests {
         let after = env.sim.writes()[writes.len()..].to_vec();
         for w in [
             format!("pm revoke --user 0 {pkg} android.permission.POST_NOTIFICATIONS"),
-            format!("cmd appops set {pkg} SCHEDULE_EXACT_ALARM default"),
-            format!("cmd appops set {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED default"),
+            format!("cmd appops set --uid {pkg} SCHEDULE_EXACT_ALARM default"),
+            format!("cmd appops set --uid {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED default"),
             "cmd netpolicy add restrict-background-blacklist 10425".to_string(),
         ] {
             assert!(after.contains(&w), "falta {w}: {after:?}");
         }
+    }
+
+    #[test]
+    fn a_shared_identity_keeps_its_special_permissions() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, false);
+        env.sim.share_identity(pkg);
+        let out = shield(&env, pkg);
+        // Los cuatro básicos y los datos en segundo plano; nada que cambie permisos de otras apps.
+        assert_eq!(out.results.len(), 5, "{:?}", out.results);
+        assert!(env
+            .sim
+            .writes()
+            .iter()
+            .all(|w| !w.contains("--uid") && !w.contains("pm grant")));
+    }
+
+    /// Prueba real del 22 dic: OriginOS 7 no guardó el permiso y el usuario lo activa a mano.
+    #[test]
+    fn restoring_a_permission_that_was_never_saved_keeps_the_users_choice() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, true);
+        env.sim.swallow_write(&format!(
+            "cmd appops set --uid {pkg} USE_FULL_SCREEN_INTENT allow"
+        ));
+        let out = shield(&env, pkg);
+        assert_eq!(
+            out.results
+                .iter()
+                .filter(|(_, r)| matches!(r, TweakResult::Failed(_)))
+                .count(),
+            1
+        );
+        env.sim.set_uid_mode(pkg, "USE_FULL_SCREEN_INTENT", "allow");
+        let n = env.sim.writes().len();
+        let r = crate::restore::restore(
+            &env.adb(),
+            &env.profile,
+            &env.snap,
+            &mut env.journal(),
+            crate::restore::RestoreTarget::All,
+            Default::default(),
+        )
+        .unwrap();
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        let after = env.sim.writes()[n..].to_vec();
+        assert!(
+            after.iter().all(|w| !w.contains("USE_FULL_SCREEN_INTENT")),
+            "{after:?}"
+        );
+        assert!(after
+            .iter()
+            .any(|w| w.contains("--uid") && w.contains("SCHEDULE_EXACT_ALARM default")));
+    }
+
+    /// Vivo real, 22 dic: ni por paquete ni con `--uid`; el perfil de fábrica no los intenta.
+    #[test]
+    fn permissions_the_rom_ignores_are_not_tried() {
+        let mut env = Env::x500();
+        env.profile = vivo_profile();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, false);
+        assert_eq!(env.plan(Level::Novato).refused_ops.len(), 3);
+        let out = shield(&env, pkg);
+        // Los cuatro básicos, el permiso de avisos y los datos en segundo plano.
+        assert_eq!(out.results.len(), 6, "{:?}", out.results);
+        assert!(env.sim.writes().iter().all(|w| !w.contains("--uid")));
     }
 
     #[test]

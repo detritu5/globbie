@@ -62,8 +62,8 @@ Las tres primeras filas son las de la limpieza; las demás las usan los pasos 4,
 | Doze | `dumpsys deviceidle whitelist +<paquete>` | `dumpsys deviceidle whitelist -<paquete>`, solo si no estaba en la lista de la copia original |
 | AppOps | `cmd appops set <paquete> <operación> allow` (paso 7) o `ignore` (capa 3 de la limpieza) | Se vuelve al valor que el móvil tenía justo antes del primer cambio (la copia no guarda AppOps); la segunda pasada no lo pisa |
 | Permiso de avisos (paso 7, si la app lo pide) | `pm grant --user 0 <paquete> android.permission.POST_NOTIFICATIONS` | `pm revoke --user 0 …`, solo si no lo tenía |
-| Avisos a pantalla completa y alarmas exactas (paso 7, si la app los pide) | `cmd appops set <paquete> USE_FULL_SCREEN_INTENT allow` y `SCHEDULE_EXACT_ALARM allow`; no se toca si ya se eligió algo en Ajustes | Como los demás AppOps |
-| No perder permisos por falta de uso (paso 7, apps de usuario) | `cmd appops set <paquete> AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore` | Como los demás AppOps |
+| Avisos a pantalla completa y alarmas exactas (paso 7, si la app los pide) | `cmd appops set --uid <paquete> USE_FULL_SCREEN_INTENT allow` y `SCHEDULE_EXACT_ALARM allow`; no se toca si ya se eligió algo en Ajustes ni si la app comparte identidad con otras | Como los demás AppOps, también con `--uid` |
+| No perder permisos por falta de uso (paso 7, apps de usuario) | `cmd appops set --uid <paquete> AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`; no se toca si la app comparte identidad con otras | Como los demás AppOps, también con `--uid` |
 | Datos en segundo plano con el ahorro de datos (paso 7) | `cmd netpolicy add restrict-background-whitelist <uid>`, solo UID de apps (10000-19999) | Se quita de la lista, o vuelve a la de denegadas si estaba ahí. Si la app se reinstaló con otro UID, no se toca nada |
 | Congelar el verificador de la marca | `pm disable-user --user 0 <paquete>` de `installer_verifier_freeze` (Vivo: `com.vivo.appfilter`; OPPO: `com.oplus.appdetail`), nunca `uninstall` | `pm enable --user 0` |
 | Cortar internet a una app | `cmd connectivity set-chain3-enabled true` + `set-package-networking-enabled false <paquete>` de `installer_network_block`; no toca el paquete (vale aunque sea intocable) | `set-package-networking-enabled true <paquete>`, y el cortafuegos vuelve a como estaba la primera vez. Android lo quita solo al reiniciar |
@@ -89,6 +89,9 @@ En `system_settings_flags.json` del perfil:
   limpieza (`ignore` sobre apps protegidas, visto en el Vivo X500 Pro Max con OriginOS 7).
   Si una operación aparece aquí, la capa 3 la omite sin mandarla por ADB y el informe final
   no se bloquea por sus fallos anteriores en el historial.
+- `notif_appops_refused_by_rom`: permisos especiales del paso 7 (`USE_FULL_SCREEN_INTENT`,
+  `SCHEDULE_EXACT_ALARM`, `AUTO_REVOKE_PERMISSIONS_IF_UNUSED`) que la ROM acepta sin guardar, ni
+  por paquete ni con `--uid` (Vivo X500 Pro Max, OriginOS 7). El paso 7 no los intenta.
 - El instalador del sistema (`com.android.packageinstaller`) nunca va en
   `installer_verifier_freeze`: en Vivo congelarlo deja el móvil sin arrancar y además es el que
   abre la ventana de desinstalar del paso 6.

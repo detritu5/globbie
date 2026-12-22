@@ -396,7 +396,15 @@ fn appop_default_mode(out: &str) -> Option<&str> {
 /// Modo guardado (`default` si no hay ninguno) y modo por defecto de la operación.
 fn read_appop(adb: &Adb, package: &str, op: AppOp) -> Result<(String, Option<String>), AdbError> {
     let out = adb.shell_read(&["cmd", "appops", "get", package, op.as_str()])?;
-    match parse_appop(&out, op) {
+    let mode = if op.per_uid() {
+        // Manda el modo de la identidad; el del paquete (si lo hay) no lo toca Globbie.
+        let known = parse_appop(&out, op).is_some()
+            || out.lines().any(|l| l.trim().starts_with("Uid mode:"));
+        known.then(|| parse_uid_mode(&out, op).unwrap_or("default").to_string())
+    } else {
+        parse_appop(&out, op)
+    };
+    match mode {
         Some(mode) => Ok((mode, appop_default_mode(&out).map(str::to_string))),
         None => Err(AdbError::Failed {
             exit_code: None,
@@ -553,6 +561,9 @@ enum Step {
     },
 }
 
+/// Detalle de un ajuste que el móvil aceptó sin protestar pero que, al releerlo, no cambió.
+pub(crate) const UNCHANGED: &str = "el móvil no ha cambiado el valor";
+
 fn detail_of(out: &str, err: &str) -> String {
     format!("{}\n{}", out.trim(), err.trim())
         .trim()
@@ -581,7 +592,7 @@ fn apply_one(adb: &Adb, journal: &mut Journal, entry: &mut TweakEntry) -> Step {
         Ok(now) if now == t.target() => (TweakStatus::Done, TweakResult::Applied),
         Ok(_) => {
             let detail = if output.is_empty() {
-                "el móvil no ha cambiado el valor".to_string()
+                UNCHANGED.to_string()
             } else {
                 output
             };

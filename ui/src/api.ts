@@ -493,6 +493,8 @@ export interface NotifPlan {
   rows: NotifRow[];
   /** Intermedio y Avanzado pueden añadir cualquier app de terceros instalada. */
   extra_allowed: boolean;
+  /** Permisos especiales que esta ROM no guarda por ADB: no se intentan. */
+  refused_ops: AppOp[];
 }
 
 export interface ManualRules {

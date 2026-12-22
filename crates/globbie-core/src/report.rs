@@ -70,6 +70,15 @@ pub fn recheck(
     Ok(pc)
 }
 
+/// Cómo quedó un paquete la última vez que Globbie lo tocó.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Uninstalled,
+    UninstalledOnPhone,
+    Disabled,
+    Protected,
+}
+
 /// Paquetes sin repetir, en el orden en que aparecen.
 fn push_unique(list: &mut Vec<String>, pkg: &str) {
     if !list.iter().any(|p| p == pkg) {
@@ -191,6 +200,9 @@ pub fn unresolved_alert(journal: &Journal) -> Option<u64> {
 /// los crashes de antes). Los protegidos por el sistema se listan, pero no impiden el `PASS`,
 /// y los fallos de ajustes marcados como `refused_by_rom` en el perfil, superados después o
 /// verificados en directo (`verified`) no lo bloquean.
+///
+/// Las cifras y los protegidos son los de ahora: `current` tiene que llevar las listas de
+/// paquetes recién leídas (`Snapshot::refreshed`), no las de la copia.
 pub fn final_report(
     current: &Snapshot,
     profile: &Profile,
@@ -200,7 +212,10 @@ pub fn final_report(
     steps: &BTreeMap<StepId, StepMark>,
 ) -> FinalReport {
     let changes = journal.changes();
-    let (mut uninstalled, mut uninstalled_on_phone, mut disabled, mut restored) = (0, 0, 0, 0);
+    let mut restored = 0;
+    // Último resultado de cada paquete: el historial guarda todas las pasadas y una app pudo
+    // desactivarse primero y desinstalarse después.
+    let mut last: BTreeMap<&str, Outcome> = BTreeMap::new();
     let (mut protected, mut failed, mut pending) = (Vec::new(), Vec::new(), Vec::new());
     let mut restore_failed = Vec::new();
     for c in &changes {
@@ -216,16 +231,42 @@ pub fn final_report(
             ChangeStatus::Done { after, .. }
                 if !after.installed && c.action == Action::UninstallOnPhone =>
             {
-                uninstalled_on_phone += 1
+                last.insert(&c.package, Outcome::UninstalledOnPhone);
             }
-            ChangeStatus::Done { after, .. } if !after.installed => uninstalled += 1,
-            ChangeStatus::Done { after, .. } if after.disabled => disabled += 1,
+            ChangeStatus::Done { after, .. } if !after.installed => {
+                last.insert(&c.package, Outcome::Uninstalled);
+            }
+            ChangeStatus::Done { after, .. } if after.disabled => {
+                last.insert(&c.package, Outcome::Disabled);
+            }
             ChangeStatus::Done { .. } => {}
             ChangeStatus::Pending => push_unique(&mut pending, &c.package),
-            ChangeStatus::Protected { .. } => push_unique(&mut protected, &c.package),
+            ChangeStatus::Protected { .. } => {
+                last.insert(&c.package, Outcome::Protected);
+                push_unique(&mut protected, &c.package);
+            }
             ChangeStatus::Failed { .. } => push_unique(&mut failed, &c.package),
         }
     }
+
+    // Solo cuenta lo que sigue así en el móvil: el usuario puede haber quitado, reactivado o
+    // reinstalado apps por su cuenta desde entonces.
+    let now = &current.packages;
+    let count = |want: Outcome| {
+        last.iter()
+            .filter(|(pkg, o)| {
+                **o == want
+                    && match want {
+                        Outcome::Disabled => now.disabled.contains(**pkg),
+                        _ => !now.all.contains(**pkg),
+                    }
+            })
+            .count()
+    };
+    let uninstalled = count(Outcome::Uninstalled);
+    let uninstalled_on_phone = count(Outcome::UninstalledOnPhone);
+    let disabled = count(Outcome::Disabled);
+    protected.retain(|p| last.get(p.as_str()) == Some(&Outcome::Protected) && now.all.contains(p));
 
     // Ajustes: los restaurados no cuentan; los `Pending` y restauraciones fallidas bloquean
     // siempre; los `Failed` bloquean salvo que estén superados después, marcados `refused_by_rom`
@@ -350,6 +391,18 @@ mod tests {
         installed: true,
         disabled: true,
     };
+
+    /// La copia con las listas de paquetes como si el móvil tuviera ahora estas apps.
+    fn phone_with(installed: &[&str], disabled: &[&str]) -> Snapshot {
+        let mut snap = a57_snapshot();
+        for p in installed.iter().chain(disabled) {
+            snap.packages.all.insert(p.to_string());
+        }
+        for p in disabled {
+            snap.packages.disabled.insert(p.to_string());
+        }
+        snap
+    }
 
     fn samsung() -> Profile {
         bundled_profile("samsung-oneui")
@@ -481,7 +534,7 @@ mod tests {
 
     #[test]
     fn report_counts_phone_uninstalls_apart() {
-        let snap = a57_snapshot();
+        let snap = phone_with(&["e.vuelta"], &["d.saltada"]);
         let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));
@@ -515,9 +568,49 @@ mod tests {
         assert_eq!(v["uninstalled_on_phone"], 2);
     }
 
+    /// Prueba real del 22 dic: el informe sumaba el historial entero (85 desactivadas cuando en
+    /// el móvil había 45) y seguía listando apps protegidas que ya no estaban.
+    #[test]
+    fn report_counts_what_the_phone_has_now() {
+        let snap = phone_with(
+            &["c.reactivada", "g.protegida", "i.reinstalada"],
+            &["a.desactivada"],
+        );
+        let protected = || ChangeStatus::Protected {
+            detail: "no root permission".into(),
+        };
+        let h = Hist::new();
+        // Dos pasadas sobre la misma app cuentan una vez.
+        h.change_in(1, 1, "a.desactivada", done(OFF, true));
+        h.change_in(2, 2, "a.desactivada", done(OFF, true));
+        // Desactivada y luego desinstalada desde el móvil: solo cuenta como desinstalada.
+        h.change_in(1, 3, "b.widget", done(OFF, true));
+        h.change_as(
+            Action::UninstallOnPhone,
+            2,
+            4,
+            "b.widget",
+            done(GONE, false),
+        );
+        // Cambiadas después por el usuario, fuera de Globbie.
+        h.change(5, "c.reactivada", done(OFF, true));
+        h.change(6, "d.quitada.a.mano", done(OFF, true));
+        h.change(7, "i.reinstalada", done(GONE, false));
+        // Protegidas: solo las que siguen en el móvil.
+        h.change(8, "g.protegida", protected());
+        h.change(9, "h.protegida.quitada", protected());
+        let r = report(&snap, &samsung(), &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert_eq!(
+            (r.uninstalled, r.uninstalled_on_phone, r.disabled),
+            (0, 1, 1)
+        );
+        assert_eq!(r.protected, ["g.protegida"]);
+    }
+
     #[test]
     fn report_pass_only_with_clean_postcheck_and_no_pending() {
-        let snap = a57_snapshot();
+        let snap = phone_with(&["d.restaurado"], &["b.desactivado", "c.capa2"]);
         let prof = samsung();
 
         // Sin cambios todavía.
@@ -601,7 +694,7 @@ mod tests {
 
     #[test]
     fn report_lists_protected_without_failing() {
-        let snap = a57_snapshot();
+        let snap = phone_with(&["b.protegido"], &[]);
         let prof = samsung();
         let h = Hist::new();
         h.change(1, "a.quitado", done(GONE, false));

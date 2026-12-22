@@ -73,6 +73,7 @@ beforeEach(() => {
       { package: "com.otra", name: "Otra", preselected: false, done: false },
     ],
     extra_allowed: false,
+    refused_ops: [],
   });
   vi.mocked(api.markStep).mockResolvedValue(progress(confirmed));
   vi.mocked(api.openSlide).mockResolvedValue(undefined);
@@ -136,7 +137,7 @@ test("rules_guide_repeats_per_app", async () => {
 
 test("sin apps con reglas manuales la guía se confirma directamente", async () => {
   vi.mocked(api.manualRules).mockResolvedValue([]);
-  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows: [], extra_allowed: false });
+  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows: [], extra_allowed: false, refused_ops: [] });
   confirmed = ["launcher"];
   setup();
   expect(await screen.findByText(/Ninguna app necesita reglas manuales/)).toBeInTheDocument();

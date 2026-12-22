@@ -129,7 +129,7 @@ Cuando todo esté bien, pulsa **Continuar con las notificaciones**.
 
 Para que las apps te avisen aunque el móvil esté parado, Globbie las saca del ahorro de batería y les da permiso para trabajar en segundo plano.
 
-1. Globbie lee el móvil («Leyendo el móvil para ver qué apps hay…») y enseña «Apps que puedes blindar», con las apps que Globbie propone (solo las que están instaladas y activas), ya marcadas. Las que ya estaban en la lista salen como «Ya estaba en la lista».
+1. Globbie lee el móvil («Leyendo el móvil para ver qué apps hay…») y enseña «Apps que puedes blindar», con las apps que Globbie propone (solo las que están instaladas y activas), ya marcadas. Las que ya estaban fuera del ahorro de batería salen como «Ya sin ahorro de batería»; déjalas marcadas para que Globbie revise también sus permisos.
 2. «Añadir otra app» pide **el nombre del paquete** (por ejemplo `com.ejemplo.app`): **no hay lista para elegir**. Si lo escribes mal sale «Eso no parece un nombre de paquete.».
 3. Pulsa **Blindar N apps**. Verás «Aplicando los cambios» y «Resultado»: «Blindada», «Blindada a medias: N de M ajustes», «No se ha podido blindar» o «No se ha tocado».
    Además de los 4 ajustes básicos, Globbie pone los extra que cada app use: permiso de avisos, avisos a pantalla completa, alarmas exactas, conservar los permisos y datos en segundo plano. Si OriginOS no admite alguno, sale «tu móvil no ha admitido: …»: apúntalo y exporta los registros. No impide continuar ni el PASS del informe.

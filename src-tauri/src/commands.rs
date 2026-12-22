@@ -48,8 +48,9 @@ use globbie_core::snapshot::{
     SnapshotError, SnapshotSummary,
 };
 use globbie_core::toolchain::{
-    discover, evaluate, fetch_index, install_platform_tools as core_install, license_sha256,
-    stop_foreign_servers, update_target, AdbCandidate, AdbSource, DiscoverEnv, ToolchainState,
+    discover, evaluate, fetch_index, index_for_install, install_platform_tools as core_install,
+    license_sha256, stop_foreign_servers, update_target, AdbCandidate, AdbSource, DiscoverEnv,
+    ToolchainState,
 };
 use globbie_core::tweaks::TweakOutcome;
 use serde::Serialize;
@@ -217,6 +218,10 @@ fn discover_env(st: &AppState) -> DiscoverEnv {
     env
 }
 
+fn has_usable_adb(candidates: &[AdbCandidate]) -> bool {
+    candidates.iter().any(|c| c.version.is_some())
+}
+
 fn latest_known(v: AdbVersion) -> Option<AdbVersion> {
     (v != AdbVersion {
         major: 0,
@@ -280,7 +285,8 @@ pub async fn toolchain_status(app: AppHandle) -> Result<ToolchainStatusDto, Stri
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::PreparePc);
         let candidates = discover(&discover_env(&st), &*st.runner);
-        let index = fetch_index(&st.http);
+        let index = fetch_index(&st.http, has_usable_adb(&candidates));
+        *st.sdk_index.lock().unwrap() = Some(index.clone());
         let latest = latest_known(index.release.version);
         let state = evaluate(&candidates, latest.as_ref());
         if let Some(c) = best_of(&state) {
@@ -319,9 +325,10 @@ pub async fn install_platform_tools(app: AppHandle) -> Result<CandidateDto, Stri
 fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
     let st = app.state::<AppState>();
     st.runner.set_step(StepId::PreparePc);
-    let index = fetch_index(&st.http);
     let env = discover_env(&st);
     let candidates = discover(&env, &*st.runner);
+    let checked = st.sdk_index.lock().unwrap().clone();
+    let index = index_for_install(&st.http, checked, has_usable_adb(&candidates));
     let latest = latest_known(index.release.version);
     let state = evaluate(&candidates, latest.as_ref());
     let settings = AppSettings::load(&st.store.settings_path());
@@ -1246,7 +1253,14 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
         };
         *st.last_postcheck.lock().unwrap() = Some(pc.clone());
         emit_report(3, "build");
-        let current = this_run.unwrap_or(original);
+        // Las cifras del informe son las de ahora, no las de la copia ni las del historial.
+        let current = match this_run.unwrap_or(original).refreshed(&adb) {
+            Ok(c) => c,
+            Err(e) => {
+                *st.last_postcheck.lock().unwrap() = None;
+                return Err(adb_error_es(e));
+            }
+        };
         let steps = load_progress(&st.store, &serial).steps;
         let report =
             report::final_report(&current, profile, &journal, Some(&pc), &verified, &steps);

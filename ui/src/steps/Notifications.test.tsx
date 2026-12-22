@@ -30,7 +30,7 @@ const outcome = (pkgs: string[], over: Partial<api.TweakOutcome> = {}): api.Twea
 let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
 const unlisten = vi.fn<() => void>();
 
-function setup(level: Level = "novato", extraAllowed = false) {
+function setup(level: Level = "novato", extraAllowed = false, refused: api.AppOp[] = []) {
   useStore.setState({ ...initialState(), level });
   const summary: api.SnapshotSummary = {
     serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
@@ -40,7 +40,7 @@ function setup(level: Level = "novato", extraAllowed = false) {
   };
   useStore.getState().setDevice(summary);
   useStore.getState().continueAfterBackup(summary);
-  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows, extra_allowed: extraAllowed });
+  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows, extra_allowed: extraAllowed, refused_ops: refused });
   return render(<Notifications />);
 }
 
@@ -61,11 +61,21 @@ test("las apps salen marcadas según el plan y se aplican solo las marcadas", as
   setup("novato");
   expect(await screen.findByRole("checkbox", { name: "Blindar WhatsApp" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Blindar com.rosan.installer.x.revived" })).not.toBeChecked();
-  expect(screen.getByText("Ya estaba en la lista")).toBeInTheDocument();
+  expect(screen.getByText("Ya sin ahorro de batería")).toBeInTheDocument();
+  // La etiqueta solo habla de la batería: la fila dice que aún falta revisar los permisos.
+  expect(screen.getAllByText(/Falta comprobar sus permisos para avisarte/)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Blindar 2 apps" }));
   await waitFor(() =>
     expect(api.applyNotifications).toHaveBeenCalledWith(["com.whatsapp", "org.telegram.messenger"]),
   );
+});
+
+test("lo que la ROM no guarda no se enseña como orden y se explica cómo ponerlo a mano", async () => {
+  setup("avanzado", false, ["USE_FULL_SCREEN_INTENT", "SCHEDULE_EXACT_ALARM", "AUTO_REVOKE_PERMISSIONS_IF_UNUSED"]);
+  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
+  expect(screen.queryByText(/appops set --uid/)).not.toBeInTheDocument();
+  expect(screen.getAllByText(/netpolicy add/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/no deja que Globbie desactive la pausa/)).toBeInTheDocument();
 });
 
 test("notifications_novato_cannot_add", async () => {

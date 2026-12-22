@@ -176,6 +176,10 @@ pub struct SettingsFlags {
     /// y el informe final no bloquea por sus fallos anteriores en el historial.
     #[serde(default)]
     pub layer3_appops_refused_by_rom: Vec<crate::adb::AppOp>,
+    /// Permisos especiales del paso 7 que la capa del fabricante acepta por ADB pero no guarda
+    /// (comprobado en un móvil real): el paso 7 no los intenta y explica qué se pone a mano.
+    #[serde(default)]
+    pub notif_appops_refused_by_rom: Vec<crate::adb::AppOp>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1655,6 +1659,14 @@ mod tests {
         assert!(vivo.layer3_op_refused(crate::adb::AppOp::RunInBackground));
         assert!(vivo.layer3_op_refused(crate::adb::AppOp::RunAnyInBackground));
         assert!(!vivo.layer3_op_refused(crate::adb::AppOp::WakeLock));
+        assert_eq!(
+            vivo.settings.notif_appops_refused_by_rom,
+            [
+                crate::adb::AppOp::UseFullScreenIntent,
+                crate::adb::AppOp::ScheduleExactAlarm,
+                crate::adb::AppOp::AutoRevokePermissionsIfUnused,
+            ]
+        );
         assert!(vivo.has_installer_step());
         let samsung = bundled("samsung-oneui");
         assert!(samsung.installer_bypass_guides.is_empty());
