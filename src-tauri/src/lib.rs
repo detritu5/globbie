@@ -61,6 +61,7 @@ pub fn run() {
             commands::export_session,
             commands::get_guide,
             commands::debloat_plan,
+            commands::safety_labels,
             commands::apply_debloat,
             commands::phone_uninstall_start,
             commands::phone_uninstall_poll,

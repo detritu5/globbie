@@ -19,6 +19,7 @@ pub mod report;
 pub mod restore;
 pub mod runner;
 pub mod safety;
+pub mod safety_labels;
 pub mod session;
 pub mod settings;
 pub mod snapshot;

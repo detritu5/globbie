@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::adb::{Adb, AdbError, AppOpMode};
 use crate::debloat::{check_device, StopReason};
 use crate::journal::{ChangeStatus, Journal, TweakEntry, TweakStatus};
+use crate::notifications::is_extra;
 use crate::profiles::Profile;
 use crate::progress::StepMark;
 use crate::restore::{batch_installs, restorable, restorable_tweaks, RestoreTarget};
@@ -113,6 +114,12 @@ fn is_refused_by_rom(profile: &Profile, entry: &TweakEntry) -> bool {
     }
 }
 
+/// Ajuste extra del paso 7: ayuda a que lleguen los avisos, pero cada ROM admite los que quiere.
+/// Si falla, el paso 7 lo cuenta y el informe no se bloquea.
+fn is_optional(entry: &TweakEntry) -> bool {
+    entry.step == StepId::Notifications && is_extra(&entry.tweak)
+}
+
 /// Comprueba en el móvil (solo lecturas) los ajustes `Failed` que siguen bloqueando el informe
 /// y devuelve los `id` cuyo valor real **ahora mismo** ya coincide con su objetivo (por ejemplo
 /// un `AppOp allow` grabado antes del arreglo de Android 17 `Default mode: allow` que ya está
@@ -134,6 +141,7 @@ pub fn verified_tweaks(
         if !matches!(t.status, TweakStatus::Failed { .. })
             || is_superseded(t, &tweaks, journal)
             || is_refused_by_rom(profile, t)
+            || is_optional(t)
         {
             continue;
         }
@@ -241,6 +249,7 @@ pub fn final_report(
                 if !verified.contains(&t.id)
                     && !is_superseded(t, &tweaks, journal)
                     && !is_refused_by_rom(profile, t)
+                    && !is_optional(t)
                 {
                     push_unique(&mut tweaks_failed, &label);
                 }
@@ -331,7 +340,7 @@ mod tests {
     use crate::session::SessionStore;
     use crate::snapshot::SettingValue;
     use crate::test_support::{a57_snapshot, bundled_profile, vivo_profile, x500_snapshot, SERIAL};
-    use crate::tweaks::TweakState;
+    use crate::tweaks::{DataPolicy, TweakState};
 
     const GONE: PackageState = PackageState {
         installed: false,
@@ -402,6 +411,10 @@ mod tests {
                 Tweak::DefaultIme { .. } => TweakState::DefaultIme { id: None },
                 Tweak::Firewall => TweakState::Firewall { enabled: false },
                 Tweak::NetworkBlock { .. } => TweakState::Network { blocked: false },
+                Tweak::NotificationPermission { .. } => TweakState::Permission { granted: false },
+                Tweak::BackgroundData { .. } => TweakState::BackgroundData {
+                    policy: DataPolicy::Unset,
+                },
             };
             self.journal()
                 .record_tweak(&TweakEntry {
@@ -895,6 +908,24 @@ mod tests {
         let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
         assert!(r.tweaks_failed.is_empty(), "{:?}", r.tweaks_failed);
         assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+    }
+
+    #[test]
+    fn a_rom_that_refuses_an_extra_of_step_7_does_not_block_the_report() {
+        let (snap, vivo) = (x500_snapshot(), vivo_profile());
+        let h = Hist::new();
+        h.change(1, "com.vivo.magazine", done(OFF, true));
+        let extra = Tweak::BackgroundData {
+            package: "com.whatsapp".into(),
+            uid: 10500,
+        };
+        h.tweak(2, StepId::Notifications, extra.clone(), failed_tweak());
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        // Sin confirmar (se fue el cable a mitad) sí bloquea.
+        h.tweak(3, StepId::Notifications, extra, TweakStatus::Pending);
+        let r = report(&snap, &vivo, &h.journal(), Some(&clean()));
+        assert!(matches!(r.verdict, Verdict::NotReady { .. }));
     }
 
     #[test]

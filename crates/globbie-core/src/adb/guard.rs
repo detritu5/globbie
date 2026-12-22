@@ -80,6 +80,10 @@ pub fn is_read_only_shell(argv: &[&str]) -> bool {
         ["pm", "path", pkg] => is_package(pkg),
         ["ime", "list", "-s"] | ["ime", "list", "-a", "-s"] => true,
         ["cmd", "appops", "get", pkg, op] => is_package(pkg) && AppOp::parse(op).is_some(),
+        // Ahorro de datos: UID que pueden (o no) usar datos en segundo plano.
+        ["cmd", "netpolicy", "list", "restrict-background-whitelist" | "restrict-background-blacklist"] => {
+            true
+        }
         ["settings", "get", ns, key] => NAMESPACES.contains(ns) && is_key(key),
         ["settings", "list", ns] => NAMESPACES.contains(ns),
         ["dumpsys", "deviceidle", "whitelist"] => true,
@@ -123,6 +127,9 @@ mod tests {
                 "com.android.packageinstaller",
             ],
             &["cmd", "appops", "get", "com.a.b", "WAKE_LOCK"],
+            &["cmd", "appops", "get", "com.a.b", "USE_FULL_SCREEN_INTENT"],
+            &["cmd", "netpolicy", "list", "restrict-background-whitelist"],
+            &["cmd", "netpolicy", "list", "restrict-background-blacklist"],
             &["settings", "get", "global", "package_verifier_enable"],
             &["settings", "get", "secure", "default_input_method"],
             &["settings", "list", "system"],
@@ -218,6 +225,20 @@ mod tests {
         let blocked: &[&[&str]] = &[
             &[],
             &["pm", "list", "packages", "-s", "-s"],
+            &["cmd", "netpolicy", "list", "wifi-networks"],
+            &[
+                "cmd",
+                "netpolicy",
+                "add",
+                "restrict-background-whitelist",
+                "10425",
+            ],
+            &[
+                "pm",
+                "grant",
+                "com.a.b",
+                "android.permission.POST_NOTIFICATIONS",
+            ],
             &["pm", "list", "packages", "--user", "0"],
             &["pm", "list", "packages", "x"],
             &["pm", "list", "packages", "-f", "-f"],
