@@ -34,6 +34,7 @@ pub fn run() {
                 http: ReqwestHttp::new(),
                 runner: Arc::new(LoggingRunner::new(RealRunner, sink)),
                 adb_exe: Mutex::new(None),
+                sdk_index: Mutex::new(None),
                 session,
                 data_root,
                 snapshot: Mutex::new(None),

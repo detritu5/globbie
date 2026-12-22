@@ -1,5 +1,7 @@
 //! Índice del SDK de Google: última versión estable de platform-tools.
 
+use std::time::{Duration, Instant};
+
 use crate::adb::parse::AdbVersion;
 use crate::http::{Http, HttpError};
 
@@ -29,6 +31,14 @@ pub struct PlatformToolsRelease {
 pub struct SdkIndex {
     pub release: PlatformToolsRelease,
     pub license_text: Option<String>,
+}
+
+impl SdkIndex {
+    /// `false` si no se pudo leer ningún índice (versión 0.0.0).
+    pub fn is_known(&self) -> bool {
+        let v = self.release.version;
+        (v.major, v.minor, v.micro) != (0, 0, 0)
+    }
 }
 
 /// SHA-256 (hex) del texto de la licencia del SDK; es lo que se guarda al aceptarla.
@@ -148,11 +158,27 @@ pub fn parse_repository_xml(xml: &str) -> Result<SdkIndex, IndexError> {
     })
 }
 
+/// Espera total a los índices cuando el PC ya tiene un adb que sirve: solo se mira si hay
+/// uno más nuevo, y no saberlo no impide seguir.
+const INDEX_WAIT_WITH_ADB: Duration = Duration::from_secs(5);
+/// Espera total cuando no hay adb: sin el índice no se puede descargar.
+const INDEX_WAIT_WITHOUT_ADB: Duration = Duration::from_secs(60);
+
 /// Prueba los índices en orden; si ninguno sirve, devuelve el enlace fijo
-/// con versión 0.0.0 ("desconocida").
-pub fn fetch_index(http: &dyn Http) -> SdkIndex {
+/// con versión 0.0.0 ("desconocida"). El tope de espera es para todos los índices juntos.
+pub fn fetch_index(http: &dyn Http, has_adb: bool) -> SdkIndex {
+    let wait = if has_adb {
+        INDEX_WAIT_WITH_ADB
+    } else {
+        INDEX_WAIT_WITHOUT_ADB
+    };
+    let start = Instant::now();
     for url in INDEX_URLS {
-        if let Ok(body) = http.get_text(url) {
+        let left = wait.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        if let Ok(body) = http.get_text_within(url, left) {
             if let Ok(idx) = parse_repository_xml(&body) {
                 return idx;
             }
@@ -170,6 +196,15 @@ pub fn fetch_index(http: &dyn Http) -> SdkIndex {
             checksum: None,
         },
         license_text: None,
+    }
+}
+
+/// Índice para instalar: vale el de la comprobación recién hecha, para no esperar dos veces a
+/// la red. Solo se vuelve a pedir si aquel falló y sin él no se puede seguir (no hay adb).
+pub fn index_for_install(http: &dyn Http, checked: Option<SdkIndex>, has_adb: bool) -> SdkIndex {
+    match checked {
+        Some(idx) if idx.is_known() || has_adb => idx,
+        _ => fetch_index(http, has_adb),
     }
 }
 
@@ -264,14 +299,14 @@ mod tests {
         let http = FakeHttp::new()
             .fail(INDEX_URLS[0], HttpError::Status(503))
             .text(INDEX_URLS[1], SAMPLE);
-        let idx = fetch_index(&http);
+        let idx = fetch_index(&http, false);
         assert_eq!(idx.release.version.major, 37);
         assert_eq!(http.requests(), vec![INDEX_URLS[0], INDEX_URLS[1]]);
 
         let http = FakeHttp::new()
             .fail(INDEX_URLS[0], HttpError::Status(503))
             .text(INDEX_URLS[1], "<html>portal cautivo</html>");
-        let idx = fetch_index(&http);
+        let idx = fetch_index(&http, false);
         assert_eq!(idx.release.url, LATEST_ZIP_URL);
         assert_eq!(
             idx.release.version,
@@ -284,6 +319,62 @@ mod tests {
         assert_eq!(idx.release.checksum, None);
         assert_eq!(idx.release.size, None);
         assert_eq!(idx.license_text, None);
+    }
+
+    /// 22 dic: con adb ya instalado, el arranque esperó 44 s a la red.
+    #[test]
+    fn waits_little_when_adb_is_already_there() {
+        let http = FakeHttp::new().text(INDEX_URLS[0], SAMPLE);
+        fetch_index(&http, true);
+        assert!(http.limits()[0] <= Duration::from_secs(5));
+
+        let http = FakeHttp::new().text(INDEX_URLS[0], SAMPLE);
+        fetch_index(&http, false);
+        assert!(http.limits()[0] > Duration::from_secs(50));
+    }
+
+    /// El tope es para los dos índices juntos: el segundo no estrena otros 5 s.
+    #[test]
+    fn both_indexes_share_the_wait() {
+        struct Slow(std::sync::Mutex<Vec<Duration>>);
+        impl Http for Slow {
+            fn get_text_within(&self, _: &str, limit: Duration) -> Result<String, HttpError> {
+                self.0.lock().unwrap().push(limit);
+                std::thread::sleep(Duration::from_millis(50));
+                Err(HttpError::Network("agotado".into()))
+            }
+            fn download(
+                &self,
+                _: &str,
+                _: &std::path::Path,
+                _: &mut dyn FnMut(u64, Option<u64>),
+            ) -> Result<u64, HttpError> {
+                unreachable!()
+            }
+        }
+        let http = Slow(Default::default());
+        assert!(!fetch_index(&http, true).is_known());
+        let limits = http.0.into_inner().unwrap();
+        assert_eq!(limits.len(), 2);
+        assert!(limits[1] + Duration::from_millis(50) <= limits[0]);
+    }
+
+    #[test]
+    fn install_reuses_the_checked_index() {
+        let http = FakeHttp::new().text(INDEX_URLS[0], SAMPLE);
+        let good = fetch_index(&http, true);
+        let failed = fetch_index(&FakeHttp::new(), true);
+        assert!(good.is_known() && !failed.is_known());
+
+        let http = FakeHttp::new().text(INDEX_URLS[0], SAMPLE);
+        assert_eq!(index_for_install(&http, Some(good.clone()), false), good);
+        assert_eq!(index_for_install(&http, Some(failed.clone()), true), failed);
+        assert!(http.requests().is_empty());
+
+        // Sin adb y con la comprobación fallida, el índice hace falta: se pide otra vez.
+        assert!(index_for_install(&http, Some(failed), false).is_known());
+        assert!(index_for_install(&http, None, true).is_known());
+        assert_eq!(http.requests().len(), 2);
     }
 
     #[test]

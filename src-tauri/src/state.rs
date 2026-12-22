@@ -11,6 +11,7 @@ use globbie_core::runner::{LoggingRunner, RealRunner};
 use globbie_core::safety::PostCheck;
 use globbie_core::session::{CommandRecord, CommandSink, SessionDir, SessionStore};
 use globbie_core::snapshot::Snapshot;
+use globbie_core::toolchain::SdkIndex;
 use tauri::{AppHandle, Emitter};
 use time::OffsetDateTime;
 
@@ -46,6 +47,8 @@ pub struct AppState {
     pub http: ReqwestHttp,
     pub runner: Arc<LoggingRunner<RealRunner>>,
     pub adb_exe: Mutex<Option<PathBuf>>,
+    /// Índice del SDK de la última comprobación, para no volver a pedirlo al instalar.
+    pub sdk_index: Mutex<Option<SdkIndex>>,
     pub session: SharedSession,
     /// Raíz de datos (`%LOCALAPPDATA%\Globbie`), para `DiscoverEnv`.
     pub data_root: PathBuf,

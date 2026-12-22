@@ -16,8 +16,17 @@ pub enum HttpError {
     Io(String),
 }
 
+/// Tope de una petición de texto cuando quien llama no pide otro.
+pub const TEXT_TIMEOUT: Duration = Duration::from_secs(60);
+
 pub trait Http: Send + Sync {
-    fn get_text(&self, url: &str) -> Result<String, HttpError>;
+    /// Texto de `url`, esperando como mucho `limit` (conexión incluida).
+    fn get_text_within(&self, url: &str, limit: Duration) -> Result<String, HttpError>;
+
+    fn get_text(&self, url: &str) -> Result<String, HttpError> {
+        self.get_text_within(url, TEXT_TIMEOUT)
+    }
+
     /// Descarga `url` en `dest`; `progress(descargado, total)` tras cada trozo.
     /// Devuelve los bytes escritos.
     fn download(
@@ -57,13 +66,8 @@ fn net(e: reqwest::Error) -> HttpError {
 }
 
 impl Http for ReqwestHttp {
-    fn get_text(&self, url: &str) -> Result<String, HttpError> {
-        let resp = self
-            .client
-            .get(url)
-            .timeout(Duration::from_secs(60))
-            .send()
-            .map_err(net)?;
+    fn get_text_within(&self, url: &str, limit: Duration) -> Result<String, HttpError> {
+        let resp = self.client.get(url).timeout(limit).send().map_err(net)?;
         let status = resp.status();
         if !status.is_success() {
             return Err(HttpError::Status(status.as_u16()));
@@ -113,6 +117,7 @@ enum Canned {
 pub struct FakeHttp {
     responses: Mutex<HashMap<String, Canned>>,
     requests: Mutex<Vec<String>>,
+    limits: Mutex<Vec<Duration>>,
 }
 
 impl FakeHttp {
@@ -145,6 +150,11 @@ impl FakeHttp {
         self.requests.lock().unwrap().clone()
     }
 
+    /// Tope de espera de cada petición de texto, en orden.
+    pub fn limits(&self) -> Vec<Duration> {
+        self.limits.lock().unwrap().clone()
+    }
+
     fn lookup(&self, url: &str) -> Result<Vec<u8>, HttpError> {
         self.requests.lock().unwrap().push(url.to_string());
         match self.responses.lock().unwrap().get(url) {
@@ -156,7 +166,8 @@ impl FakeHttp {
 }
 
 impl Http for FakeHttp {
-    fn get_text(&self, url: &str) -> Result<String, HttpError> {
+    fn get_text_within(&self, url: &str, limit: Duration) -> Result<String, HttpError> {
+        self.limits.lock().unwrap().push(limit);
         let body = self.lookup(url)?;
         Ok(String::from_utf8_lossy(&body).into_owned())
     }
