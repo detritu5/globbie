@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
-use globbie_core::adb::{parse_package_list, Adb, AdbError, AdbVersion};
+use globbie_core::adb::{Adb, AdbError, AdbVersion};
 use globbie_core::autostart::{read_autostart, AutostartState};
 use globbie_core::bypass::{
     self as byp, bypass_gate, plan_bypass, BypassOutcome, BypassPlan, Gate,
@@ -1363,17 +1363,16 @@ pub fn check_install_ids(
     Ok(())
 }
 
-/// Paso 7: las apps del plan y, en Intermedio y Avanzado, cualquier app de terceros instalada.
-pub fn check_notif_packages(
-    plan: &NotifPlan,
-    third_party: &BTreeSet<String>,
-    packages: &[String],
-) -> Result<(), String> {
-    let allowed = |pkg: &String| {
-        plan.rows.iter().any(|r| r.package == *pkg)
-            || (plan.extra_allowed && third_party.contains(pkg))
-    };
-    if packages.iter().all(allowed) {
+/// Paso 7: las apps del plan y, en Intermedio y Avanzado, las de sus listas de usuario y sistema.
+pub fn check_notif_packages(plan: &NotifPlan, packages: &[String]) -> Result<(), String> {
+    let extras = plan.user_apps.iter().chain(&plan.system_apps);
+    let allowed: BTreeSet<&str> = plan
+        .rows
+        .iter()
+        .chain(extras.filter(|_| plan.extra_allowed))
+        .map(|r| r.package.as_str())
+        .collect();
+    if packages.iter().all(|p| allowed.contains(p.as_str())) {
         Ok(())
     } else {
         Err(NOT_IN_PLAN_ERROR.into())
@@ -1540,12 +1539,6 @@ fn read_snapshot(st: &AppState, serial: &str, original: &Snapshot) -> Result<Sna
         .filter(|s| s.serial == serial)
         .unwrap_or_else(|| original.clone());
     refresh(&adb_for(st, serial)?, &base)
-}
-
-fn third_party_now(adb: &Adb) -> Result<BTreeSet<String>, String> {
-    adb.shell_read(&["pm", "list", "packages", "-3"])
-        .map(|out| parse_package_list(&out))
-        .map_err(adb_error_es)
 }
 
 fn emit_tweak_progress(app: &AppHandle) -> impl FnMut(&Progress) + '_ {
@@ -1919,8 +1912,8 @@ pub async fn notifications_plan(app: AppHandle) -> Result<NotifPlan, String> {
     .await
 }
 
-/// Aplica los cuatro ajustes a cada app (las del plan y, fuera de Novato, cualquier app de
-/// terceros instalada). Emite `tweak-progress`.
+/// Aplica los cuatro ajustes a cada app (las del plan y, fuera de Novato, las de sus
+/// listas de usuario y sistema). Emite `tweak-progress`.
 #[tauri::command]
 pub async fn apply_notifications(
     app: AppHandle,
@@ -1935,12 +1928,7 @@ pub async fn apply_notifications(
         let catalog = catalog_of(profile)?;
         let adb = adb_for(&st, &w.current.serial)?;
         let plan = plan_notifications(profile, &catalog, &w.current, level(&st));
-        let third_party = if plan.extra_allowed {
-            third_party_now(&adb)?
-        } else {
-            BTreeSet::new()
-        };
-        check_notif_packages(&plan, &third_party, &packages)?;
+        check_notif_packages(&plan, &packages)?;
         let ctx = WriteContext {
             profile,
             current: &w.current,
@@ -3135,7 +3123,7 @@ mod tests {
     use globbie_core::catalog::parse_catalog;
     use globbie_core::install_apps::{plan_install, InstallResult, KeyboardChoice};
     use globbie_core::journal::{InstallEntry, TweakEntry, TweakStatus};
-    use globbie_core::notifications::{plan_notifications, ManualRules};
+    use globbie_core::notifications::{plan_notifications, ManualRules, NotifPlan};
     use globbie_core::profiles::OpenOnPhone;
     use globbie_core::progress::StepMark;
     use globbie_core::tweaks::{Tweak, TweakOutcome, TweakResult, TweakState};
@@ -3229,35 +3217,28 @@ mod tests {
         let vivo = vivo();
         let catalog = parse_catalog(&vivo.apps).unwrap();
         let candidate = vivo.settings.default_pem_whitelist_candidates[0].clone();
-        let snap = snapshot(&[candidate.as_str()]);
-        let extra: BTreeSet<String> = ["com.example.extra".to_string()].into();
+        // En esta copia de prueba las tres son del sistema; `com.vivo.abe` es intocable.
+        let mut snap = snapshot(&[candidate.as_str(), "com.android.mms", "com.vivo.abe"]);
+        snap.packages.all.insert("com.example.extra".into());
+        let check = |plan: &NotifPlan, p: &str| check_notif_packages(plan, &[p.to_string()]);
+        let rejected = Err(NOT_IN_PLAN_ERROR.to_string());
 
         let novato = plan_notifications(&vivo, &catalog, &snap, Level::Novato);
         assert!(!novato.extra_allowed);
         assert!(novato.rows.iter().any(|r| r.package == candidate));
+        assert_eq!(check(&novato, &candidate), Ok(()));
         assert_eq!(
-            check_notif_packages(&novato, &extra, std::slice::from_ref(&candidate)),
-            Ok(())
+            check_notif_packages(&novato, &[candidate.clone(), "com.example.extra".into()]),
+            rejected
         );
-        assert_eq!(
-            check_notif_packages(
-                &novato,
-                &extra,
-                &[candidate.clone(), "com.example.extra".into()]
-            ),
-            Err(NOT_IN_PLAN_ERROR.to_string())
-        );
+        assert_eq!(check(&novato, "com.android.mms"), rejected);
 
         let intermedio = plan_notifications(&vivo, &catalog, &snap, Level::Intermedio);
-        assert_eq!(
-            check_notif_packages(&intermedio, &extra, &["com.example.extra".into()]),
-            Ok(())
-        );
-        // Ni siquiera en Avanzado vale una app que no está instalada como de terceros.
-        assert_eq!(
-            check_notif_packages(&intermedio, &extra, &["com.example.otra".into()]),
-            Err(NOT_IN_PLAN_ERROR.to_string())
-        );
+        assert_eq!(check(&intermedio, "com.example.extra"), Ok(()));
+        assert_eq!(check(&intermedio, "com.android.mms"), Ok(()));
+        // Fuera de las listas no vale: ni una que no está instalada ni un intocable.
+        assert_eq!(check(&intermedio, "com.example.otra"), rejected);
+        assert_eq!(check(&intermedio, "com.vivo.abe"), rejected);
     }
 
     fn state(open: bool, not_needed: bool) -> StepState {

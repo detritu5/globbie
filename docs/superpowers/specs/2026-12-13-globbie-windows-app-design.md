@@ -293,4 +293,4 @@ profiles/
 - **`phone_settings_guides`** es una orden de solo lectura (no cambia nada en el móvil).
 - **Base de crashes del paso 5:** se toma al inicio de la ronda, no antes de cada lote.
 
-**Límites conocidos del hito 3:** si falla la instalación de una app, Globbie solo lo recuerda mientras está abierto; en el paso 7, «Añadir otra app» pide el nombre del paquete (no hay lista); la casilla «Desinstalar también las apps que instaló Globbie» de «Restaurar todo» aparece siempre; arrastrar un `.apk`/`.apkm` real al paso 4 solo se ha probado con una simulación. «Comprobar tras actualizar» (OTA, 6.8 bis) queda fuera de este hito.
+**Límites conocidos del hito 3:** si falla la instalación de una app, Globbie solo lo recuerda mientras está abierto; en el paso 7, las apps que Globbie no conoce salen en las listas con su nombre de paquete (ADB no da el visible); la casilla «Desinstalar también las apps que instaló Globbie» de «Restaurar todo» aparece siempre; arrastrar un `.apk`/`.apkm` real al paso 4 solo se ha probado con una simulación. «Comprobar tras actualizar» (OTA, 6.8 bis) queda fuera de este hito.

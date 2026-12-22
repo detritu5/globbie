@@ -494,8 +494,12 @@ export interface NotifRow {
 
 export interface NotifPlan {
   rows: NotifRow[];
-  /** Intermedio y Avanzado pueden añadir cualquier app de terceros instalada. */
+  /** Intermedio y Avanzado pueden añadir apps de las dos listas de abajo. */
   extra_allowed: boolean;
+  /** Apps instaladas por el usuario que se pueden añadir (sin las de `rows`). */
+  user_apps: NotifRow[];
+  /** Apps del sistema que se pueden añadir (sin intocables ni las de `rows`). */
+  system_apps: NotifRow[];
   /** Permisos especiales que esta ROM no guarda por ADB: no se intentan. */
   refused_ops: AppOp[];
 }
