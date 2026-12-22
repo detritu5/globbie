@@ -34,6 +34,8 @@ pub struct NotifPlan {
     pub rows: Vec<NotifRow>,
     /// Intermedio y Avanzado pueden añadir cualquier app de terceros instalada.
     pub extra_allowed: bool,
+    /// Permisos especiales que esta ROM no guarda por ADB: no se intentan.
+    pub refused_ops: Vec<AppOp>,
 }
 
 /// Los cuatro ajustes básicos de una app, en el orden de `plan.md`. Son los que mira la puerta.
@@ -75,7 +77,8 @@ pub fn is_extra(t: &Tweak) -> bool {
 /// No hacen falta ni `am set-standby-bucket` (fuera de Doze, Android ya no limita la app por
 /// uso) ni `cmd app_hibernation` (solo la despierta una vez; lo que la excluye es
 /// `AUTO_REVOKE_PERMISSIONS_IF_UNUSED`).
-fn extra_tweaks(adb: &Adb, current: &Snapshot, package: &str) -> Vec<Tweak> {
+fn extra_tweaks(adb: &Adb, ctx: &WriteContext, package: &str) -> Vec<Tweak> {
+    let refused = &ctx.profile.settings.notif_appops_refused_by_rom;
     let Ok(Some(info)) = package_info(adb, package) else {
         return Vec::new();
     };
@@ -102,12 +105,16 @@ fn extra_tweaks(adb: &Adb, current: &Snapshot, package: &str) -> Vec<Tweak> {
         (
             AppOp::AutoRevokePermissionsIfUnused,
             AppOpMode::Ignore,
-            !current.packages.system.contains(package),
+            !ctx.current.packages.system.contains(package),
         ),
     ];
     for (op, mode, wanted) in ops {
         // Van por identidad: con identidad compartida cambiarían también para otras apps.
-        if wanted && !info.shared && matches!(chosen_in_settings(adb, package, op), Ok(false)) {
+        if wanted
+            && !refused.contains(&op)
+            && !info.shared
+            && matches!(chosen_in_settings(adb, package, op), Ok(false))
+        {
             out.push(Tweak::AppOp {
                 package: package.to_string(),
                 op,
@@ -176,6 +183,7 @@ pub fn plan_notifications(
     NotifPlan {
         rows,
         extra_allowed: level != Level::Novato,
+        refused_ops: profile.settings.notif_appops_refused_by_rom.clone(),
     }
 }
 
@@ -191,7 +199,7 @@ pub fn apply_notifications(
     let tweaks: Vec<Tweak> = packages
         .iter()
         .flat_map(|p| {
-            let extras = extra_tweaks(adb, ctx.current, p);
+            let extras = extra_tweaks(adb, ctx, p);
             notif_tweaks(p).into_iter().chain(extras)
         })
         .collect();
@@ -305,7 +313,9 @@ mod tests {
             let snap = x500_snapshot();
             let sim = PhoneSim::new(base, SERIAL, &snap.packages);
             let dir = tempfile::tempdir().unwrap();
-            let profile = vivo_profile();
+            let mut profile = vivo_profile();
+            // Como si la ROM los guardase: así se prueba el mecanismo para otros perfiles.
+            profile.settings.notif_appops_refused_by_rom.clear();
             Env {
                 catalog: parse_catalog(&profile.apps).unwrap(),
                 profile,
@@ -580,6 +590,20 @@ mod tests {
         assert!(after
             .iter()
             .any(|w| w.contains("--uid") && w.contains("SCHEDULE_EXACT_ALARM default")));
+    }
+
+    /// Vivo real, 22 dic: ni por paquete ni con `--uid`; el perfil de fábrica no los intenta.
+    #[test]
+    fn permissions_the_rom_ignores_are_not_tried() {
+        let mut env = Env::x500();
+        env.profile = vivo_profile();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, false);
+        assert_eq!(env.plan(Level::Novato).refused_ops.len(), 3);
+        let out = shield(&env, pkg);
+        // Los cuatro básicos, el permiso de avisos y los datos en segundo plano.
+        assert_eq!(out.results.len(), 6, "{:?}", out.results);
+        assert!(env.sim.writes().iter().all(|w| !w.contains("--uid")));
     }
 
     #[test]

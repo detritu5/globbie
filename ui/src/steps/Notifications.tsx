@@ -70,14 +70,15 @@ function commandsOf(pkg: string): string[] {
 }
 
 /** Ajustes extra: Globbie solo aplica los que la app usa, y mira cuáles son al aplicar. */
-function extraCommandsOf(pkg: string): string[] {
-  return [
+function extraCommandsOf(pkg: string, refused: AppOp[]): string[] {
+  const all = [
     `adb shell pm grant --user 0 ${pkg} android.permission.POST_NOTIFICATIONS`,
     `adb shell cmd appops set --uid ${pkg} USE_FULL_SCREEN_INTENT allow`,
     `adb shell cmd appops set --uid ${pkg} SCHEDULE_EXACT_ALARM allow`,
     `adb shell cmd appops set --uid ${pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`,
     "adb shell cmd netpolicy add restrict-background-whitelist <uid>",
   ];
+  return all.filter((c) => !refused.some((op) => c.includes(op)));
 }
 
 /** Nombre de un ajuste extra que esta app tiene, o `undefined` si es otro ajuste. */
@@ -350,6 +351,9 @@ export default function Notifications() {
           )}
           <section className="tier-card">
             <h3>{t("notif.title")}</h3>
+            {phase.plan.refused_ops.includes("AUTO_REVOKE_PERMISSIONS_IF_UNUSED") && (
+              <p className="muted">{t("notif.keep_by_hand")}</p>
+            )}
             <ul className="plan-rows">
               {[...phase.plan.rows.map((r) => ({ pkg: r.package, name: r.name, done: r.done })), ...extras.map((pkg) => ({ pkg, name: null, done: false }))].map((r) => {
                 const name = r.name ?? r.pkg;
@@ -378,7 +382,7 @@ export default function Notifications() {
                             </dd>
                           ))}
                           <dd className="muted">{t("notif.extra_hint")}</dd>
-                          {extraCommandsOf(r.pkg).map((c) => (
+                          {extraCommandsOf(r.pkg, phase.plan.refused_ops).map((c) => (
                             <dd key={c}>
                               <code>{c}</code>
                             </dd>

@@ -89,6 +89,9 @@ En `system_settings_flags.json` del perfil:
   limpieza (`ignore` sobre apps protegidas, visto en el Vivo X500 Pro Max con OriginOS 7).
   Si una operación aparece aquí, la capa 3 la omite sin mandarla por ADB y el informe final
   no se bloquea por sus fallos anteriores en el historial.
+- `notif_appops_refused_by_rom`: permisos especiales del paso 7 (`USE_FULL_SCREEN_INTENT`,
+  `SCHEDULE_EXACT_ALARM`, `AUTO_REVOKE_PERMISSIONS_IF_UNUSED`) que la ROM acepta sin guardar, ni
+  por paquete ni con `--uid` (Vivo X500 Pro Max, OriginOS 7). El paso 7 no los intenta.
 - El instalador del sistema (`com.android.packageinstaller`) nunca va en
   `installer_verifier_freeze`: en Vivo congelarlo deja el móvil sin arrancar y además es el que
   abre la ventana de desinstalar del paso 6.

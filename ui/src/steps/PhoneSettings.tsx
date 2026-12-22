@@ -97,7 +97,7 @@ export default function PhoneSettings() {
     const failure = fromJournal.status === "rejected" ? fromJournal : plan.status === "rejected" ? plan : undefined;
     const apps = mergeRules(
       fromJournal.status === "fulfilled" ? fromJournal.value : [],
-      plan.status === "fulfilled" ? plan.value : { rows: [], extra_allowed: false },
+      plan.status === "fulfilled" ? plan.value : { rows: [], extra_allowed: false, refused_ops: [] },
     );
     return { apps, failed: failure !== undefined, error: failure ? detail(failure.reason) : undefined, acceptPartial: false };
   }, []);

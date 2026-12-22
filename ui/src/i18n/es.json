@@ -485,6 +485,7 @@
   "notif.retry": "Reintentar",
   "notif.lost": "Se ha perdido la conexión con el móvil. Vuelve a conectarlo para seguir.",
   "notif.title": "Apps que puedes blindar",
+  "notif.keep_by_hand": "Este móvil no deja que Globbie desactive la pausa de las apps que no usas. Si no quieres que una app pierda sus permisos por no abrirla, quítale esa opción a mano en su ficha de Ajustes.",
   "notif.what": "Qué hace: la saca del ahorro de batería, le deja funcionar en segundo plano y le permite avisarte (también con el ahorro de datos puesto).",
   "notif.undo_all": "Para deshacer cada ajuste, Globbie vuelve al valor que tenía el móvil antes del primer cambio (en Doze, el de la copia de seguridad).",
   "notif.extra_hint": "Y además, solo los que la app use:",

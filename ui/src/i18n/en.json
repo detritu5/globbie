@@ -485,6 +485,7 @@
   "notif.retry": "Try again",
   "notif.lost": "The connection to the phone was lost. Reconnect it to continue.",
   "notif.title": "Apps you can shield",
+  "notif.keep_by_hand": "This phone does not let Globbie turn off the pausing of unused apps. If you do not want an app to lose its permissions when you do not open it, turn that option off by hand on its page in Settings.",
   "notif.what": "What it does: takes it off battery saving, lets it run in the background and lets it notify you (even with Data Saver on).",
   "notif.undo_all": "To undo each setting, Globbie goes back to the value the phone had before the first change (for Doze, the one in the backup).",
   "notif.extra_hint": "And also, only the ones the app uses:",
