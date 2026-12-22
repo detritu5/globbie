@@ -1363,13 +1363,13 @@ pub fn check_install_ids(
     Ok(())
 }
 
-/// Paso 7: las apps del plan y, en Intermedio y Avanzado, las de sus listas de usuario y sistema.
+/// Paso 7: solo las apps que el plan propone o deja añadir en este nivel.
 pub fn check_notif_packages(plan: &NotifPlan, packages: &[String]) -> Result<(), String> {
-    let extras = plan.user_apps.iter().chain(&plan.system_apps);
     let allowed: BTreeSet<&str> = plan
         .rows
         .iter()
-        .chain(extras.filter(|_| plan.extra_allowed))
+        .chain(&plan.user_apps)
+        .chain(&plan.system_apps)
         .map(|r| r.package.as_str())
         .collect();
     if packages.iter().all(|p| allowed.contains(p.as_str())) {
@@ -1912,8 +1912,8 @@ pub async fn notifications_plan(app: AppHandle) -> Result<NotifPlan, String> {
     .await
 }
 
-/// Aplica los cuatro ajustes a cada app (las del plan y, fuera de Novato, las de sus
-/// listas de usuario y sistema). Emite `tweak-progress`.
+/// Aplica los cuatro ajustes a cada app (las que el plan propone o deja añadir en
+/// este nivel). Emite `tweak-progress`.
 #[tauri::command]
 pub async fn apply_notifications(
     app: AppHandle,
@@ -3213,7 +3213,7 @@ mod tests {
     }
 
     #[test]
-    fn novato_cannot_add_extra_notification_apps() {
+    fn novato_can_add_user_apps_but_not_system_ones() {
         let vivo = vivo();
         let catalog = parse_catalog(&vivo.apps).unwrap();
         let candidate = vivo.settings.default_pem_whitelist_candidates[0].clone();
@@ -3224,14 +3224,15 @@ mod tests {
         let rejected = Err(NOT_IN_PLAN_ERROR.to_string());
 
         let novato = plan_notifications(&vivo, &catalog, &snap, Level::Novato);
-        assert!(!novato.extra_allowed);
         assert!(novato.rows.iter().any(|r| r.package == candidate));
         assert_eq!(check(&novato, &candidate), Ok(()));
+        assert_eq!(check(&novato, "com.example.extra"), Ok(()));
+        assert_eq!(check(&novato, "com.android.mms"), rejected);
+        // Una que no vale tumba toda la petición.
         assert_eq!(
-            check_notif_packages(&novato, &[candidate.clone(), "com.example.extra".into()]),
+            check_notif_packages(&novato, &[candidate.clone(), "com.android.mms".into()]),
             rejected
         );
-        assert_eq!(check(&novato, "com.android.mms"), rejected);
 
         let intermedio = plan_notifications(&vivo, &catalog, &snap, Level::Intermedio);
         assert_eq!(check(&intermedio, "com.example.extra"), Ok(()));

@@ -36,7 +36,7 @@ const outcome = (pkgs: string[], over: Partial<api.TweakOutcome> = {}): api.Twea
 let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
 const unlisten = vi.fn<() => void>();
 
-function setup(level: Level = "novato", extraAllowed = false, refused: api.AppOp[] = []) {
+function setup(level: Level = "novato", withLists = false, refused: api.AppOp[] = []) {
   useStore.setState({ ...initialState(), level });
   const summary: api.SnapshotSummary = {
     serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
@@ -47,8 +47,9 @@ function setup(level: Level = "novato", extraAllowed = false, refused: api.AppOp
   useStore.getState().setDevice(summary);
   useStore.getState().continueAfterBackup(summary);
   vi.mocked(api.notificationsPlan).mockResolvedValue({
-    rows, extra_allowed: extraAllowed, refused_ops: refused,
-    user_apps: extraAllowed ? userApps : [], system_apps: extraAllowed ? systemApps : [],
+    rows, refused_ops: refused,
+    // Como el núcleo: en Novato no hay lista del sistema.
+    user_apps: withLists ? userApps : [], system_apps: withLists && level !== "novato" ? systemApps : [],
   });
   return render(<Notifications />);
 }
@@ -87,8 +88,21 @@ test("lo que la ROM no guarda no se enseña como orden y se explica cómo ponerl
   expect(screen.getByText(/no deja que Globbie desactive la pausa/)).toBeInTheDocument();
 });
 
-test("notifications_novato_cannot_add", async () => {
+test("novato puede añadir apps suyas, pero no del sistema ni ve las órdenes", async () => {
+  vi.mocked(api.applyNotifications).mockResolvedValue(outcome([]));
   setup("novato", true);
+  fireEvent.click(await screen.findByRole("button", { name: /Tus apps \(3\)/ }));
+  expect(screen.queryByRole("button", { name: /Apps del sistema/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.ejemplo.banco" }));
+  expect(screen.queryByText(/adb shell/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Blindar 3 apps" }));
+  await waitFor(() =>
+    expect(api.applyNotifications).toHaveBeenCalledWith(["com.whatsapp", "org.telegram.messenger", "com.ejemplo.banco"]),
+  );
+});
+
+test("sin apps que añadir no se enseñan las listas", async () => {
+  setup("intermedio");
   await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
   expect(screen.queryByText("Añadir más apps")).not.toBeInTheDocument();
   expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();

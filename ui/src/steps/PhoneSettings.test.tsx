@@ -72,7 +72,6 @@ beforeEach(() => {
       { package: "org.telegram.messenger", name: "Telegram", preselected: true, done: true },
       { package: "com.otra", name: "Otra", preselected: false, done: false },
     ],
-    extra_allowed: false,
     user_apps: [],
     system_apps: [],
     refused_ops: [],
@@ -139,7 +138,7 @@ test("rules_guide_repeats_per_app", async () => {
 
 test("sin apps con reglas manuales la guía se confirma directamente", async () => {
   vi.mocked(api.manualRules).mockResolvedValue([]);
-  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows: [], extra_allowed: false, user_apps: [], system_apps: [], refused_ops: [] });
+  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows: [], user_apps: [], system_apps: [], refused_ops: [] });
   confirmed = ["launcher"];
   setup();
   expect(await screen.findByText(/Ninguna app necesita reglas manuales/)).toBeInTheDocument();

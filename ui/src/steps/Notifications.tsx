@@ -432,7 +432,7 @@ export default function Notifications() {
               ))}
             </ul>
           </section>
-          {phase.plan.extra_allowed && level !== "novato" && (
+          {phase.plan.user_apps.length + phase.plan.system_apps.length > 0 && (
             <section className="tier-card">
               <h3>{t("notif.add_title")}</h3>
               <p className="muted">{t("notif.add_hint")}</p>

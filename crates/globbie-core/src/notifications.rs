@@ -32,12 +32,10 @@ pub struct NotifRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NotifPlan {
     pub rows: Vec<NotifRow>,
-    /// Intermedio y Avanzado pueden añadir apps de `user_apps` y `system_apps`.
-    pub extra_allowed: bool,
-    /// Apps instaladas por el usuario que se pueden añadir, sin las de `rows`.
+    /// Apps instaladas por el usuario que se pueden añadir en cualquier nivel, sin las de `rows`.
     pub user_apps: Vec<NotifRow>,
     /// Apps del sistema que se pueden añadir, sin las de `rows`, los intocables ni las capas de
-    /// recursos.
+    /// recursos. Vacía en Novato.
     pub system_apps: Vec<NotifRow>,
     /// Permisos especiales que esta ROM no guarda por ADB: no se intentan.
     pub refused_ops: Vec<AppOp>,
@@ -165,8 +163,8 @@ fn known_names<'a>(profile: &'a Profile, catalog: &'a Catalog) -> BTreeMap<&'a s
 }
 
 /// Candidatos del perfil y apps del catálogo con `whitelist_pem`, solo los que están instalados
-/// y activos ahora (el verificador rechazaría el resto). Fuera de Novato, también las demás apps
-/// activas para que el usuario elija. No toca el móvil.
+/// y activos ahora (el verificador rechazaría el resto). Aparte, las demás apps activas para que
+/// el usuario elija: en Novato, solo las suyas. No toca el móvil.
 pub fn plan_notifications(
     profile: &Profile,
     catalog: &Catalog,
@@ -206,26 +204,23 @@ pub fn plan_notifications(
         .map(|pkg| row(pkg, true))
         .collect();
 
-    let extra_allowed = level != Level::Novato;
+    let system_allowed = level != Level::Novato;
+    let untouchable = profile.all_untouchable();
     let (mut user_apps, mut system_apps) = (Vec::new(), Vec::new());
-    if extra_allowed {
-        let untouchable = profile.all_untouchable();
-        // `all` y `disabled` están recién leídos; `system` es de la copia. Así, una app instalada
-        // después de la copia (por ejemplo, en el paso 4) también sale, entre las del usuario.
-        for pkg in p.all.difference(&p.disabled) {
-            if seen.contains(pkg.as_str()) {
-                continue;
-            }
-            if !p.system.contains(pkg) {
-                user_apps.push(row(pkg, false));
-            } else if !untouchable.contains(pkg) && !is_overlay(current, pkg) {
-                system_apps.push(row(pkg, false));
-            }
+    // `all` y `disabled` están recién leídos; `system` es de la copia. Así, una app instalada
+    // después de la copia (por ejemplo, en el paso 4) también sale, entre las del usuario.
+    for pkg in p.all.difference(&p.disabled) {
+        if seen.contains(pkg.as_str()) {
+            continue;
+        }
+        if !p.system.contains(pkg) {
+            user_apps.push(row(pkg, false));
+        } else if system_allowed && !untouchable.contains(pkg) && !is_overlay(current, pkg) {
+            system_apps.push(row(pkg, false));
         }
     }
     NotifPlan {
         rows,
-        extra_allowed,
         user_apps,
         system_apps,
         refused_ops: profile.settings.notif_appops_refused_by_rom.clone(),
@@ -449,14 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn extra_apps_allowed_from_intermedio() {
-        let env = Env::x500();
-        assert!(!env.plan(Level::Novato).extra_allowed);
-        assert!(env.plan(Level::Intermedio).extra_allowed);
-        assert!(env.plan(Level::Avanzado).extra_allowed);
-    }
-
-    #[test]
     fn extra_apps_are_listed_by_user_and_system() {
         let mut env = Env::x500();
         // Instalada después de la copia: solo está en `all`, que se vuelve a leer del móvil.
@@ -497,9 +484,14 @@ mod tests {
     }
 
     #[test]
-    fn novato_gets_no_extra_lists() {
-        let plan = Env::x500().plan(Level::Novato);
-        assert!(plan.user_apps.is_empty() && plan.system_apps.is_empty());
+    fn novato_can_only_add_user_apps() {
+        let env = Env::x500();
+        let novato = env.plan(Level::Novato);
+        let avanzado = env.plan(Level::Avanzado);
+        assert!(!novato.user_apps.is_empty());
+        assert_eq!(novato.user_apps, avanzado.user_apps);
+        assert!(novato.system_apps.is_empty());
+        assert!(!avanzado.system_apps.is_empty());
     }
 
     #[test]
