@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-x0ui6z`.
+- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (PR 21).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -38,9 +38,14 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #14 | `claude/project-thread-ywqm6c` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar por Detri | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
 | #15 | `claude/project-thread-hrjizg` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar por Detri | Etiquetas de seguridad de UAD-ng en Limpieza, como las de Canta |
 | #16 | `claude/project-thread-7fn8n3` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar en el Vivo | Paso 7: además de los 4 ajustes básicos, permiso de avisos, pantalla completa, alarmas exactas, conservar permisos y datos en segundo plano, solo los que la app use |
+| #19 | `claude/project-thread-bgo6vj` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Arranque sin esperas, cifras reales del informe y permisos del paso 7 que OriginOS no guarda |
+| #21 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador; falta la revisión de Detri y probar el instalador de testers | **Globbie Testers**: segundo instalador (artefacto `Globbie-testers-instalador`, feature `testers`) que solo enseña los pasos 1 a 3; el núcleo (`edition.rs`, `Adb::read_only`) no envía ninguna escritura. Se instala aparte y guarda en `%LOCALAPPDATA%\Globbie-testers` |
 
-- 22 dic: la rama `claude/project-thread-bgo6vj` (base: la de la PR 1) corrige las cifras del informe y prueba
-  permisos del paso 7 que OriginOS no guarda. En borrador, probada en el Vivo.
+- 22 dic: la rama `claude/project-thread-bgo6vj` corrige las cifras del informe y los permisos del paso 7
+  que OriginOS no guarda. Probada en el Vivo y fusionada como PR 19.
+- 22 dic: con la PR 21 hay **dos instaladores** del mismo código: `Globbie-instalador` (Detri) y
+  `Globbie-testers-instalador` (testers, solo lectura). Hasta fusionarla, el de testers sale de la CI
+  de la rama de la PR 21.
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
 - 22 dic: las PR 12, 13, 14, 15 y 16 se fusionaron en ese orden en la rama de la PR 1, como pidió
@@ -79,11 +84,12 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 ## 3. Pendientes, por prioridad
 
-1. **Versión para testers** (PR 7). Decisión de Detri (19 dic): los testers **solo hacen la
-   copia de solo lectura y la envían**; no se limpia nada en modelos sin confirmar. El exportar
-   anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
-   de la CI de la rama de la PR 1, caduca a los 90 días); nada de Drive ni repos públicos. PR 7
-   fusionada el 21 dic: falta repartirlo.
+1. **Versión para testers** (PR 7 y PR 21). Decisión de Detri (19 dic): los testers **solo hacen la
+   copia de solo lectura y la envían**. El exportar anonimizado está fusionado (PR 7). La PR 21 añade
+   el instalador **Globbie Testers**, que no puede pasar del paso 3 ni escribir en el móvil. Detri
+   lo manda a mano (artefacto `Globbie-testers-instalador`, caduca a los 90 días) con
+   `docs/pruebas/guia-testers.md`; nada de Drive ni repos públicos. Falta: revisión de la PR 21,
+   probar ese instalador una vez y repartirlo.
 2. **Pruebas de Detri con móviles reales:** PR 10 a 16 en el Vivo (hito 3 ya probado el 21 dic);
    PR 4 (Ajustes); cambios del 16-18 dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
@@ -149,7 +155,8 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | Historial y restaurar | `crates/globbie-core/src/journal.rs`, `restore.rs` |
 | Datos reales anonimizados (A57, X500) | `crates/globbie-core/tests/fixtures/` |
 | Anonimizar copias / recortar el logo | `tools/redact_capture.py`, `tools/logo_cutout.py` |
-| CI e instalador | `.github/workflows/ci.yml` → artefacto `Globbie-instalador` |
+| CI e instaladores | `.github/workflows/ci.yml` → artefactos `Globbie-instalador` y `Globbie-testers-instalador` |
+| Versión para testers (solo lectura) | `crates/globbie-core/src/edition.rs`, `src-tauri/tauri.testers.conf.json` |
 
 **Fuera del repositorio** (no hace falta para programar):
 
@@ -167,6 +174,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Claude | `claude/project-thread-g0pq75` | PR 21, a petición de Detri: instalador aparte **Globbie Testers** (feature `testers`). `Adb` no envía ninguna escritura (21 tipos de orden, prueba exhaustiva), la copia no ofrece el paso 4, la interfaz solo tiene los pasos 1 a 3 con aviso fijo, se instala aparte (`app.globbie.testers`) y guarda en `%LOCALAPPDATA%\Globbie-testers`. CI con dos artefactos. Guía de testers, README y AGENTS.md (regla 12) al día | Revisión de Detri, probar el instalador de testers y repartirlo |
 | 2026-12-22 | Claude | `claude/project-thread-bgo6vj` | Tras la prueba real del Vivo (paso 9 en PASS, sin cuelgues nuevos): el informe cuenta lo que hay ahora en el móvil y no el historial (decía 85 desactivadas y había 45), y avisos a pantalla completa, alarmas exactas y conservar permisos se escriben y leen por identidad (`appops set --uid`), porque OriginOS 7 no guarda los del paquete. No se tocan en apps con identidad compartida | `--uid` probado en el Vivo el 22 dic (14:32): tampoco se guarda, así que su perfil ya no los intenta (`notif_appops_refused_by_rom`). Falta fusionar la PR 19 |
 | 2026-12-22 | Claude | `claude/project-thread-x0ui6z` | Fusionadas las PR 12 a 16 en la rama de la PR 1 (decisión de Detri). Solo chocaba este archivo; sin cambios de código propios | Prueba de Detri con el instalador de la rama de la PR 1 |
 | 2026-12-22 | Claude | `claude/project-thread-ywqm6c` | Tema «Recreativa» en Ajustes: variables y piezas propias en `theme.css`, letras Jersey 10 y VT323, valor `recreativa` en `settings.rs`. `theme.test.ts` exige que todos los temas definan las mismas variables y mide el contraste del nuevo | Prueba de Detri en Windows. `docs/capturas/ajustes.png` sigue siendo la anterior, sin el cuarto tema |
