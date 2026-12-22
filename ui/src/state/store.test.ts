@@ -271,3 +271,26 @@ test("cualquier paso del 4 al 9 se abre a mano tras la copia, nunca antes ni con
   expect(s.step).toBe("debloat");
   expect(s.historyOpen).toBe(false);
 });
+
+test("versión para testers: tras la copia no se abre ningún paso del 4 en adelante", () => {
+  useStore.setState({ ...initialState(), edition: "testers" });
+  const st = useStore.getState();
+  st.completeBackup();
+  st.continueAfterBackup({ ...a57, writes_allowed: true });
+  st.openStep("debloat");
+  st.openInstallApps();
+  st.startOver();
+  const s = useStore.getState();
+  expect(s.step).toBe("prepare_pc");
+  expect(s.stepStatus.backup).toBe("done");
+  for (const id of ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings", "report"] as const) {
+    expect(s.stepStatus[id]).toBe("locked");
+  }
+});
+
+test("la edición sale de initialState como principal y se fija con setEdition", () => {
+  useStore.setState(initialState());
+  expect(useStore.getState().edition).toBe("principal");
+  useStore.getState().setEdition("testers");
+  expect(useStore.getState().edition).toBe("testers");
+});

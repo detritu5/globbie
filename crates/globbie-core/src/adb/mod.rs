@@ -1,4 +1,5 @@
 //! Acceso a adb. El único camino a `adb shell` es `shell_read`, protegido por `guard`.
+//! Las escrituras (`shell_write`, `install`) no salen nunca en la versión para testers.
 
 pub mod guard;
 pub mod parse;
@@ -9,6 +10,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::edition::Edition;
 use crate::runner::{CommandOutput, CommandRunner};
 pub use parse::{
     parse_adb_version, parse_devices, parse_getprop, parse_package_list, parse_package_paths,
@@ -31,6 +33,9 @@ pub enum AdbError {
     },
     #[error("se perdió el dispositivo: {0}")]
     DeviceLost(String),
+    /// Versión para testers: solo lee el móvil y no deja salir ninguna orden que lo cambie.
+    #[error("la versión para testers solo lee el móvil; no se ha enviado: {0}")]
+    ReadOnlyEdition(String),
     #[error("adb tardó demasiado")]
     Timeout,
 }
@@ -59,6 +64,9 @@ pub struct Adb<'a> {
     runner: &'a dyn CommandRunner,
     exe: PathBuf,
     serial: Option<String>,
+    /// Solo lectura: `shell_write` e `install` no envían nada. Siempre en la versión para
+    /// testers (`Edition::CURRENT`); no hay forma de volver a abrir la escritura.
+    read_only: bool,
 }
 
 impl<'a> Adb<'a> {
@@ -67,7 +75,14 @@ impl<'a> Adb<'a> {
             runner,
             exe,
             serial: None,
+            read_only: !Edition::CURRENT.allows_writes(),
         }
+    }
+
+    /// Deja este `Adb` en solo lectura. Es de un solo sentido: nada lo vuelve a abrir.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
     }
 
     pub fn with_serial(mut self, serial: String) -> Self {
@@ -163,6 +178,9 @@ impl<'a> Adb<'a> {
     /// Única vía de escritura a `adb shell`: una orden tipada de `WriteCommand`, ya validada.
     /// Devuelve la salida aunque el código no sea 0: quien llama decide leyendo el estado real.
     pub(crate) fn shell_write(&self, cmd: &WriteCommand) -> Result<CommandOutput, AdbError> {
+        if self.read_only {
+            return Err(AdbError::ReadOnlyEdition(cmd.display()));
+        }
         if cmd.validate().is_err() {
             return Err(AdbError::WriteBlocked(cmd.display()));
         }
@@ -184,6 +202,13 @@ impl<'a> Adb<'a> {
         files: &[PathBuf],
         allow_test: bool,
     ) -> Result<CommandOutput, AdbError> {
+        if self.read_only {
+            let list: Vec<_> = files.iter().map(|f| f.display().to_string()).collect();
+            return Err(AdbError::ReadOnlyEdition(format!(
+                "adb install {}",
+                list.join(" ")
+            )));
+        }
         let is_apk = |f: &PathBuf| {
             f.extension().is_some_and(|e| e.eq_ignore_ascii_case("apk")) && f.is_file()
         };
@@ -232,6 +257,178 @@ impl<'a> Adb<'a> {
 mod tests {
     use super::*;
     use crate::runner::FakeRunner;
+
+    /// Una orden válida de cada tipo de `WriteCommand`: ninguna sale en solo lectura.
+    fn every_write() -> Vec<WriteCommand> {
+        let p = || "com.a.b".to_string();
+        vec![
+            WriteCommand::Uninstall { package: p() },
+            WriteCommand::Disable { package: p() },
+            WriteCommand::Enable { package: p() },
+            WriteCommand::InstallExisting { package: p() },
+            WriteCommand::UninstallApp { package: p() },
+            WriteCommand::SettingsPut {
+                namespace: crate::profiles::Namespace::Global,
+                key: "package_verifier_enable".into(),
+                value: "0".into(),
+            },
+            WriteCommand::SettingsDelete {
+                namespace: crate::profiles::Namespace::Global,
+                key: "package_verifier_enable".into(),
+            },
+            WriteCommand::DozeWhitelistAdd { package: p() },
+            WriteCommand::DozeWhitelistRemove { package: p() },
+            WriteCommand::AppOpsSet {
+                package: p(),
+                op: AppOp::RunInBackground,
+                mode: AppOpMode::Allow,
+            },
+            WriteCommand::NotificationPermission {
+                package: p(),
+                granted: true,
+            },
+            WriteCommand::BackgroundData {
+                uid: 10123,
+                list: DataList::Allowed,
+                add: true,
+            },
+            WriteCommand::ImeEnable {
+                id: "com.a.b/.Ime".into(),
+            },
+            WriteCommand::ImeDisable {
+                id: "com.a.b/.Ime".into(),
+            },
+            WriteCommand::ImeSet {
+                id: "com.a.b/.Ime".into(),
+            },
+            WriteCommand::ForceStop { package: p() },
+            WriteCommand::UninstallPrompt { package: p() },
+            WriteCommand::FirewallChain3 { enabled: true },
+            WriteCommand::PackageNetworking {
+                package: p(),
+                enabled: false,
+            },
+            WriteCommand::OpenMarket { package: p() },
+            WriteCommand::OpenSettings {
+                action: "android.settings.APPLICATION_DETAILS_SETTINGS".into(),
+                package: Some(p()),
+            },
+        ]
+    }
+
+    /// Número de cada tipo de `WriteCommand`. Si se añade un tipo nuevo, este `match` deja de
+    /// compilar: hay que sumarlo aquí y a `every_write`, para probar que la versión para
+    /// testers también lo bloquea.
+    fn kind(c: &WriteCommand) -> usize {
+        use WriteCommand::*;
+        match c {
+            Uninstall { .. } => 0,
+            Disable { .. } => 1,
+            Enable { .. } => 2,
+            InstallExisting { .. } => 3,
+            UninstallApp { .. } => 4,
+            SettingsPut { .. } => 5,
+            SettingsDelete { .. } => 6,
+            DozeWhitelistAdd { .. } => 7,
+            DozeWhitelistRemove { .. } => 8,
+            AppOpsSet { .. } => 9,
+            NotificationPermission { .. } => 10,
+            BackgroundData { .. } => 11,
+            ImeEnable { .. } => 12,
+            ImeDisable { .. } => 13,
+            ImeSet { .. } => 14,
+            ForceStop { .. } => 15,
+            UninstallPrompt { .. } => 16,
+            FirewallChain3 { .. } => 17,
+            PackageNetworking { .. } => 18,
+            OpenMarket { .. } => 19,
+            OpenSettings { .. } => 20,
+        }
+    }
+    const WRITE_KINDS: usize = 21;
+
+    #[test]
+    fn read_only_blocks_every_write_command() {
+        let r = FakeRunner::new();
+        let kinds: std::collections::BTreeSet<_> = every_write().iter().map(kind).collect();
+        assert_eq!(kinds.len(), WRITE_KINDS, "falta algún tipo en every_write");
+        for cmd in every_write() {
+            // La orden es válida: en la edición principal saldría.
+            assert!(cmd.validate().is_ok(), "{}", cmd.display());
+            let got = adb(&r)
+                .with_serial("R5".into())
+                .read_only()
+                .shell_write(&cmd);
+            assert!(
+                matches!(got, Err(AdbError::ReadOnlyEdition(_))),
+                "{} → {got:?}",
+                cmd.display()
+            );
+            // `with_serial` después de `read_only` tampoco abre la escritura.
+            let got = adb(&r)
+                .read_only()
+                .with_serial("R5".into())
+                .shell_write(&cmd);
+            assert!(matches!(got, Err(AdbError::ReadOnlyEdition(_))));
+        }
+        // Ni una sola orden llegó a adb.
+        assert!(r.calls().is_empty(), "{:?}", r.calls());
+    }
+
+    #[test]
+    fn read_only_blocks_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let apk = dir.path().join("app.apk");
+        std::fs::write(&apk, b"PK\x03\x04").unwrap();
+        let r = FakeRunner::new();
+        let a = adb(&r).read_only();
+        assert!(matches!(
+            a.install(std::slice::from_ref(&apk), false),
+            Err(AdbError::ReadOnlyEdition(_))
+        ));
+        assert!(matches!(
+            a.install(&[apk.clone(), apk], true),
+            Err(AdbError::ReadOnlyEdition(_))
+        ));
+        assert!(r.calls().is_empty());
+    }
+
+    #[test]
+    fn read_only_still_reads_and_talks_to_the_pc() {
+        let r = FakeRunner::new();
+        r.on_ok("adb -s R5 shell getprop ro.product.model", "V2507A\n");
+        r.on_ok("adb -s R5 devices -l", "List of devices attached\n");
+        let a = adb(&r).with_serial("R5".into()).read_only();
+        assert_eq!(
+            a.shell_read(&["getprop", "ro.product.model"]).unwrap(),
+            "V2507A\n"
+        );
+        assert!(a.devices().unwrap().is_empty());
+        // La lista de solo lectura sigue igual de estricta.
+        assert!(matches!(
+            a.shell_read(&["pm", "uninstall", "com.a.b"]),
+            Err(AdbError::WriteBlocked(_))
+        ));
+    }
+
+    #[test]
+    fn principal_edition_is_not_read_only_by_default() {
+        // En la edición principal `Adb::new` deja escribir; en la de testers, nunca.
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb shell pm disable-user --user 0 com.a.b",
+            "Package com.a.b new state: disabled-user\n",
+        );
+        let got = adb(&r).shell_write(&WriteCommand::Disable {
+            package: "com.a.b".into(),
+        });
+        if crate::edition::Edition::CURRENT.allows_writes() {
+            assert!(got.is_ok());
+        } else {
+            assert!(matches!(got, Err(AdbError::ReadOnlyEdition(_))));
+            assert!(r.calls().is_empty());
+        }
+    }
 
     #[test]
     fn shell_write_rejects_bad_package() {

@@ -111,6 +111,8 @@ function DiffView({ diff }: { diff: SnapshotDiff }) {
 
 export default function Backup() {
   const level = useStore((s) => s.level);
+  // La versión para testers termina aquí: exportar y enviar, nunca seguir al paso 4.
+  const testers = useStore((s) => s.edition) === "testers";
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [exportedTo, setExportedTo] = useState<string | undefined>();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -324,6 +326,7 @@ export default function Backup() {
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
           {phase.summary.writes_allowed &&
+            !testers &&
             phase.diff &&
             (phase.diff.build_changed || phase.diff.enabled.length > 0) && (
               <section className="tier-card ota-card">
@@ -357,7 +360,7 @@ export default function Backup() {
           {exportedTo && (
             <p role="status">{t("backup.exported", { path: exportedTo })}</p>
           )}
-          {phase.summary.writes_allowed ? (
+          {phase.summary.writes_allowed && !testers ? (
             <div className="backup-next">
               <button
                 type="button"
@@ -373,8 +376,8 @@ export default function Backup() {
             </div>
           ) : (
             <section className="tier-card tester-card">
-              <h3>{t("backup.tester_title")}</h3>
-              <p className="muted">{t("backup.read_only")}</p>
+              <h3>{t(testers ? "testers.done_title" : "backup.tester_title")}</h3>
+              <p className="muted">{t(testers ? "testers.done_hint" : "backup.read_only")}</p>
               <p>{t("backup.tester_hint")}</p>
               <div className="tester-actions">
                 <button type="button" onClick={() => void copyTesterCard(phase.summary)}>

@@ -140,3 +140,23 @@ test("si se conecta otro móvil distinto con la app abierta, avisa y vuelve a Co
     vi.useRealTimers();
   }
 });
+
+test("versión para testers: lo dice arriba y en el nombre", async () => {
+  vi.mocked(api.appEdition).mockResolvedValue("testers");
+  render(<App />);
+  expect(
+    await screen.findByText(
+      "Versión para testers: solo lee el móvil, no cambia nada. Haz los pasos 1 a 3 y envía la copia.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Globbie Testers" })).toBeInTheDocument();
+  expect(useStore.getState().edition).toBe("testers");
+});
+
+test("la versión principal no enseña el aviso de testers", async () => {
+  vi.mocked(api.appEdition).mockResolvedValue("principal");
+  render(<App />);
+  await waitFor(() => expect(api.appEdition).toHaveBeenCalled());
+  expect(screen.queryByText(/Versión para testers/)).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Globbie" })).toBeInTheDocument();
+});

@@ -1,5 +1,9 @@
 {
   "app.name": "Globbie",
+  "app.name_testers": "Globbie Testers",
+  "testers.banner": "Versión para testers: solo lee el móvil, no cambia nada. Haz los pasos 1 a 3 y envía la copia.",
+  "testers.done_title": "Ya está. Solo falta enviar la copia",
+  "testers.done_hint": "Pulsa «Exportar para revisar», guarda el archivo y envíalo, con la ficha corta, a la persona que te pasó Globbie. Ya puedes desconectar el móvil: esta versión no ha cambiado nada.",
   "step.prepare_pc": "Preparar el PC",
   "step.connect": "Conectar el móvil",
   "step.backup": "Copia de seguridad",

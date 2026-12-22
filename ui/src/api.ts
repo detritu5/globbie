@@ -10,6 +10,9 @@ export type { GuideDto } from "./guides/types";
 
 export type Level = "novato" | "intermedio" | "avanzado";
 
+/** Edición del programa: la de testers solo lee el móvil (pasos 1 a 3). La decide el PC. */
+export type Edition = "principal" | "testers";
+
 export type Theme = "tinta" | "vineta" | "globo" | "recreativa";
 export type Language = "es" | "en";
 export type FontChoice = "theme" | "legible" | "system";
@@ -529,6 +532,7 @@ export interface InstallProgress {
   total: number | null;
 }
 
+export const appEdition = () => invoke<Edition>("app_edition");
 export const getSettings = () => invoke<AppSettings>("get_settings");
 export const setLevel = (level: Level) => invoke<void>("set_level", { level });
 export const setPreferences = (preferences: Preferences) => invoke<void>("set_preferences", { preferences });

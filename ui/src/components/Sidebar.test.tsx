@@ -215,3 +215,21 @@ test("la tarjeta del móvil muestra la batería y avisa si baja del 30% sin carg
   expect(screen.getByRole("status")).toHaveTextContent(/Batería baja \(22%\)/);
   expect(screen.getByText(/Versión v0\.1\.0/)).toBeInTheDocument();
 });
+
+test("versión para testers: solo los pasos 1 a 3, su nombre y sin historial", () => {
+  useStore.setState({ edition: "testers" });
+  render(<Sidebar />);
+  expect(screen.getByRole("heading", { name: "Globbie Testers" })).toBeInTheDocument();
+  const steps = within(screen.getByRole("navigation", { name: "Pasos" })).getAllByRole("listitem");
+  expect(steps.map((li) => li.textContent)).toEqual([
+    "1Preparar el PC",
+    "2Conectar el móvil",
+    "3Copia de seguridad",
+  ]);
+  for (const label of ["Instalar apps", "Limpieza", "Informe final"]) {
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  }
+  expect(screen.queryByRole("button", { name: "Restaurar e historial" })).not.toBeInTheDocument();
+  // Ajustes (tema, idioma, letra) sigue a mano.
+  expect(screen.getByRole("button", { name: "Ajustes" })).toBeInTheDocument();
+});

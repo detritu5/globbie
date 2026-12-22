@@ -3,6 +3,7 @@ mod state;
 
 use std::sync::{Arc, Mutex};
 
+use globbie_core::edition::Edition;
 use globbie_core::http::ReqwestHttp;
 use globbie_core::profiles::load_profiles;
 use globbie_core::runner::{LoggingRunner, RealRunner};
@@ -16,8 +17,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            // %LOCALAPPDATA%\Globbie en Windows (no la carpeta con el identificador).
-            let data_root = app.path().local_data_dir()?.join("Globbie");
+            // %LOCALAPPDATA%\Globbie en Windows (no la carpeta con el identificador). La versión
+            // para testers usa %LOCALAPPDATA%\Globbie-testers: nunca mezcla datos con la principal.
+            let data_root = app
+                .path()
+                .local_data_dir()?
+                .join(Edition::CURRENT.data_dir_name());
             let store = Arc::new(SessionStore::new(data_root.clone()));
             let session = Arc::new(Mutex::new(SessionSlot::default()));
             let sink = Arc::new(TauriSink {
@@ -47,6 +52,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::app_edition,
             commands::get_settings,
             commands::set_level,
             commands::set_preferences,

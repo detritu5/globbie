@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod debloat;
 pub mod device;
 pub mod downloads;
+pub mod edition;
 pub mod http;
 pub mod install_apps;
 pub mod journal;

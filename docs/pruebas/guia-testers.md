@@ -4,14 +4,14 @@ Gracias por ayudar. Globbie es una app de Windows que prepara móviles Android c
 
 Dura unos 15 minutos. Necesitas un PC con Windows 10 u 11, tu móvil y un cable USB **de datos** (algunos cables solo cargan).
 
-**Tranquilidad:** en esta prueba Globbie **no cambia nada en tu móvil**. Solo lee: no instala, no desactiva y no borra nada. Lo único que haces tú en el móvil es activar la depuración USB, y la puedes apagar al terminar.
+**Tranquilidad:** te llega **Globbie Testers**, una versión hecha solo para esta prueba que **no puede cambiar nada en tu móvil**. Solo lee: no instala, no desactiva y no borra nada, y tampoco tiene los pasos que lo harían. Lo único que haces tú en el móvil es activar la depuración USB, y la puedes apagar al terminar.
 
 ## 1. Instalar Globbie
 
-1. Guarda el instalador `Globbie_<versión>_x64-setup.exe` que te ha mandado Detri. Si te llega dentro de un `.zip`, descomprímelo (clic derecho › Extraer todo).
+1. Guarda el instalador `Globbie Testers_<versión>_x64-setup.exe` que te ha mandado Detri. Si te llega dentro de un `.zip`, descomprímelo (clic derecho › Extraer todo). Si el archivo se llama solo `Globbie_…` (sin «Testers»), no es el tuyo: pídele a Detri el de testers.
 2. Haz doble clic en el `.exe`. Windows avisará de que no reconoce la aplicación, porque el instalador todavía no está firmado. Es lo esperado: pulsa **Más información** y después **Ejecutar de todas formas**.
 3. Sigue el instalador. Se instala solo para tu usuario y **no pide permisos de administrador**.
-4. Abre Globbie desde el menú Inicio.
+4. Abre **Globbie Testers** desde el menú Inicio. Arriba verás siempre el aviso «Versión para testers: solo lee el móvil, no cambia nada».
 
 ## 2. Pasos 1 a 3 de la app
 
@@ -23,13 +23,15 @@ Dura unos 15 minutos. Necesitas un PC con Windows 10 u 11, tu móvil y un cable 
    - Cuando la app diga «Conectado», pulsa **Continuar**.
 3. **Copia de seguridad.** Pulsa **Hacer la copia**. Tarda unos minutos; no cierres la app aunque parezca parada. Al terminar verás un resumen con tu móvil. Si dice que tu marca o tu versión aún no están soportadas, es normal: justo para eso sirve tu copia.
 
-**Para esta prueba no hace falta seguir con los pasos 4 a 8.** No los uses salvo que Detri te lo pida.
+Aquí termina tu parte. La barra de la izquierda solo tiene estos tres pasos: Globbie Testers no tiene los pasos 4 a 9, que son los que cambian el móvil.
 
 ## 3. Exportar y enviar
 
-1. En el paso 3 pulsa **Exportar para revisar** y guarda el `.zip` donde quieras.
-2. Envíaselo a Detri por el medio que habéis acordado.
-3. Si quieres, ya puedes desactivar la **Depuración USB** en el móvil.
+1. Al terminar la copia sale «Ya está. Solo falta enviar la copia». Pulsa **Exportar para revisar** y guarda el `.zip` donde quieras.
+2. Pulsa **Copiar ficha para enviar**: copia un resumen corto de tu móvil (marca, modelo, versión), sin datos personales.
+3. Envíale a Detri el `.zip` y pega la ficha en el mensaje, por el medio que habéis acordado.
+4. Si quieres, ya puedes desactivar la **Depuración USB** en el móvil.
+5. Cuando Detri te confirme que le llegó, puedes desinstalar Globbie Testers (Configuración de Windows › Aplicaciones › Globbie Testers › Desinstalar). La copia completa que se queda en tu PC está en `%LOCALAPPDATA%\Globbie-testers`: esa sí lleva tus datos, así que bórrala si no la quieres guardar.
 
 ### Qué lleva el zip
 

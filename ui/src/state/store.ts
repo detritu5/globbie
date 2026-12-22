@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   CommandRecord,
   DeviceProgress,
+  Edition,
   Level,
   Preferences,
   RestoreOutcome,
@@ -25,6 +26,14 @@ export const STEP_ORDER: StepId[] = [
   "phone_settings",
   "report",
 ];
+
+/** Pasos que enseña la versión para testers: preparar el PC, conectar y copiar. */
+export const TESTER_STEPS: StepId[] = STEP_ORDER.slice(0, STEP_ORDER.indexOf("backup") + 1);
+
+/** Pasos que se ven en la barra lateral según la edición. */
+export function visibleSteps(edition: Edition): StepId[] {
+  return edition === "testers" ? TESTER_STEPS : STEP_ORDER;
+}
 
 /** Tema, idioma y letra hasta que el PC diga lo guardado. `language: null` = el de Windows. */
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -65,6 +74,8 @@ export function restoreClean(o: RestoreOutcome): boolean {
 }
 
 interface State {
+  /** Edición del programa. En la de testers nada abre los pasos 4 a 9 (y el PC no escribe). */
+  edition: Edition;
   level: Level;
   step: StepId;
   stepStatus: Record<StepId, StepStatus>;
@@ -91,6 +102,7 @@ interface State {
 }
 
 interface Actions {
+  setEdition: (edition: Edition) => void;
   setLevel: (level: Level) => void;
   setStep: (step: StepId) => void;
   setStepStatus: (step: StepId, status: StepStatus) => void;
@@ -161,6 +173,7 @@ interface Actions {
 
 export function initialState(): State {
   return {
+    edition: "principal",
     level: "novato",
     step: "prepare_pc",
     stepStatus: {
@@ -190,6 +203,7 @@ export function initialState(): State {
 
 export const useStore = create<State & Actions>((set) => ({
   ...initialState(),
+  setEdition: (edition) => set({ edition }),
   setLevel: (level) => set({ level }),
   setStep: (step) => set({ step }),
   setStepStatus: (step, status) =>
@@ -223,19 +237,23 @@ export const useStore = create<State & Actions>((set) => ({
   completeBackup: () =>
     set((s) => ({ stepStatus: { ...s.stepStatus, backup: "done" } })),
   continueAfterBackup: (summary) =>
-    set((s) => ({
-      step: "install_apps",
-      stepStatus: {
-        ...s.stepStatus,
-        backup: "done",
-        install_apps: "active",
-        installer_bypass: summary.installer_step ? "todo" : "skipped",
-        debloat: "todo",
-        notifications: "todo",
-        phone_settings: "todo",
-        report: "todo",
-      },
-    })),
+    set((s) => {
+      // La versión para testers termina en la copia: nunca abre el paso 4.
+      if (s.edition === "testers") return {};
+      return {
+        step: "install_apps",
+        stepStatus: {
+          ...s.stepStatus,
+          backup: "done",
+          install_apps: "active",
+          installer_bypass: summary.installer_step ? "todo" : "skipped",
+          debloat: "todo",
+          notifications: "todo",
+          phone_settings: "todo",
+          report: "todo",
+        },
+      };
+    }),
   completeInstallApps: () =>
     set((s) => {
       // El primer paso sin hacer: el 5 en el recorrido normal, o en el que ibas si volviste al 4.
@@ -296,7 +314,7 @@ export const useStore = create<State & Actions>((set) => ({
     })),
   openInstallApps: () =>
     set((s) => {
-      if (s.stepStatus.install_apps === "locked" || s.writing) return {};
+      if (s.edition === "testers" || s.stepStatus.install_apps === "locked" || s.writing) return {};
       const status = s.stepStatus.install_apps === "todo" ? "active" : s.stepStatus.install_apps;
       return {
         step: "install_apps",
@@ -314,7 +332,7 @@ export const useStore = create<State & Actions>((set) => ({
     }),
   openStep: (step) =>
     set((s) => {
-      if (s.writing || s.stepStatus.backup !== "done") return {};
+      if (s.edition === "testers" || s.writing || s.stepStatus.backup !== "done") return {};
       if (STEP_ORDER.indexOf(step) < STEP_ORDER.indexOf("install_apps")) return {};
       if (s.stepStatus[step] === "locked") return {};
       // El paso abierto pasa a ser el actual; los que estaban «en curso» y no se terminaron
@@ -328,7 +346,7 @@ export const useStore = create<State & Actions>((set) => ({
     }),
   startOver: () =>
     set((s) => {
-      if (s.stepStatus.install_apps === "locked") return {};
+      if (s.edition === "testers" || s.stepStatus.install_apps === "locked") return {};
       const status = { ...s.stepStatus };
       for (const id of RESUMABLE) if (status[id] !== "skipped") status[id] = "todo";
       status.install_apps = "active";
