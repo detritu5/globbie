@@ -216,7 +216,14 @@ pub(crate) struct PhoneSim {
     /// Como Android 17: `cmd appops get` sin modo guardado añade `Default mode: allow`, y
     /// `set … allow` no guarda nada (es el de por defecto).
     appops_android17: Mutex<bool>,
+    /// Paquete → (UID, permisos que pide, permiso de avisos concedido) para `dumpsys package`.
+    infos: Mutex<BTreeMap<String, SimInfo>>,
+    /// UID en las listas del ahorro de datos: `true` = puede usar datos, `false` = no puede.
+    data_policy: Mutex<BTreeMap<u32, bool>>,
 }
+
+/// UID, permisos que pide y permiso de avisos concedido.
+type SimInfo = (u32, Vec<String>, bool);
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
 pub(crate) struct SimInstall {
@@ -276,7 +283,30 @@ impl PhoneSim {
             chain3: Mutex::new(false),
             net_blocked: Mutex::new(BTreeSet::new()),
             appops_android17: Mutex::new(false),
+            infos: Mutex::new(BTreeMap::new()),
+            data_policy: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Lo que dirá `dumpsys package`: UID, permisos pedidos (sin prefijo) y avisos concedidos.
+    pub(crate) fn set_info(&self, pkg: &str, uid: u32, asks: &[&str], notifications: bool) {
+        self.infos.lock().unwrap().insert(
+            pkg.to_string(),
+            (
+                uid,
+                asks.iter().map(|p| p.to_string()).collect(),
+                notifications,
+            ),
+        );
+    }
+
+    /// Pone a mano una app en una lista del ahorro de datos.
+    pub(crate) fn set_data_policy(&self, uid: u32, allowed: Option<bool>) {
+        let mut p = self.data_policy.lock().unwrap();
+        match allowed {
+            Some(a) => p.insert(uid, a),
+            None => p.remove(&uid),
+        };
     }
 
     /// AppOps como en Android 17 (ver `appops_android17`).
@@ -647,6 +677,52 @@ impl CommandRunner for PhoneSim {
                         mode
                     },
                 );
+                CommandOutput::ok("")
+            }
+            ["dumpsys", "package", pkg] if self.infos.lock().unwrap().contains_key(*pkg) => {
+                let (uid, asks, granted) = self.infos.lock().unwrap()[*pkg].clone();
+                let mut text = format!(
+                    "Packages:\n  Package [{pkg}] (1a2b):\n    appId={uid}\n    requested permissions:\n"
+                );
+                for p in &asks {
+                    text.push_str(&format!("      android.permission.{p}\n"));
+                }
+                text.push_str("    User 0: installed=true\n      runtime permissions:\n");
+                if asks.iter().any(|p| p == "POST_NOTIFICATIONS") {
+                    text.push_str(&format!(
+                        "        android.permission.POST_NOTIFICATIONS: granted={granted}, flags=[ USER_SET]\n"
+                    ));
+                }
+                CommandOutput::ok(&text)
+            }
+            ["pm", verb @ ("grant" | "revoke"), "--user", "0", pkg, "android.permission.POST_NOTIFICATIONS"] =>
+            {
+                if let Some(i) = self.infos.lock().unwrap().get_mut(*pkg) {
+                    i.2 = *verb == "grant";
+                }
+                CommandOutput::ok("")
+            }
+            ["cmd", "netpolicy", "list", list] => {
+                let want = *list == "restrict-background-whitelist";
+                let uids: Vec<String> = self
+                    .data_policy
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(_, a)| **a == want)
+                    .map(|(u, _)| u.to_string())
+                    .collect();
+                let uids = if uids.is_empty() {
+                    "none".to_string()
+                } else {
+                    uids.join(" ")
+                };
+                CommandOutput::ok(&format!("Restrict background UIDs: {uids}\n"))
+            }
+            ["cmd", "netpolicy", verb @ ("add" | "remove"), list, uid] => {
+                let allowed = *list == "restrict-background-whitelist";
+                let uid = uid.parse().unwrap();
+                self.set_data_policy(uid, (*verb == "add").then_some(allowed));
                 CommandOutput::ok("")
             }
             ["ime", "list", "-s"] => {

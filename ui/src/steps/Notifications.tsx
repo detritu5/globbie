@@ -69,7 +69,34 @@ function commandsOf(pkg: string): string[] {
   ];
 }
 
-/** Lo que pasó con los cuatro ajustes de una app, en una frase. */
+/** Ajustes extra: Globbie solo aplica los que la app usa, y mira cuáles son al aplicar. */
+function extraCommandsOf(pkg: string): string[] {
+  return [
+    `adb shell pm grant --user 0 ${pkg} android.permission.POST_NOTIFICATIONS`,
+    `adb shell cmd appops set ${pkg} USE_FULL_SCREEN_INTENT allow`,
+    `adb shell cmd appops set ${pkg} SCHEDULE_EXACT_ALARM allow`,
+    `adb shell cmd appops set ${pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`,
+    "adb shell cmd netpolicy add restrict-background-whitelist <uid>",
+  ];
+}
+
+/** Nombre de un ajuste extra que esta app tiene, o `undefined` si es otro ajuste. */
+function extraName(tw: Tweak, pkg: string): string | undefined {
+  if (!("detail" in tw) || !("package" in tw.detail) || tw.detail.package !== pkg) return undefined;
+  if (tw.kind === "notification_permission" || tw.kind === "background_data") return t(`notif.extra.${tw.kind}`);
+  if (tw.kind === "app_op" && !OPS.includes(tw.detail.op)) return t(`notif.extra.${tw.detail.op}`);
+  return undefined;
+}
+
+/** Los extra que el móvil no ha admitido, por su nombre. */
+function refusedExtras(pkg: string, outcome: TweakOutcome): string[] {
+  return outcome.results.flatMap(([tw, r]) => {
+    const name = extraName(tw, pkg);
+    return name && r.kind !== "applied" && r.kind !== "already_done" ? [name] : [];
+  });
+}
+
+/** Lo que pasó con los cuatro ajustes básicos de una app, en una frase. */
 function packageResult(pkg: string, outcome: TweakOutcome): string {
   const results = fourTweaks(pkg).map((tw) => resultFor(outcome, tw));
   const ok = results.filter((r) => r?.kind === "applied" || r?.kind === "already_done").length;
@@ -349,6 +376,12 @@ export default function Notifications() {
                               <code>{c}</code>
                             </dd>
                           ))}
+                          <dd className="muted">{t("notif.extra_hint")}</dd>
+                          {extraCommandsOf(r.pkg).map((c) => (
+                            <dd key={c}>
+                              <code>{c}</code>
+                            </dd>
+                          ))}
                           <dd className="muted">{t("notif.undo_all")}</dd>
                         </dl>
                       )}
@@ -450,12 +483,18 @@ export default function Notifications() {
         <>
           {phase.packages.length > 0 && (
             <ul className="results" aria-label={t("notif.results")}>
-              {phase.packages.map((pkg) => (
-                <li key={pkg}>
-                  <span>{phase.plan.rows.find((r) => r.package === pkg)?.name ?? pkg}</span>
-                  <span className="muted">{packageResult(pkg, phase.outcome)}</span>
-                </li>
-              ))}
+              {phase.packages.map((pkg) => {
+                const refused = refusedExtras(pkg, phase.outcome);
+                return (
+                  <li key={pkg}>
+                    <span>{phase.plan.rows.find((r) => r.package === pkg)?.name ?? pkg}</span>
+                    <span className="muted">
+                      {packageResult(pkg, phase.outcome)}
+                      {refused.length > 0 && ` · ${t("notif.extra_refused", { list: refused.join(", ") })}`}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {(phase.rules.length > 0 || phase.rulesFailed) && (
