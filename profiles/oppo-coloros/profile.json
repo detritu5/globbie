@@ -14,7 +14,12 @@
       "ro.build.version.oplusrom.display",
       "ro.build.version.opporom"
     ],
-    "rom_pattern": "(?i)(coloros\\s*v?17(\\.|$|\\s)|^v?17(\\.|$))"
+    "rom_pattern": "(?i)(coloros\\s*v?17(\\.|$|\\s)|^v?17(\\.|$))",
+    "region_props": [
+      "ro.oplus.pipeline.region",
+      "ro.oplus.image.my_region.type"
+    ],
+    "region_pattern": "(?i)^(cn|chn|china)"
   },
   "soc_props": [
     "ro.soc.manufacturer",
