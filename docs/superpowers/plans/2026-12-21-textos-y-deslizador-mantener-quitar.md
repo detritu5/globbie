@@ -1,6 +1,6 @@
 # Textos claros y deslizador Mantener / Quitar: plan de implementación
 
-> **Para agentes:** SUB-SKILL OBLIGATORIA: usa superpowers:subagent-driven-development o superpowers:executing-plans para ejecutar este plan tarea a tarea. Los pasos llevan casillas (`- [ ]`).
+> **Archivo: plan ya ejecutado y fusionado.** No lo ejecutes; las casillas quedaron sin marcar.
 
 **Objetivo:** que en Instalar apps (paso 4) y Limpieza (paso 6) cada fila diga siempre lo que va a pasar de verdad con esa app, y que se elija con un deslizador.
 

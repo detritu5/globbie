@@ -1,6 +1,6 @@
 # Globbie · Hito 2: limpieza segura, restaurar e informe (recorrido completo con el Samsung A57)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Archivo: plan ya ejecutado y fusionado.** No lo ejecutes; las casillas quedaron sin marcar.
 
 **Goal:** que Detri pueda recorrer la app de punta a punta con su Galaxy A57: copia de seguridad, revisar y aplicar la limpieza (paso 6) con el verificador de seguridad, deshacer cualquier cambio desde «Restaurar e historial» y terminar en el informe final (paso 9), que es el único que dice si se puede reiniciar.
 

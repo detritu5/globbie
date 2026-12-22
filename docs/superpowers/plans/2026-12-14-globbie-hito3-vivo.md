@@ -1,6 +1,6 @@
 # Globbie hito 3: pasos 4, 5, 7 y 8 con el Vivo X500 Pro Max — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Archivo: plan ya ejecutado y fusionado.** No lo ejecutes; las casillas quedaron sin marcar.
 
 **Goal:** Que la app recorra con el Vivo X500 Pro Max real los pasos que faltan: 4 Instalar apps, 5 Quitar bloqueo del instalador, 7 Notificaciones y 8 Ajustes en el móvil, con historial, restauración y reanudación por móvil; y que la limpieza desinstale de verdad las apps chinas de `/data/preload`, con confirmación en el móvil.
 

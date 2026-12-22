@@ -1,6 +1,6 @@
 # Globbie · Hito 1: preparar el PC, conectar el móvil y copia de solo lectura
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Archivo: plan ya ejecutado y fusionado.** No lo ejecutes; las casillas quedaron sin marcar.
 
 **Goal:** una app de Windows instalable que lleva al usuario por los pasos 1 a 3 del asistente (preparar el PC, conectar el móvil, copia de seguridad) sin escribir nada en el móvil, y exporta la copia para revisar las listas con datos reales.
 
