@@ -25,6 +25,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p globbie-core
+      # Versión para testers: el núcleo no deja salir ninguna escritura al móvil.
+      - run: cargo test -p globbie-core --features testers --lib -- testers_edition principal_edition read_only_
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,12 +59,31 @@ jobs:
       - run: cargo test -p globbie-core
       - run: cargo test -p globbie-app
       - run: cargo test -p globbie-core -- --ignored live_
+      - run: cargo test -p globbie-core --features testers --lib -- testers_edition principal_edition read_only_
       - run: npm ci
         working-directory: ui
-      - run: node ui/node_modules/@tauri-apps/cli/tauri.js build
+      # Dos instaladores del mismo código: el principal (los nueve pasos) y el de testers
+      # («Globbie Testers», solo lee el móvil: pasos 1 a 3). Cada uno sale en su carpeta.
+      - name: Instalador principal
         shell: bash
+        run: |
+          node ui/node_modules/@tauri-apps/cli/tauri.js build
+          mkdir -p instaladores/principal
+          mv target/release/bundle/nsis/*.exe instaladores/principal/
+      - name: Instalador para testers
+        shell: bash
+        run: |
+          node ui/node_modules/@tauri-apps/cli/tauri.js build \
+            --config src-tauri/tauri.testers.conf.json --features testers
+          mkdir -p instaladores/testers
+          mv target/release/bundle/nsis/*.exe instaladores/testers/
       - uses: actions/upload-artifact@v4
         with:
           name: Globbie-instalador
-          path: target/release/bundle/nsis/*.exe
+          path: instaladores/principal/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Globbie-testers-instalador
+          path: instaladores/testers/*.exe
           if-no-files-found: error

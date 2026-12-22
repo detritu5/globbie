@@ -7,6 +7,11 @@ edition = "2021"
 name = "globbie_app_lib"
 crate-type = ["rlib"]
 
+[features]
+# Versión para testers: solo lee el móvil (pasos 1 a 3). Se compila con
+# `tauri build --config src-tauri/tauri.testers.conf.json --features testers`.
+testers = ["globbie-core/testers"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

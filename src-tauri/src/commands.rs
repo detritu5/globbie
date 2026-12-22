@@ -19,6 +19,7 @@ use globbie_core::debloat::{
     PromptState, StopReason,
 };
 use globbie_core::device::{connection_state, ConnectionState};
+use globbie_core::edition::Edition;
 use globbie_core::install_apps::{
     self as inst, plan_install, AppSource, DroppedOutcome, InstallCheck, InstallOutcome,
     InstallPlan, InstallProgress as AppInstallProgress, InstallResult, KeyboardChoice,
@@ -242,6 +243,13 @@ fn current_state(st: &AppState) -> Result<ConnectionState, String> {
 }
 
 // ---- Comandos ---------------------------------------------------------------------
+
+/// Edición de este programa. En la de testers la interfaz solo enseña los pasos 1 a 3; el núcleo
+/// ya rechaza por su cuenta toda orden que cambie el móvil.
+#[tauri::command]
+pub fn app_edition() -> Edition {
+    Edition::CURRENT
+}
 
 #[tauri::command]
 pub async fn get_settings(app: AppHandle) -> Result<AppSettings, String> {
