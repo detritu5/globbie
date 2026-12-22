@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-ywqm6c`.
+- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-x0ui6z`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -20,7 +20,7 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-windows-app-design.md`
 → `profiles/README.md` (qué hace cada acción y cómo se deshace).
 
-## 2. Estado de ramas y PR (21 dic 2026)
+## 2. Estado de ramas y PR (22 dic 2026)
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
@@ -33,14 +33,17 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #10 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | Tras la prueba del Vivo: la limpieza no reintenta las apps protegidas conocidas y el informe lee cada ajuste una vez |
 | #9 | `claude/project-thread-cqp9jo` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic) | `AGENTS.md` alineado con este archivo y una prueba de la capa 3 |
 | #11 | `antigravity/bloque4-filtros-instalar-y-capturas` (incluye las ramas de los bloques 1A, 1B, 2 y 3) | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en un móvil | Bloques 1A–4: filtros en Limpieza, Historial e Instalar apps, aviso al cambiar de móvil, batería y progreso real, modo tester, post-OTA, resumen legible y guía `docs/capturas/README.md` |
-| #12 | `claude/project-thread-irhnia` | rama de la PR 1 | Abierta, en revisión de Detri | Capturas nuevas del README y arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
-| #13 | `claude/project-thread-fbedtk` | rama de la PR 12 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 12, cambiar su base a la rama de la PR 1 | Deslizador Mantener / Quitar (paso 6) e Instalar / No instalar (paso 4), y etiquetas que dicen lo que va a pasar con cada app |
-| #14 | `claude/project-thread-ywqm6c` | rama de la PR 13 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 13, cambiar su base a la rama de la PR 1 | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
-| #15 | `claude/project-thread-hrjizg` | rama de la PR 13 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 13, cambiar su base | Etiquetas de seguridad de UAD-ng en Limpieza, como las de Canta |
-| #16 | `claude/project-thread-7fn8n3` | rama de la PR 13 (como la 14 y la 15) | Abierta, pendiente de probar en el Vivo | Paso 7: además de los 4 ajustes básicos, permiso de avisos, pantalla completa, alarmas exactas, conservar permisos y datos en segundo plano, solo los que la app use |
+| #12 | `claude/project-thread-irhnia` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Capturas nuevas del README y arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
+| #13 | `claude/project-thread-fbedtk` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar por Detri | Deslizador Mantener / Quitar (paso 6) e Instalar / No instalar (paso 4), y etiquetas que dicen lo que va a pasar con cada app |
+| #14 | `claude/project-thread-ywqm6c` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar por Detri | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
+| #15 | `claude/project-thread-hrjizg` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar por Detri | Etiquetas de seguridad de UAD-ng en Limpieza, como las de Canta |
+| #16 | `claude/project-thread-7fn8n3` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); sin probar en el Vivo | Paso 7: además de los 4 ajustes básicos, permiso de avisos, pantalla completa, alarmas exactas, conservar permisos y datos en segundo plano, solo los que la app use |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
+- 22 dic: las PR 12, 13, 14, 15 y 16 se fusionaron en ese orden en la rama de la PR 1, como pidió
+  Detri. La 15 y la 16 entraron por la PR 17, que resuelve el choque de este archivo. Juntas pasan
+  las pruebas (450 del núcleo y 291 de la interfaz).
 - Las PR 4, 5 y 6 se fusionaron primero. Juntas pasan las
   pruebas (412 del núcleo y 237 de la interfaz). Sus ramas ya no se usan.
 - Ramas viejas ya fusionadas en la de la PR 1, no usar: `claude/project-thread-qjl7hg` (PR 2,
@@ -79,7 +82,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
    anonimizado ya está hecho. El instalador lo manda Detri a mano (artefacto `Globbie-instalador`
    de la CI de la rama de la PR 1, caduca a los 90 días); nada de Drive ni repos públicos. PR 7
    fusionada el 21 dic: falta repartirlo.
-2. **Pruebas de Detri con móviles reales:** PR 10 y 11 en el Vivo (hito 3 ya probado el 21 dic);
+2. **Pruebas de Detri con móviles reales:** PR 10 a 16 en el Vivo (hito 3 ya probado el 21 dic);
    PR 4 (Ajustes); cambios del 16-18 dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
 3. **Con copias de testers de Honor u OPPO:** confirmar `models` y `rom_pattern`, si guardan los 3
@@ -162,6 +165,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Claude | `claude/project-thread-x0ui6z` | Fusionadas las PR 12 a 16 en la rama de la PR 1 (decisión de Detri). Solo chocaba este archivo; sin cambios de código propios | Prueba de Detri con el instalador de la rama de la PR 1 |
 | 2026-12-22 | Claude | `claude/project-thread-ywqm6c` | Tema «Recreativa» en Ajustes: variables y piezas propias en `theme.css`, letras Jersey 10 y VT323, valor `recreativa` en `settings.rs`. `theme.test.ts` exige que todos los temas definan las mismas variables y mide el contraste del nuevo | Prueba de Detri en Windows. `docs/capturas/ajustes.png` sigue siendo la anterior, sin el cuarto tema |
 | 2026-12-22 | Claude | `claude/project-thread-hrjizg` | Limpieza: etiquetas Recomendada / Avanzada / Experta / No segura / App normal (no es del sistema y UAD-ng no la conoce) / Sin clasificar / Sistema y leyenda. Salen de la lista de UAD-ng (GPL-3): **no se copia al repo ni al instalador**, `crates/globbie-core/src/safety_labels.rs` la descarga al PC del usuario y la guarda 24 h en `uad_labels.json`. Solo informan: ni el plan ni el verificador las miran | Prueba y revisión de Detri |
 | 2026-12-22 | Claude | `claude/project-thread-7fn8n3` | Paso 7 ampliado con cinco ajustes extra por app (idea de gemini-origin-os, código propio). Los extra no cierran la puerta ni bloquean el informe si la ROM los rechaza; todos con historial y restaurar | Probar en el Vivo cuáles guarda OriginOS 7 |
