@@ -623,7 +623,7 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 [data-theme="recreativa"] button.primary:not(:disabled):active { transform: translateY(4px);
   box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.4), 0 1px 0 #7a5a00; }
 [data-theme="recreativa"] .plan-row { border-top-style: dashed; }
-[data-theme="recreativa"] :is(.tag, .badge, .slide-dots .dot, .progress, .choice-switch input) { border-radius: 0; }
+[data-theme="recreativa"] :is(.tag, .badge, .safety-badge, .slide-dots .dot, .progress, .choice-switch input) { border-radius: 0; }
 [data-theme="recreativa"] .choice-switch input::before { border-radius: 0; }
 [data-theme="recreativa"] ::placeholder { color: var(--muted); opacity: 1; }
 /* Barra de energía por bloques. */
