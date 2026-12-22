@@ -366,6 +366,7 @@ export default function Notifications() {
                         <strong>{name}</strong>
                       </label>
                       <p className="muted">{t("notif.what")}</p>
+                      {r.done && <p>{t("notif.already_rest")}</p>}
                       {level !== "novato" && (
                         <dl className="plan-tech">
                           <dd>

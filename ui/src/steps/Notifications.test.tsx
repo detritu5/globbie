@@ -61,7 +61,9 @@ test("las apps salen marcadas según el plan y se aplican solo las marcadas", as
   setup("novato");
   expect(await screen.findByRole("checkbox", { name: "Blindar WhatsApp" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Blindar com.rosan.installer.x.revived" })).not.toBeChecked();
-  expect(screen.getByText("Ya estaba en la lista")).toBeInTheDocument();
+  expect(screen.getByText("Ya sin ahorro de batería")).toBeInTheDocument();
+  // La etiqueta solo habla de la batería: la fila dice que aún falta revisar los permisos.
+  expect(screen.getAllByText(/Falta comprobar sus permisos para avisarte/)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Blindar 2 apps" }));
   await waitFor(() =>
     expect(api.applyNotifications).toHaveBeenCalledWith(["com.whatsapp", "org.telegram.messenger"]),
