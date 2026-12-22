@@ -18,6 +18,7 @@ use crate::adb::{
     parse_getprop, parse_package_list, parse_package_paths, parse_settings_list, Adb, AdbError,
     PackageState,
 };
+use crate::edition::Edition;
 use crate::profiles::{match_profile, MatchResult, Namespace, Profile};
 use crate::session::{SessionDir, SessionStore};
 
@@ -214,10 +215,18 @@ impl Snapshot {
     }
 
     pub fn summary(&self, profiles: &[Profile]) -> SnapshotSummary {
+        self.summary_in(profiles, Edition::CURRENT)
+    }
+
+    /// Resumen para una edición concreta. En la de testers `writes_allowed` es siempre `false`:
+    /// la copia nunca ofrece seguir al paso 4.
+    pub fn summary_in(&self, profiles: &[Profile], edition: Edition) -> SnapshotSummary {
         let profile = self.profile_of(profiles);
         let supported = matches!(self.profile_match, MatchResult::Supported { .. });
         SnapshotSummary {
-            writes_allowed: supported && profile.is_some_and(Profile::allows_writes),
+            writes_allowed: edition.allows_writes()
+                && supported
+                && profile.is_some_and(Profile::allows_writes),
             installer_step: profile.is_some_and(Profile::has_installer_step),
             serial: self.serial.clone(),
             brand: self.device.brand.clone(),
@@ -1363,6 +1372,28 @@ mod tests {
             reason: "Android 15".into(),
         };
         assert!(!unsupported.summary(&profiles()).writes_allowed);
+    }
+
+    #[test]
+    fn testers_edition_summary_never_allows_writes() {
+        let all = profiles();
+        let principal = a57_snapshot().summary_in(&all, Edition::Principal);
+        assert!(principal.writes_allowed);
+        let testers = a57_snapshot().summary_in(&all, Edition::Testers);
+        assert!(!testers.writes_allowed);
+        // El resto de la ficha es igual: el tester ve los mismos datos del móvil.
+        assert_eq!(
+            SnapshotSummary {
+                writes_allowed: true,
+                ..testers
+            },
+            principal
+        );
+        // `summary` usa la edición con la que se compiló.
+        assert_eq!(
+            a57_snapshot().summary(&all),
+            a57_snapshot().summary_in(&all, Edition::CURRENT)
+        );
     }
 
     #[test]
