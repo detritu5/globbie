@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import type { Removal } from "../api";
 import { t } from "../i18n/t";
 
-export type BadgeKind = Removal | "system" | "unlisted";
+export type BadgeKind = Removal | "regular" | "system" | "unlisted";
 
-const KINDS: BadgeKind[] = ["recommended", "advanced", "expert", "unsafe", "unlisted", "system"];
+const KINDS: BadgeKind[] = ["recommended", "advanced", "expert", "unsafe", "regular", "unlisted", "system"];
 
 /** Dibujo de cada etiqueta: el nivel no se distingue solo por el color. */
 const ICONS: Record<BadgeKind, ReactNode> = {
@@ -18,6 +18,7 @@ const ICONS: Record<BadgeKind, ReactNode> = {
   expert: <path d="M8 2 14.5 13.5h-13ZM8 6.5v3.2M8 11.6v.2" />,
   unsafe: <path d="m4 4 8 8M12 4l-8 8" />,
   unlisted: <path d="M5.5 6a2.5 2.5 0 1 1 3.6 2.2C8.3 8.7 8 9 8 10M8 12.4v.2" />,
+  regular: <path d="M2.5 2.5h4v4h-4ZM9.5 2.5h4v4h-4ZM2.5 9.5h4v4h-4ZM9.5 9.5h4v4h-4Z" />,
   system: <path d="M4.5 1.5h7v13h-7ZM7.3 12.2h1.4" />,
 };
 

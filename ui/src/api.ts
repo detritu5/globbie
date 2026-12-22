@@ -149,8 +149,8 @@ export interface PlanItem {
   status: ItemStatus;
   command: string;
   undo: string;
-  /** Viene en el sistema del móvil. */
-  system: boolean;
+  /** Viene en el sistema del móvil; `null` si no se sabe. */
+  system: boolean | null;
 }
 
 /** Nivel de UAD-ng, de menos a más arriesgado. */

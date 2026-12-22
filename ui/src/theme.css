@@ -359,6 +359,7 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .safety-badge.expert { background: #d7141f; color: #ffffff; }
 .safety-badge.unsafe { background: #a311b8; color: #ffffff; }
 .safety-badge.system { background: #4a4f5c; color: #ffffff; }
+.safety-badge.regular { background: #cfe3ff; color: #10243f; }
 .safety-badge.unlisted { border: 1px dashed var(--muted); color: var(--muted); }
 .safety-legend summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .safety-legend dl { margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; }

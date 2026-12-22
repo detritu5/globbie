@@ -647,10 +647,12 @@
   "safety.expert_hint": "It can break important features. It shouldn't stop the phone from starting, but nobody can guarantee it.",
   "safety.unsafe": "Unsafe",
   "safety.unsafe_hint": "It can break vital parts of the system and leave the phone unable to start.",
+  "safety.regular": "Regular app",
+  "safety.regular_hint": "Not part of the system: an ordinary app that came preinstalled or was added later. The community list doesn't know it, so check whether you use it before removing it.",
   "safety.unlisted": "Unclassified",
-  "safety.unlisted_hint": "The community list doesn't know it. That doesn't mean it is dangerous, nor that it is safe.",
+  "safety.unlisted_hint": "It is part of the system, or that could not be read, and the community list doesn't know it. That doesn't mean it is dangerous, nor that it is safe.",
   "safety.system": "System",
   "safety.system_hint": "It came with the phone, as part of the system.",
-  "safety.source": "They are rated by the Universal Android Debloater (UAD-ng) community, the same list Canta uses. They are only guidance: Globbie never touches the apps it protects, even if that list says they are fine.",
+  "safety.source": "Recommended, Advanced, Expert and Unsafe come from the Universal Android Debloater (UAD-ng) community, the same list Canta uses. “Regular app” and “System” are read from the phone. They are only guidance: Globbie never touches the apps it protects, even if that list says they are fine.",
   "safety.unavailable": "The safety labels could not be downloaded. You can go on without them: Globbie's protections work just the same."
 }

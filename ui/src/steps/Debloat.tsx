@@ -109,7 +109,7 @@ function Row({
         <strong>{name}</strong>
         {(safety.kind === "ready" || it.system) && (
           <div className="safety-badges">
-            {safety.kind === "ready" && <SafetyBadge kind={safety.labels[it.package] ?? "unlisted"} />}
+            {safety.kind === "ready" && <SafetyBadge kind={safety.labels[it.package] ?? (it.system === false ? "regular" : "unlisted")} />}
             {it.system && <SafetyBadge kind="system" />}
           </div>
         )}

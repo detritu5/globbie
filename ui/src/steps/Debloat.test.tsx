@@ -1031,7 +1031,7 @@ test("con el filtro «Para quitar», mantener una app la saca de la lista y baja
 test("cada app lleva su etiqueta de UAD-ng y no cambia lo que se va a quitar", async () => {
   vi.mocked(api.debloatPlan).mockResolvedValue({
     ...plan,
-    items: plan.items.map((it) => (it.name === "Bixby" ? { ...it, system: false } : it)),
+    items: plan.items.map((it) => (it.name === "Bixby" ? { ...it, system: null } : it)),
   });
   vi.mocked(api.safetyLabels).mockResolvedValue({
     available: true,
@@ -1057,6 +1057,28 @@ test("cada app lleva su etiqueta de UAD-ng y no cambia lo que se va a quitar", a
   expect(screen.getByRole("switch", { name: "Quitar Bixby" })).not.toBeChecked();
   expect(screen.getByRole("button", { name: "Quitar 3 apps" })).toBeEnabled();
   expect(screen.getByText("¿Qué significan las etiquetas?")).toBeInTheDocument();
+});
+
+test("una app que UAD-ng no conoce y no es del sistema sale como «App normal»", async () => {
+  vi.mocked(api.debloatPlan).mockResolvedValue({
+    ...plan,
+    items: plan.items.map((it) =>
+      ["Bixby", "Facebook App Manager"].includes(it.name ?? "") ? { ...it, system: false } : it,
+    ),
+  });
+  vi.mocked(api.safetyLabels).mockResolvedValue({
+    available: true,
+    labels: { "com.facebook.appmanager": "expert" },
+  });
+  setup("intermedio");
+  expect(await screen.findByText("Facebook App Manager")).toBeInTheDocument();
+  await waitFor(() => expect(within(rowOf("Bixby")).getByText("App normal")).toBeInTheDocument());
+  expect(within(rowOf("Bixby")).queryByText("Sin clasificar")).not.toBeInTheDocument();
+  // El nivel de la comunidad manda, aunque no sea del sistema.
+  expect(within(rowOf("Facebook App Manager")).getByText("Experta")).toBeInTheDocument();
+  expect(within(rowOf("Facebook App Manager")).queryByText("App normal")).not.toBeInTheDocument();
+  // Una del sistema que no está en la lista sigue sin clasificar.
+  expect(within(rowOf("Consejos")).getByText("Sin clasificar")).toBeInTheDocument();
 });
 
 test("mientras llegan las etiquetas la lista ya se puede usar, sin decir «Sin clasificar»", async () => {
