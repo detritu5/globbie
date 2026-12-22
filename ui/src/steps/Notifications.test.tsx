@@ -109,7 +109,7 @@ test("intermedio elige apps de las listas de usuario y sistema y se envían con 
   expect(names).toEqual(["Añadir Signal", "Añadir com.ejemplo.app", "Añadir com.ejemplo.banco"]);
   fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.ejemplo.app" }));
   fireEvent.click(system);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.android.mms" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir Mensajes" }));
 
   const added = screen.getByRole("list", { name: "Apps que has añadido" });
   expect(within(added).getByText("adb shell dumpsys deviceidle whitelist +com.android.mms")).toBeInTheDocument();

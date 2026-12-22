@@ -1,3 +1,5 @@
+import { t } from "../i18n/t";
+
 /**
  * Nombre de apps muy usadas, por su paquete. ADB no da el nombre visible de una app, solo el del
  * paquete, y con algunos («org.thoughtcrime.securesms» es Signal) no hay quien la reconozca.
@@ -61,8 +63,29 @@ const APP_NAMES: Record<string, string> = {
   "ch.protonmail.android": "Proton Mail",
 };
 
+/** Apps que vienen con el móvil (Android, Vivo y Samsung): su nombre cambia con el idioma. */
+const SYSTEM_NAMES: Record<string, string> = {
+  "com.android.mms": "messages",
+  "com.samsung.android.messaging": "messages",
+  "com.android.contacts": "contacts",
+  "com.samsung.android.app.contacts": "contacts",
+  "com.samsung.android.dialer": "phone",
+  "com.bbk.calendar": "calendar",
+  "com.samsung.android.calendar": "calendar",
+  "com.android.BBKClock": "clock",
+  "com.sec.android.app.clockpackage": "clock",
+  "com.vivo.email": "email",
+  "com.samsung.android.email.provider": "email",
+  "com.vivo.weather": "weather",
+  "com.vivo.gallery": "gallery",
+  "com.sec.android.gallery3d": "gallery",
+  "com.android.camera": "camera",
+  "com.sec.android.app.camera": "camera",
+};
+
 /** Nombre para enseñar: el que da Globbie, el de esta lista o, si no se conoce, el paquete. */
 export function appName(pkg: string, name?: string | null): string {
   if (name && name !== pkg) return name;
+  if (Object.hasOwn(SYSTEM_NAMES, pkg)) return t(`appname.${SYSTEM_NAMES[pkg]}`);
   return Object.hasOwn(APP_NAMES, pkg) ? APP_NAMES[pkg] : pkg;
 }
