@@ -58,7 +58,7 @@ test("el informe solo dice que se puede reiniciar con PASS_READY_TO_REBOOT", asy
   expect(screen.getByText("1 app desactivada")).toBeInTheDocument();
   expect(screen.getByText("2 cambios restaurados")).toBeInTheDocument();
   expect(screen.getByText("Protegidos por el sistema")).toBeInTheDocument();
-  expect(screen.getByText("One UI no deja quitar estas apps sin root; se quedan como estaban.")).toBeInTheDocument();
+  expect(screen.getByText("El móvil no deja quitar estas apps sin root; se quedan como estaban.")).toBeInTheDocument();
   expect(screen.getByText("com.samsung.android.app.spage")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar los registros" })).toBeInTheDocument();
 });

@@ -939,7 +939,7 @@ test("el buscador y los filtros de Limpieza filtran sin perder la selección", a
   // Sin coincidencias muestra aviso y botón de limpiar filtro.
   fireEvent.change(search, { target: { value: "inexistente-xyz" } });
   expect(screen.getByText("Ninguna app coincide con ese filtro.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtro" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Limpiar filtro" })[0]);
   expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
 
   // Filtro «Bloqueadas» deja solo las bloqueadas.
@@ -950,4 +950,33 @@ test("el buscador y los filtros de Limpieza filtran sin perder la selección", a
   // Al volver a «Todas», el contador de seleccionadas sigue intacto.
   fireEvent.click(screen.getByRole("button", { name: "Todas" }));
   expect(screen.getByRole("button", { name: "Aplicar 3 cambios" })).toBeInTheDocument();
+});
+
+test("con apps marcadas ocultas por el filtro Limpieza avisa antes de aplicar y al confirmar", async () => {
+  setup("intermedio");
+  await screen.findByText("Facebook App Manager");
+  expect(screen.queryByText(/ocultas? por el filtro/)).not.toBeInTheDocument();
+
+  // Buscar «consejos» esconde las otras dos marcadas, que se quitarían igual.
+  const search = screen.getByRole("searchbox", { name: "Buscar en la lista de limpieza" });
+  fireEvent.change(search, { target: { value: "consejos" } });
+  expect(screen.getByText("2 apps marcadas ocultas por el filtro: también se quitarán")).toBeInTheDocument();
+
+  // El aviso sigue a la vista en la confirmación.
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar 3 cambios" }));
+  const warn = screen.getByText("2 apps marcadas ocultas por el filtro: también se quitarán").closest("div")!;
+
+  // Limpiar el filtro devuelve las filas, con la selección intacta, y quita el aviso.
+  fireEvent.click(within(warn).getByRole("button", { name: "Limpiar filtro" }));
+  expect(screen.queryByText(/ocultas? por el filtro/)).not.toBeInTheDocument();
+  expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
+  expect(search).toHaveValue("");
+});
+
+test("si el filtro solo oculta apps sin marcar, Limpieza no avisa", async () => {
+  setup("intermedio");
+  await screen.findByText("Facebook App Manager");
+  fireEvent.click(screen.getByRole("button", { name: "Para quitar" }));
+  expect(screen.queryByText("Bixby")).not.toBeInTheDocument();
+  expect(screen.queryByText(/ocultas? por el filtro/)).not.toBeInTheDocument();
 });

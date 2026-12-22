@@ -518,6 +518,14 @@ export default function InstallApps() {
     : ids.length > 0
       ? plural("install.button_count", ids.length)
       : t("install.button");
+  // El aviso de CallVault y su casilla van con las grabadoras; si el filtro las esconde, junto al
+  // botón de instalar, que sin aceptar queda bloqueado.
+  const callVaultAck = isCallVault && (
+    <label className="toggle">
+      <input type="checkbox" checked={ack} onChange={() => setAck(!ack)} />
+      {t("install.ack")}
+    </label>
+  );
   const installControls = (
     <>
       {hiddenSelected > 0 && (
@@ -527,6 +535,13 @@ export default function InstallApps() {
             {t("install.filter_clear")}
           </button>
         </div>
+      )}
+      {isCallVault && visibleRecorders.length === 0 && (
+        <fieldset disabled={busy}>
+          <legend>{chosenRecorder?.name}</legend>
+          {chosenRecorder?.warning && <p className="blocked-msg">{chosenRecorder.warning}</p>}
+          {callVaultAck}
+        </fieldset>
       )}
       <p className="muted">{t("install.notice")}</p>
       <button type="button" className="primary" disabled={!canInstall} onClick={() => void install()}>
@@ -678,12 +693,7 @@ export default function InstallApps() {
                 </label>
               ))}
               {chosenRecorder?.warning && <p className="blocked-msg">{chosenRecorder.warning}</p>}
-              {isCallVault && (
-                <label className="toggle">
-                  <input type="checkbox" checked={ack} onChange={() => setAck(!ack)} />
-                  {t("install.ack")}
-                </label>
-              )}
+              {callVaultAck}
               {chosenRecorder && results[chosenRecorder.id] && <p className="muted">{results[chosenRecorder.id].message}</p>}
             </fieldset>
           )}

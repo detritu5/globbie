@@ -596,3 +596,22 @@ test("con apps marcadas ocultas por el filtro muestra el aviso, el botón indica
   expect(screen.getByText("Shevery")).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Shevery" })).toBeChecked();
 });
+
+test("si el filtro oculta CallVault, su aviso y su casilla siguen junto al botón de instalar", async () => {
+  setup("avanzado");
+  fireEvent.click(await screen.findByRole("radio", { name: "CallVault" }));
+  expect(screen.getAllByRole("checkbox", { name: /Entiendo y acepto/ })).toHaveLength(1);
+
+  const search = screen.getByRole("searchbox", { name: "Buscar en las apps para instalar" });
+  fireEvent.change(search, { target: { value: "shevery" } });
+  expect(screen.queryByRole("radio", { name: "CallVault" })).not.toBeInTheDocument();
+  expect(screen.getByText(/Es una versión modificada/)).toBeInTheDocument();
+  const install = screen.getByRole("button", { name: "Instalar 3 apps" });
+  expect(install).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Entiendo y acepto/ }));
+  expect(install).toBeEnabled();
+
+  // Al quitar el filtro la casilla vuelve a su sitio, sin duplicarse y ya aceptada.
+  fireEvent.change(search, { target: { value: "" } });
+  expect(screen.getByRole("checkbox", { name: /Entiendo y acepto/ })).toBeChecked();
+});

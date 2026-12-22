@@ -337,3 +337,26 @@ test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece
   fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza tras OTA" }));
   expect(useStore.getState().step).toBe("debloat");
 });
+
+test("si solo se reactivaron apps no dice que hubo una actualización del sistema", async () => {
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: null,
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: ["com.vivo.appstore", "com.vivo.browser"],
+    },
+  });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+  expect(await screen.findByText("Hay apps que se han vuelto a activar")).toBeInTheDocument();
+  expect(screen.queryByText(/OTA/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza" }));
+  expect(useStore.getState().step).toBe("debloat");
+});

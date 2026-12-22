@@ -327,7 +327,7 @@ export default function Backup() {
             phase.diff &&
             (phase.diff.build_changed || phase.diff.enabled.length > 0) && (
               <section className="tier-card ota-card">
-                <h3>{t("backup.ota_title")}</h3>
+                <h3>{t(phase.diff.build_changed ? "backup.ota_title" : "backup.reenabled_title")}</h3>
                 <p>
                   {phase.diff.build_changed && phase.diff.enabled.length > 0
                     ? t("backup.ota_build_and_apps", { n: phase.diff.enabled.length })
@@ -345,7 +345,7 @@ export default function Backup() {
                     st.openStep("debloat");
                   }}
                 >
-                  {t("backup.ota_action")}
+                  {t(phase.diff.build_changed ? "backup.ota_action" : "backup.reenabled_action")}
                 </button>
               </section>
             )}

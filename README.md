@@ -54,9 +54,9 @@ Todo va en un asistente paso a paso pensado para quien nunca ha usado ADB, con g
 |:---:|:---:|:---:|
 | Conectar el móvil | Instalar apps | Limpieza |
 | <img width="256" src="docs/capturas/ajustes.png"> | <img width="256" src="docs/capturas/informe.png"> | <img width="256" src="docs/capturas/historial.png"> |
-| Ajustes en el móvil | Informe final | Restaurar e historial |
+| Ajustes de la app | Informe final | Restaurar e historial |
 
-Las ilustraciones de las guías son dibujos propios de cada marca, no capturas reales del móvil. Las capturas se hicieron con los datos de la copia real del Vivo X500 Pro Max.
+Las ilustraciones de las guías son dibujos propios de cada marca, no capturas reales del móvil. Las capturas usan la copia real anonimizada del Vivo X500 Pro Max; el historial y el informe son un ejemplo simulado.
 
 ### Móviles compatibles
 
