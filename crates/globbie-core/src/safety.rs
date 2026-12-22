@@ -290,6 +290,32 @@ pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(),
                 Err(Rejection::SettingNotInProfile)
             }
         }
+        // Solo del paso 7. La hibernación se evita con `ignore`; `allow` haría lo contrario.
+        Tweak::NotificationPermission { package }
+        | Tweak::BackgroundData { package, .. }
+        | Tweak::AppOp {
+            package,
+            op: AppOp::UseFullScreenIntent | AppOp::ScheduleExactAlarm,
+            mode: AppOpMode::Allow,
+        }
+        | Tweak::AppOp {
+            package,
+            op: AppOp::AutoRevokePermissionsIfUnused,
+            mode: AppOpMode::Ignore,
+        } => {
+            if step != StepId::Notifications {
+                return Err(Rejection::NotAllowedHere);
+            }
+            if usable_now(ctx.current, package) {
+                Ok(())
+            } else {
+                Err(Rejection::NotInstalled)
+            }
+        }
+        Tweak::AppOp {
+            op: AppOp::AutoRevokePermissionsIfUnused,
+            ..
+        } => Err(Rejection::NotAllowedHere),
         Tweak::DozeAllow { package }
         | Tweak::AppOp {
             package,
@@ -310,7 +336,9 @@ pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(),
             op,
             mode: AppOpMode::Ignore,
         } => {
-            if step != StepId::Debloat || *op == AppOp::WakeLock {
+            if step != StepId::Debloat
+                || !matches!(op, AppOp::RunInBackground | AppOp::RunAnyInBackground)
+            {
                 return Err(Rejection::NotAllowedHere);
             }
             if ctx.profile.all_untouchable().contains(package.as_str()) {
@@ -934,6 +962,57 @@ mod tests {
             precheck_tweak(&f.ctx(), &Tweak::Firewall, StepId::InstallerBypass),
             Err(Rejection::NotAllowedHere)
         );
+    }
+
+    #[test]
+    fn tweak_extras_only_in_step_7() {
+        let f = Fixture::x500();
+        // Los extra del paso 7 solo valen en el paso 7 y para apps activas.
+        let installed = "com.rosan.installer.x.revived";
+        let extras = |p: &str| {
+            [
+                Tweak::NotificationPermission { package: p.into() },
+                Tweak::BackgroundData {
+                    package: p.into(),
+                    uid: 10500,
+                },
+                appop(p, AppOp::UseFullScreenIntent, AppOpMode::Allow),
+                appop(p, AppOp::ScheduleExactAlarm, AppOpMode::Allow),
+                appop(p, AppOp::AutoRevokePermissionsIfUnused, AppOpMode::Ignore),
+            ]
+        };
+        for t in extras(installed) {
+            assert_eq!(
+                precheck_tweak(&f.ctx(), &t, StepId::Notifications),
+                Ok(()),
+                "{t:?}"
+            );
+            for step in [StepId::InstallerBypass, StepId::Debloat] {
+                assert_eq!(
+                    precheck_tweak(&f.ctx(), &t, step),
+                    Err(Rejection::NotAllowedHere),
+                    "{t:?}"
+                );
+            }
+        }
+        for t in extras("com.example.nada") {
+            assert_eq!(
+                precheck_tweak(&f.ctx(), &t, StepId::Notifications),
+                Err(Rejection::NotInstalled)
+            );
+        }
+        // `allow` haría lo contrario, y en la limpieza no se usan estas operaciones.
+        for (op, mode) in [
+            (AppOp::AutoRevokePermissionsIfUnused, AppOpMode::Allow),
+            (AppOp::UseFullScreenIntent, AppOpMode::Ignore),
+        ] {
+            for step in [StepId::Notifications, StepId::Debloat] {
+                assert_eq!(
+                    precheck_tweak(&f.ctx(), &appop(installed, op, mode), step),
+                    Err(Rejection::NotAllowedHere)
+                );
+            }
+        }
     }
 
     #[test]

@@ -13,25 +13,37 @@ pub enum AppOp {
     RunInBackground,
     RunAnyInBackground,
     WakeLock,
+    /// Avisos a pantalla completa (llamadas y alarmas).
+    UseFullScreenIntent,
+    /// Alarmas a la hora exacta.
+    ScheduleExactAlarm,
+    /// En `ignore`, Android no hiberna la app ni le retira permisos por falta de uso.
+    AutoRevokePermissionsIfUnused,
 }
 
 impl AppOp {
+    const ALL: [AppOp; 6] = [
+        Self::RunInBackground,
+        Self::RunAnyInBackground,
+        Self::WakeLock,
+        Self::UseFullScreenIntent,
+        Self::ScheduleExactAlarm,
+        Self::AutoRevokePermissionsIfUnused,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::RunInBackground => "RUN_IN_BACKGROUND",
             Self::RunAnyInBackground => "RUN_ANY_IN_BACKGROUND",
             Self::WakeLock => "WAKE_LOCK",
+            Self::UseFullScreenIntent => "USE_FULL_SCREEN_INTENT",
+            Self::ScheduleExactAlarm => "SCHEDULE_EXACT_ALARM",
+            Self::AutoRevokePermissionsIfUnused => "AUTO_REVOKE_PERMISSIONS_IF_UNUSED",
         }
     }
 
     pub fn parse(s: &str) -> Option<AppOp> {
-        [
-            Self::RunInBackground,
-            Self::RunAnyInBackground,
-            Self::WakeLock,
-        ]
-        .into_iter()
-        .find(|o| o.as_str() == s)
+        Self::ALL.into_iter().find(|o| o.as_str() == s)
     }
 }
 
@@ -61,6 +73,29 @@ impl AppOpMode {
             .find(|m| m.as_str() == s)
     }
 }
+
+/// UID de una app normal en el usuario 0. Por debajo están los del sistema.
+pub const APP_UIDS: std::ops::RangeInclusive<u32> = 10_000..=19_999;
+
+/// Lista de Android con las apps que pueden (o no) usar datos móviles en segundo plano cuando
+/// está activo el ahorro de datos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataList {
+    Allowed,
+    Denied,
+}
+
+impl DataList {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Allowed => "restrict-background-whitelist",
+            Self::Denied => "restrict-background-blacklist",
+        }
+    }
+}
+
+pub const POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
 
 /// Las únicas escrituras permitidas en el móvil.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +136,17 @@ pub enum WriteCommand {
         package: String,
         op: AppOp,
         mode: AppOpMode,
+    },
+    /// Concede o retira el permiso de mostrar avisos (el único permiso que Globbie cambia).
+    NotificationPermission {
+        package: String,
+        granted: bool,
+    },
+    /// Pone o quita el UID de una app en una de las listas del ahorro de datos.
+    BackgroundData {
+        uid: u32,
+        list: DataList,
+        add: bool,
     },
     ImeEnable {
         id: String,
@@ -203,6 +249,7 @@ impl WriteCommand {
             | Self::ForceStop { package }
             | Self::UninstallPrompt { package }
             | Self::PackageNetworking { package, .. }
+            | Self::NotificationPermission { package, .. }
             | Self::OpenMarket { package } => Some(package),
             Self::ImeEnable { id } | Self::ImeDisable { id } | Self::ImeSet { id } => {
                 Some(id.split_once('/').map_or(id.as_str(), |(p, _)| p))
@@ -210,6 +257,7 @@ impl WriteCommand {
             Self::OpenSettings { package, .. } => package.as_deref(),
             Self::SettingsPut { .. }
             | Self::SettingsDelete { .. }
+            | Self::BackgroundData { .. }
             | Self::FirewallChain3 { .. } => None,
         }
     }
@@ -237,6 +285,11 @@ impl WriteCommand {
                 }
             }
             Self::FirewallChain3 { .. } => {}
+            Self::BackgroundData { uid, .. } => {
+                if !APP_UIDS.contains(uid) {
+                    return bad("UID");
+                }
+            }
             Self::OpenSettings { action, package } => {
                 if !is_settings_action(action) {
                     return bad("acción");
@@ -302,6 +355,19 @@ impl WriteCommand {
                 v.extend([op.as_str().to_string(), mode.as_str().to_string()]);
                 v
             }
+            Self::NotificationPermission { package, granted } => {
+                let verb = if *granted { "grant" } else { "revoke" };
+                words(&["pm", verb, "--user", "0", package, POST_NOTIFICATIONS])
+            }
+            Self::BackgroundData { uid, list, add } => with(
+                &[
+                    "cmd",
+                    "netpolicy",
+                    if *add { "add" } else { "remove" },
+                    list.as_str(),
+                ],
+                uid.to_string(),
+            ),
             Self::ImeEnable { id } => with(&["ime", "enable"], format!("'{id}'")),
             Self::ImeDisable { id } => with(&["ime", "disable"], format!("'{id}'")),
             Self::ImeSet { id } => with(&["ime", "set"], format!("'{id}'")),
@@ -358,6 +424,42 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn notification_commands_have_exact_argv() {
+        let perm = |granted| WriteCommand::NotificationPermission {
+            package: "com.a.b".into(),
+            granted,
+        };
+        assert_eq!(
+            perm(true).display(),
+            "adb shell pm grant --user 0 com.a.b android.permission.POST_NOTIFICATIONS"
+        );
+        assert_eq!(
+            perm(false).display(),
+            "adb shell pm revoke --user 0 com.a.b android.permission.POST_NOTIFICATIONS"
+        );
+        let data = |uid, list, add| WriteCommand::BackgroundData { uid, list, add };
+        assert_eq!(
+            data(10425, DataList::Allowed, true).display(),
+            "adb shell cmd netpolicy add restrict-background-whitelist 10425"
+        );
+        assert_eq!(
+            data(10425, DataList::Denied, false).display(),
+            "adb shell cmd netpolicy remove restrict-background-blacklist 10425"
+        );
+        // Ni el sistema (1000) ni otros usuarios del móvil (clones, 666).
+        for uid in [0, 1000, 9999, 20000, 66610425] {
+            assert!(data(uid, DataList::Allowed, true).validate().is_err());
+        }
+        assert!(data(10425, DataList::Allowed, true).validate().is_ok());
+        assert!(WriteCommand::NotificationPermission {
+            package: "a;reboot".into(),
+            granted: true
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

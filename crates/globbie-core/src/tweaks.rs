@@ -2,11 +2,12 @@
 //! Cada ajuste se anota en el historial antes de hacerlo, pasa por el verificador, se comprueba
 //! leyendo el estado real del móvil y guarda el valor original al que volver.
 
+use std::collections::BTreeSet;
 use std::io;
 
 use serde::{Deserialize, Serialize};
 
-use crate::adb::{Adb, AdbError, AppOp, AppOpMode, WriteCommand};
+use crate::adb::{Adb, AdbError, AppOp, AppOpMode, DataList, WriteCommand, POST_NOTIFICATIONS};
 use crate::debloat::{check_batch, check_device, Progress, StopReason, BATCH_SIZE};
 use crate::journal::{Journal, TweakEntry, TweakStatus};
 use crate::profiles::Namespace;
@@ -44,6 +45,25 @@ pub enum Tweak {
     NetworkBlock {
         package: String,
     },
+    /// Conceder el permiso de mostrar avisos (Android 13 o superior).
+    NotificationPermission {
+        package: String,
+    },
+    /// Dejar que la app use datos en segundo plano aunque esté activo el ahorro de datos.
+    /// Android lo guarda por UID: si la app se reinstala, cambia y el ajuste desaparece.
+    BackgroundData {
+        package: String,
+        uid: u32,
+    },
+}
+
+/// Qué dice el ahorro de datos de una app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataPolicy {
+    Allowed,
+    Denied,
+    Unset,
 }
 
 /// Valor real leído del móvil, o el original guardado.
@@ -57,6 +77,8 @@ pub enum TweakState {
     DefaultIme { id: Option<String> },
     Firewall { enabled: bool },
     Network { blocked: bool },
+    Permission { granted: bool },
+    BackgroundData { policy: DataPolicy },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -95,6 +117,27 @@ impl Tweak {
             } => format!("Ajuste {}/{key} = {value}", ns_str(*namespace)),
             Tweak::DozeAllow { package } => {
                 format!("{package}: fuera del ahorro de batería (Doze)")
+            }
+            Tweak::AppOp {
+                package,
+                op: AppOp::UseFullScreenIntent,
+                mode: AppOpMode::Allow,
+            } => format!("{package}: avisos a pantalla completa (llamadas y alarmas)"),
+            Tweak::AppOp {
+                package,
+                op: AppOp::ScheduleExactAlarm,
+                mode: AppOpMode::Allow,
+            } => format!("{package}: alarmas a la hora exacta"),
+            Tweak::AppOp {
+                package,
+                op: AppOp::AutoRevokePermissionsIfUnused,
+                mode: AppOpMode::Ignore,
+            } => format!("{package}: no perder permisos por falta de uso"),
+            Tweak::NotificationPermission { package } => {
+                format!("{package}: permiso para mostrar avisos")
+            }
+            Tweak::BackgroundData { package, .. } => {
+                format!("{package}: datos en segundo plano con el ahorro de datos")
             }
             Tweak::AppOp { package, op, mode } => {
                 format!("{package}: permiso {} en «{}»", op.as_str(), mode.as_str())
@@ -135,6 +178,15 @@ impl Tweak {
                 package: package.clone(),
                 enabled: false,
             },
+            Tweak::NotificationPermission { package } => WriteCommand::NotificationPermission {
+                package: package.clone(),
+                granted: true,
+            },
+            Tweak::BackgroundData { uid, .. } => WriteCommand::BackgroundData {
+                uid: *uid,
+                list: DataList::Allowed,
+                add: true,
+            },
         }
     }
 
@@ -152,6 +204,10 @@ impl Tweak {
             },
             Tweak::Firewall => TweakState::Firewall { enabled: true },
             Tweak::NetworkBlock { .. } => TweakState::Network { blocked: true },
+            Tweak::NotificationPermission { .. } => TweakState::Permission { granted: true },
+            Tweak::BackgroundData { .. } => TweakState::BackgroundData {
+                policy: DataPolicy::Allowed,
+            },
         }
     }
 }
@@ -175,10 +231,11 @@ pub(crate) fn read_setting(adb: &Adb, ns: Namespace, key: &str) -> Result<Settin
 }
 
 /// Modo de `cmd appops get`: `RUN_IN_BACKGROUND: allow; time=…` → `allow`;
-/// `No operations.` → `default`.
+/// `No operations.` → `default`. La línea `Uid mode: …` (lo que se elige en Ajustes) no es el
+/// modo del paquete: la mira `parse_uid_mode`.
 fn parse_appop(out: &str, op: AppOp) -> Option<String> {
     let text = out.trim();
-    if text.starts_with("No operations") {
+    if text.lines().any(|l| l.starts_with("No operations")) {
         return Some("default".to_string());
     }
     let rest = text
@@ -186,6 +243,118 @@ fn parse_appop(out: &str, op: AppOp) -> Option<String> {
         .find_map(|l| l.trim().strip_prefix(op.as_str())?.strip_prefix(':'))?;
     let mode = rest.split(';').next()?.trim();
     (!mode.is_empty()).then(|| mode.to_string())
+}
+
+/// `Uid mode: SCHEDULE_EXACT_ALARM: allow` → `allow`. Es lo que el usuario eligió en Ajustes y
+/// manda sobre el modo del paquete.
+fn parse_uid_mode(out: &str, op: AppOp) -> Option<&str> {
+    out.lines()
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("Uid mode:")?
+                .trim()
+                .strip_prefix(op.as_str())?
+                .strip_prefix(':')
+        })
+        .and_then(|rest| rest.split(';').next())
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && *m != "default")
+}
+
+/// `true` si en Ajustes ya se eligió algo para este permiso especial: esa elección manda y
+/// Globbie no la cambia.
+pub(crate) fn chosen_in_settings(adb: &Adb, package: &str, op: AppOp) -> Result<bool, AdbError> {
+    let out = adb.shell_read(&["cmd", "appops", "get", package, op.as_str()])?;
+    Ok(parse_uid_mode(&out, op).is_some())
+}
+
+/// Lo que hace falta de `dumpsys package <pkg>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PackageInfo {
+    pub uid: u32,
+    /// Comparte identidad con otras apps (sus permisos no son solo suyos).
+    pub shared: bool,
+    /// Permisos que la app pide.
+    pub requested: BTreeSet<String>,
+    /// Permiso de avisos en el usuario 0: concedido, y si el sistema no deja cambiarlo.
+    pub notifications: Option<(bool, bool)>,
+}
+
+/// Bloque `Package [pkg]` de `dumpsys package`. `None` si el móvil no conoce el paquete.
+pub(crate) fn parse_package_info(out: &str, pkg: &str) -> Option<PackageInfo> {
+    let head = format!("Package [{pkg}]");
+    let mut uid = None;
+    let mut shared = false;
+    let mut requested = BTreeSet::new();
+    let mut notifications = None;
+    let (mut in_requested, mut user) = (false, None);
+    for line in out
+        .lines()
+        .skip_while(|l| !l.trim_start().starts_with(&head))
+        .skip(1)
+        // El bloque va con 4 espacios o más; menos es otro paquete u otra sección.
+        .take_while(|l| l.trim().is_empty() || l.starts_with("    "))
+    {
+        let text = line.trim();
+        let indent = line.len() - line.trim_start().len();
+        if indent == 4 {
+            in_requested = text == "requested permissions:";
+            if let Some(rest) = text.strip_prefix("User ") {
+                user = rest.split(':').next().and_then(|n| n.parse::<u32>().ok());
+            }
+            if let Some(id) = text
+                .strip_prefix("appId=")
+                .or_else(|| text.strip_prefix("userId="))
+            {
+                uid = id.split_whitespace().next().and_then(|n| n.parse().ok());
+            }
+            shared |= text.starts_with("sharedUser=");
+        } else if in_requested {
+            requested.extend(text.split(':').next().map(str::to_string));
+        } else if user == Some(0) {
+            if let Some(rest) = text
+                .strip_prefix(POST_NOTIFICATIONS)
+                .and_then(|r| r.strip_prefix(": granted="))
+            {
+                let fixed = ["SYSTEM_FIXED", "POLICY_FIXED"]
+                    .iter()
+                    .any(|f| rest.contains(f));
+                notifications = Some((rest.starts_with("true"), fixed));
+            }
+        }
+    }
+    Some(PackageInfo {
+        uid: uid?,
+        shared,
+        requested,
+        notifications,
+    })
+}
+
+pub(crate) fn package_info(adb: &Adb, pkg: &str) -> Result<Option<PackageInfo>, AdbError> {
+    Ok(parse_package_info(
+        &adb.shell_read(&["dumpsys", "package", pkg])?,
+        pkg,
+    ))
+}
+
+/// `Restrict background whitelisted UIDs: 10123 10425` → ¿está el UID?
+fn uid_listed(out: &str, uid: u32) -> Option<bool> {
+    let (_, uids) = out.trim().rsplit_once(':')?;
+    Some(uids.split_whitespace().any(|u| u.parse() == Ok(uid)))
+}
+
+fn read_data_policy(adb: &Adb, uid: u32) -> Result<DataPolicy, AdbError> {
+    for (list, policy) in [
+        (DataList::Allowed, DataPolicy::Allowed),
+        (DataList::Denied, DataPolicy::Denied),
+    ] {
+        let out = adb.shell_read(&["cmd", "netpolicy", "list", list.as_str()])?;
+        if uid_listed(&out, uid).ok_or_else(|| unrecognized("ahorro de datos", &out))? {
+            return Ok(policy);
+        }
+    }
+    Ok(DataPolicy::Unset)
 }
 
 /// `cmd connectivity get-chain3-enabled` → `chain:enabled` / `chain:disabled`.
@@ -303,6 +472,13 @@ pub fn read_state(adb: &Adb, t: &Tweak) -> Result<TweakState, AdbError> {
                 .map(|blocked| TweakState::Network { blocked })
                 .ok_or_else(|| unrecognized("cortafuegos", &out))
         }
+        Tweak::NotificationPermission { package } => package_info(adb, package)?
+            .and_then(|i| i.notifications)
+            .map(|(granted, _)| TweakState::Permission { granted })
+            .ok_or_else(|| unrecognized("permisos", package)),
+        Tweak::BackgroundData { uid, .. } => Ok(TweakState::BackgroundData {
+            policy: read_data_policy(adb, *uid)?,
+        }),
     }
 }
 
@@ -341,6 +517,11 @@ pub fn original_state(t: &Tweak, original: &Snapshot, journal: &Journal) -> Opti
                 _ => None,
             })
         }
+        // La copia no los guarda: vale lo que había la primera vez que Globbie los cambió.
+        Tweak::NotificationPermission { .. } | Tweak::BackgroundData { .. } => journal
+            .tweaks()
+            .into_iter()
+            .find_map(|e| (e.tweak == *t).then_some(e.original)),
         // Android quita los bloqueos al reiniciar: antes de Globbie la app tenía internet.
         Tweak::NetworkBlock { .. } => Some(TweakState::Network { blocked: false }),
         // El cortafuegos pudo encenderlo otra app (ShizuWall): vale lo que había la primera vez.
@@ -580,6 +761,80 @@ mod tests {
         devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
     };
     use std::path::PathBuf;
+
+    /// Recorte del `dumpsys package` real del Vivo X500 (21 dic).
+    const DUMP: &str = "\
+Packages:
+  Package [com.hamondev.shevery] (68b2d40):
+    appId=10425
+    pkg=Package{1 com.hamondev.shevery}
+    requested permissions:
+      android.permission.POST_NOTIFICATIONS
+      android.permission.SCHEDULE_EXACT_ALARM: restricted=true
+    install permissions:
+      android.permission.WRITE_SECURE_SETTINGS: granted=true, userId=0
+    User 0: ceDataInode=25400 installed=true hidden=false
+      runtime permissions:
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED]
+    User 999: ceDataInode=0 installed=false
+      runtime permissions:
+        android.permission.POST_NOTIFICATIONS: granted=false, flags=[ USER_SENSITIVE_WHEN_DENIED]
+
+Queries:
+    User 0:
+";
+
+    #[test]
+    fn package_dump_is_parsed_only_for_user_0() {
+        let i = parse_package_info(DUMP, "com.hamondev.shevery").unwrap();
+        assert_eq!(i.uid, 10425);
+        assert!(!i.shared);
+        assert_eq!(
+            i.requested.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.SCHEDULE_EXACT_ALARM"
+            ]
+        );
+        assert_eq!(i.notifications, Some((true, false)));
+        assert_eq!(parse_package_info(DUMP, "com.hamondev"), None);
+        assert_eq!(
+            parse_package_info("Unable to find package: a.b", "a.b"),
+            None
+        );
+        let fixed = DUMP.replace("USER_SET|", "SYSTEM_FIXED|");
+        assert_eq!(
+            parse_package_info(&fixed, "com.hamondev.shevery")
+                .unwrap()
+                .notifications,
+            Some((true, true))
+        );
+    }
+
+    #[test]
+    fn data_saver_lists_are_parsed() {
+        let out = "Restrict background whitelisted UIDs: 10123 10425 \n";
+        assert_eq!(uid_listed(out, 10425), Some(true));
+        assert_eq!(uid_listed(out, 1042), Some(false));
+        assert_eq!(
+            uid_listed("Restrict background whitelisted UIDs: none\n", 10425),
+            Some(false)
+        );
+        assert_eq!(uid_listed("Unknown command", 10425), None);
+    }
+
+    #[test]
+    fn uid_mode_is_not_the_package_mode() {
+        let op = AppOp::ScheduleExactAlarm;
+        let out = "Uid mode: SCHEDULE_EXACT_ALARM: ignore\nNo operations.\nDefault mode: default\n";
+        assert_eq!(parse_appop(out, op), Some("default".into()));
+        assert_eq!(parse_uid_mode(out, op), Some("ignore"));
+        assert_eq!(parse_uid_mode("SCHEDULE_EXACT_ALARM: allow\n", op), None);
+        assert_eq!(
+            parse_uid_mode("Uid mode: SCHEDULE_EXACT_ALARM: default\n", op),
+            None
+        );
+    }
 
     #[test]
     fn firewall_answers_are_parsed() {

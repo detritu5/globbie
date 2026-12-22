@@ -292,7 +292,13 @@ export interface FinalReport {
 // ---- Pasos 4, 5, 7 y 8 (src-tauri/src/commands.rs) --------------------------------------
 
 export type Namespace = "global" | "secure" | "system";
-export type AppOp = "RUN_IN_BACKGROUND" | "RUN_ANY_IN_BACKGROUND" | "WAKE_LOCK";
+export type AppOp =
+  | "RUN_IN_BACKGROUND"
+  | "RUN_ANY_IN_BACKGROUND"
+  | "WAKE_LOCK"
+  | "USE_FULL_SCREEN_INTENT"
+  | "SCHEDULE_EXACT_ALARM"
+  | "AUTO_REVOKE_PERMISSIONS_IF_UNUSED";
 export type AppOpMode = "allow" | "ignore" | "deny" | "default";
 
 /** Un cambio que no es de paquetes. */
@@ -303,7 +309,9 @@ export type Tweak =
   | { kind: "enable_ime"; detail: { id: string } }
   | { kind: "default_ime"; detail: { id: string } }
   | { kind: "firewall" }
-  | { kind: "network_block"; detail: { package: string } };
+  | { kind: "network_block"; detail: { package: string } }
+  | { kind: "notification_permission"; detail: { package: string } }
+  | { kind: "background_data"; detail: { package: string; uid: number } };
 
 export type SettingValue = { kind: "value"; value: string } | { kind: "absent" };
 
@@ -315,7 +323,9 @@ export type TweakState =
   | { kind: "ime"; detail: { enabled: boolean } }
   | { kind: "default_ime"; detail: { id: string | null } }
   | { kind: "firewall"; detail: { enabled: boolean } }
-  | { kind: "network"; detail: { blocked: boolean } };
+  | { kind: "network"; detail: { blocked: boolean } }
+  | { kind: "permission"; detail: { granted: boolean } }
+  | { kind: "background_data"; detail: { policy: "allowed" | "denied" | "unset" } };
 
 export type TweakResult =
   | { kind: "applied" }

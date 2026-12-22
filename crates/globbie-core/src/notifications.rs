@@ -6,7 +6,7 @@ use std::io;
 
 use serde::Serialize;
 
-use crate::adb::{Adb, AdbError, AppOp, AppOpMode};
+use crate::adb::{Adb, AdbError, AppOp, AppOpMode, APP_UIDS};
 use crate::bypass::Gate;
 use crate::catalog::Catalog;
 use crate::debloat::Progress;
@@ -16,7 +16,9 @@ use crate::safety::WriteContext;
 use crate::session::StepId;
 use crate::settings::Level;
 use crate::snapshot::Snapshot;
-use crate::tweaks::{apply_tweaks, read_state, Tweak, TweakOutcome};
+use crate::tweaks::{
+    apply_tweaks, chosen_in_settings, package_info, read_state, Tweak, TweakOutcome,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NotifRow {
@@ -34,7 +36,7 @@ pub struct NotifPlan {
     pub extra_allowed: bool,
 }
 
-/// Los cuatro ajustes de una app, en el orden de `plan.md`.
+/// Los cuatro ajustes básicos de una app, en el orden de `plan.md`. Son los que mira la puerta.
 pub fn notif_tweaks(package: &str) -> [Tweak; 4] {
     let op = |op| Tweak::AppOp {
         package: package.to_string(),
@@ -49,6 +51,76 @@ pub fn notif_tweaks(package: &str) -> [Tweak; 4] {
         op(AppOp::RunAnyInBackground),
         op(AppOp::WakeLock),
     ]
+}
+
+/// ¿Es uno de los ajustes extra del paso 7 (no de los cuatro básicos)?
+pub fn is_extra(t: &Tweak) -> bool {
+    matches!(
+        t,
+        Tweak::NotificationPermission { .. }
+            | Tweak::BackgroundData { .. }
+            | Tweak::AppOp {
+                op: AppOp::UseFullScreenIntent
+                    | AppOp::ScheduleExactAlarm
+                    | AppOp::AutoRevokePermissionsIfUnused,
+                ..
+            }
+    )
+}
+
+/// Ajustes extra que tienen sentido en una app, según lo que ella misma pide (solo lecturas):
+/// permiso de avisos, avisos a pantalla completa, alarmas exactas, no perder permisos por falta
+/// de uso y datos en segundo plano. Si algo no se puede leer, no se intenta.
+///
+/// No hacen falta ni `am set-standby-bucket` (fuera de Doze, Android ya no limita la app por
+/// uso) ni `cmd app_hibernation` (solo la despierta una vez; lo que la excluye es
+/// `AUTO_REVOKE_PERMISSIONS_IF_UNUSED`).
+fn extra_tweaks(adb: &Adb, current: &Snapshot, package: &str) -> Vec<Tweak> {
+    let Ok(Some(info)) = package_info(adb, package) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    // Con identidad compartida, el permiso también es de otras apps; fijado, no se puede cambiar.
+    if !info.shared && matches!(info.notifications, Some((_, false))) {
+        out.push(Tweak::NotificationPermission {
+            package: package.to_string(),
+        });
+    }
+    let asks = |p: &str| info.requested.contains(&format!("android.permission.{p}"));
+    let ops = [
+        (
+            AppOp::UseFullScreenIntent,
+            AppOpMode::Allow,
+            asks("USE_FULL_SCREEN_INTENT"),
+        ),
+        (
+            AppOp::ScheduleExactAlarm,
+            AppOpMode::Allow,
+            asks("SCHEDULE_EXACT_ALARM"),
+        ),
+        // Android no retira permisos a las apps del sistema.
+        (
+            AppOp::AutoRevokePermissionsIfUnused,
+            AppOpMode::Ignore,
+            !current.packages.system.contains(package),
+        ),
+    ];
+    for (op, mode, wanted) in ops {
+        if wanted && matches!(chosen_in_settings(adb, package, op), Ok(false)) {
+            out.push(Tweak::AppOp {
+                package: package.to_string(),
+                op,
+                mode,
+            });
+        }
+    }
+    if APP_UIDS.contains(&info.uid) {
+        out.push(Tweak::BackgroundData {
+            package: package.to_string(),
+            uid: info.uid,
+        });
+    }
+    out
 }
 
 /// Candidatos del perfil y apps del catálogo con `whitelist_pem`, solo los que están instalados
@@ -106,7 +178,7 @@ pub fn plan_notifications(
     }
 }
 
-/// Aplica los cuatro ajustes de cada app en el paso 7.
+/// Aplica en el paso 7 los cuatro ajustes básicos de cada app y los extra que le sirvan.
 pub fn apply_notifications(
     adb: &Adb,
     ctx: &WriteContext,
@@ -115,7 +187,13 @@ pub fn apply_notifications(
     packages: &[String],
     progress: &mut dyn FnMut(&Progress),
 ) -> io::Result<TweakOutcome> {
-    let tweaks: Vec<Tweak> = packages.iter().flat_map(|p| notif_tweaks(p)).collect();
+    let tweaks: Vec<Tweak> = packages
+        .iter()
+        .flat_map(|p| {
+            let extras = extra_tweaks(adb, ctx.current, p);
+            notif_tweaks(p).into_iter().chain(extras)
+        })
+        .collect();
     apply_tweaks(
         adb,
         ctx,
@@ -133,11 +211,11 @@ pub struct ManualRules {
     pub name: Option<String>,
 }
 
-/// Ajustes del paso 7 anotados por paquete, sin los ya restaurados (ya no cuentan).
+/// Ajustes básicos del paso 7 anotados por paquete, sin los ya restaurados (ya no cuentan).
 fn notif_entries(journal: &Journal) -> BTreeMap<String, Vec<(Tweak, TweakStatus)>> {
     let mut by_pkg: BTreeMap<String, Vec<(Tweak, TweakStatus)>> = BTreeMap::new();
     for e in journal.tweaks() {
-        if e.step != StepId::Notifications || journal.restored(e.id) {
+        if e.step != StepId::Notifications || is_extra(&e.tweak) || journal.restored(e.id) {
             continue;
         }
         let package = match &e.tweak {
@@ -374,6 +452,137 @@ mod tests {
         let gate = notifications_gate(&env.adb(), &journal).unwrap();
         assert!(!gate.open);
         assert_eq!(gate.reasons.len(), 1);
+    }
+
+    const ALL_ASKED: [&str; 3] = [
+        "POST_NOTIFICATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "SCHEDULE_EXACT_ALARM",
+    ];
+
+    fn shield(env: &Env, pkg: &str) -> TweakOutcome {
+        apply_notifications(
+            &env.adb(),
+            &env.ctx(),
+            &mut env.journal(),
+            "20261222-020000",
+            &[pkg.to_string()],
+            &mut |_| {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn extras_are_applied_recorded_and_restored() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, false);
+        env.sim.set_data_policy(10425, Some(false));
+        let out = shield(&env, pkg);
+        assert_eq!(out.stopped, None);
+        assert_eq!(out.results.len(), 9);
+        assert!(
+            out.results.iter().all(|(_, r)| *r == TweakResult::Applied),
+            "{:?}",
+            out.results
+        );
+        let writes = env.sim.writes();
+        for w in [
+            format!("pm grant --user 0 {pkg} android.permission.POST_NOTIFICATIONS"),
+            format!("cmd appops set {pkg} USE_FULL_SCREEN_INTENT allow"),
+            format!("cmd appops set {pkg} SCHEDULE_EXACT_ALARM allow"),
+            format!("cmd appops set {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"),
+            "cmd netpolicy add restrict-background-whitelist 10425".to_string(),
+        ] {
+            assert!(writes.contains(&w), "falta {w}: {writes:?}");
+        }
+        // La segunda vez no escribe nada.
+        let again = shield(&env, pkg);
+        assert!(again
+            .results
+            .iter()
+            .all(|(_, r)| *r == TweakResult::AlreadyDone));
+        assert_eq!(env.sim.writes().len(), writes.len());
+
+        // Restaurar devuelve lo que había, también el «no» del ahorro de datos.
+        let r = crate::restore::restore(
+            &env.adb(),
+            &env.profile,
+            &env.snap,
+            &mut env.journal(),
+            crate::restore::RestoreTarget::All,
+            Default::default(),
+        )
+        .unwrap();
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        let after = env.sim.writes()[writes.len()..].to_vec();
+        for w in [
+            format!("pm revoke --user 0 {pkg} android.permission.POST_NOTIFICATIONS"),
+            format!("cmd appops set {pkg} SCHEDULE_EXACT_ALARM default"),
+            format!("cmd appops set {pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED default"),
+            "cmd netpolicy add restrict-background-blacklist 10425".to_string(),
+        ] {
+            assert!(after.contains(&w), "falta {w}: {after:?}");
+        }
+    }
+
+    #[test]
+    fn extras_only_when_the_app_asks_for_them() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 1000, &[], false);
+        // Ni permisos que no pide ni el UID del sistema: solo queda no perder permisos.
+        let out = shield(&env, pkg);
+        assert_eq!(out.results.len(), 5);
+        assert!(env
+            .sim
+            .writes()
+            .iter()
+            .all(|w| !w.contains("netpolicy") && !w.contains("pm grant")));
+    }
+
+    #[test]
+    fn a_refused_extra_does_not_close_the_gate() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &ALL_ASKED, true);
+        env.sim
+            .swallow_write("cmd netpolicy add restrict-background-whitelist 10425");
+        let out = shield(&env, pkg);
+        assert_eq!(
+            out.results
+                .iter()
+                .filter(|(t, r)| is_extra(t) && matches!(r, TweakResult::Failed(_)))
+                .count(),
+            1
+        );
+        let journal = env.journal();
+        assert!(notifications_gate(&env.adb(), &journal).unwrap().open);
+        assert_eq!(manual_rules(&journal).len(), 1);
+    }
+
+    #[test]
+    fn restoring_never_touches_the_uid_of_a_reinstalled_app() {
+        let env = Env::x500();
+        let pkg = "com.hamondev.shevery";
+        env.sim.set_info(pkg, 10425, &[], true);
+        shield(&env, pkg);
+        // Se reinstala con otro UID, y el antiguo pasa a otra app.
+        env.sim.set_info(pkg, 10600, &[], true);
+        let n = env.sim.writes().len();
+        let r = crate::restore::restore(
+            &env.adb(),
+            &env.profile,
+            &env.snap,
+            &mut env.journal(),
+            crate::restore::RestoreTarget::All,
+            Default::default(),
+        )
+        .unwrap();
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert!(env.sim.writes()[n..]
+            .iter()
+            .all(|w| !w.contains("netpolicy")));
     }
 
     #[test]

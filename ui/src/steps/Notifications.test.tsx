@@ -249,3 +249,22 @@ test("si Reintentar vuelve a fallar lo dice con el detalle y deja continuar con 
   await waitFor(() => expect(api.markStep).toHaveBeenCalledWith("notifications", "done"));
   await waitFor(() => expect(useStore.getState().step).toBe("phone_settings"));
 });
+
+test("si el móvil no admite un ajuste extra, la app sigue blindada y se dice cuál falta", async () => {
+  const base = outcome(["com.whatsapp"]);
+  vi.mocked(api.applyNotifications).mockResolvedValue({
+    ...base,
+    results: [
+      ...base.results,
+      [{ kind: "notification_permission", detail: { package: "com.whatsapp" } }, { kind: "applied" }],
+      [op("com.whatsapp", "SCHEDULE_EXACT_ALARM"), { kind: "failed", detail: "x" }],
+      [{ kind: "background_data", detail: { package: "com.whatsapp", uid: 10500 } }, { kind: "failed", detail: "x" }],
+    ],
+  });
+  setup("novato");
+  fireEvent.click(await screen.findByRole("button", { name: "Blindar 2 apps" }));
+  const list = await screen.findByRole("list", { name: "Resultado" });
+  expect(within(list).getByText(/Blindada/)).toHaveTextContent(
+    "Blindada · tu móvil no ha admitido: alarmas exactas, datos en segundo plano",
+  );
+});

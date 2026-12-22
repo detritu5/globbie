@@ -7,7 +7,7 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 
-use crate::adb::{Adb, AdbError, AppOpMode, PackageState, WriteCommand};
+use crate::adb::{Adb, AdbError, AppOpMode, DataList, PackageState, WriteCommand};
 use crate::debloat::{
     attempt, check_batch, check_device, detail_of, Attempt, StopReason, BATCH_SIZE,
 };
@@ -16,7 +16,9 @@ use crate::profiles::{Namespace, Profile};
 use crate::safety::{Action, PostCheck};
 use crate::session::now_rfc3339;
 use crate::snapshot::{SettingValue, Snapshot};
-use crate::tweaks::{original_state, read_raw_state, read_setting, Tweak, TweakState};
+use crate::tweaks::{
+    original_state, package_info, read_raw_state, read_setting, DataPolicy, Tweak, TweakState,
+};
 
 /// Qué se restaura: un cambio (`id`), un lote o todo lo que Globbie cambió.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +339,24 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
                 enabled: !*blocked,
             }]
         }
+        (Tweak::NotificationPermission { package }, TweakState::Permission { granted }) => {
+            vec![WriteCommand::NotificationPermission {
+                package: package.clone(),
+                granted: *granted,
+            }]
+        }
+        (Tweak::BackgroundData { uid, .. }, TweakState::BackgroundData { policy }) => {
+            let set = |list, add| WriteCommand::BackgroundData {
+                uid: *uid,
+                list,
+                add,
+            };
+            match policy {
+                DataPolicy::Allowed => vec![set(DataList::Allowed, true)],
+                DataPolicy::Denied => vec![set(DataList::Denied, true)],
+                DataPolicy::Unset => vec![set(DataList::Allowed, false)],
+            }
+        }
         _ => return Err("El valor original guardado no corresponde a este ajuste.".to_string()),
     })
 }
@@ -346,6 +366,30 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
 fn restore_tweak(adb: &Adb, original: &Snapshot, journal: &Journal, entry: &TweakEntry) -> Step {
     let t = &entry.tweak;
     let target = original_state(t, original, journal).unwrap_or_else(|| entry.original.clone());
+    // Android borra estos dos ajustes al desinstalar la app. Si se reinstaló, el UID antiguo
+    // puede ser ya de otra app: no se toca.
+    if let Tweak::NotificationPermission { package } | Tweak::BackgroundData { package, .. } = t {
+        match package_info(adb, package) {
+            Ok(None) => return finished(true, "La app ya no está instalada.", false),
+            Ok(Some(i)) => {
+                if matches!(t, Tweak::BackgroundData { uid, .. } if *uid != i.uid) {
+                    return finished(
+                        true,
+                        "La app se ha reinstalado: Android ya borró este ajuste.",
+                        false,
+                    );
+                }
+            }
+            Err(AdbError::DeviceLost(_)) => return Step::Lost,
+            Err(e) => {
+                return finished(
+                    false,
+                    format!("No se pudo leer el estado del ajuste: {e}"),
+                    false,
+                )
+            }
+        }
+    }
     let now = match read_raw_state(adb, t) {
         Ok(s) => s,
         Err(AdbError::DeviceLost(_)) => return Step::Lost,
