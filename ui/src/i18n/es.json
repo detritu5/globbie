@@ -639,5 +639,22 @@
   "install.button_count_one": "Instalar {n} app",
   "install.button_count_other": "Instalar {n} apps",
   "install.hidden_selected_one": "{n} app que se instalará está oculta por el filtro",
-  "install.hidden_selected_other": "{n} apps que se instalarán están ocultas por el filtro"
+  "install.hidden_selected_other": "{n} apps que se instalarán están ocultas por el filtro",
+  "safety.legend": "¿Qué significan las etiquetas?",
+  "safety.recommended": "Recomendada",
+  "safety.recommended_hint": "Se puede quitar sin problema: no hace falta o se puede volver a instalar desde la tienda. Mira igualmente si la usas.",
+  "safety.advanced": "Avanzada",
+  "safety.advanced_hint": "Puede fallar alguna función menor, o es una app útil (galería, música, teclado) que conviene cambiar antes por otra.",
+  "safety.expert": "Experta",
+  "safety.expert_hint": "Puede romper funciones importantes. No debería impedir que el móvil arranque, pero nadie lo garantiza.",
+  "safety.unsafe": "No segura",
+  "safety.unsafe_hint": "Puede romper partes vitales del sistema y dejar el móvil sin arrancar.",
+  "safety.regular": "App normal",
+  "safety.regular_hint": "No es del sistema: es una app corriente que venía puesta o se instaló después. La lista de la comunidad no la conoce, así que mira si la usas antes de quitarla.",
+  "safety.unlisted": "Sin clasificar",
+  "safety.unlisted_hint": "Es del sistema, o no se ha podido saber, y la lista de la comunidad no la conoce. No quiere decir que sea peligrosa ni que sea segura.",
+  "safety.system": "Sistema",
+  "safety.system_hint": "Venía de fábrica en el móvil, dentro del sistema.",
+  "safety.source": "Recomendada, Avanzada, Experta y No segura las pone la comunidad de Universal Android Debloater (UAD-ng), la misma lista que usa Canta. «App normal» y «Sistema» se leen del móvil. Son una orientación: Globbie nunca toca las apps que tiene protegidas, aunque esa lista las dé por buenas.",
+  "safety.unavailable": "No se han podido descargar las etiquetas de seguridad. Puedes seguir sin ellas: las protecciones de Globbie funcionan igual."
 }

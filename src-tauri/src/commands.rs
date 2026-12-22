@@ -38,6 +38,7 @@ use globbie_core::redact::{export_redacted_zip, PublicNames};
 use globbie_core::report::{self, FinalReport};
 use globbie_core::restore::{self, restorable, restorable_tweaks, RestoreOutcome, RestoreTarget};
 use globbie_core::safety::{Action, PostCheck, WriteContext};
+use globbie_core::safety_labels::{self, SafetyLabels};
 use globbie_core::session::SessionStore;
 use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level, Preferences};
@@ -809,6 +810,22 @@ pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
             original: Some(&d.original),
         };
         Ok(plan_debloat(&ctx, level(&st)))
+    })
+    .await
+}
+
+/// Etiquetas de seguridad de UAD-ng para los paquetes de la lista del paso 6. Solo informan: el
+/// plan y el verificador no las usan. No toca el móvil.
+#[tauri::command]
+pub async fn safety_labels(app: AppHandle, packages: Vec<String>) -> Result<SafetyLabels, String> {
+    blocking(&app, move |app| {
+        let st = app.state::<AppState>();
+        Ok(safety_labels::safety_labels(
+            &st.http,
+            &st.data_root.join("uad_labels.json"),
+            OffsetDateTime::now_utc(),
+            &packages,
+        ))
     })
     .await
 }

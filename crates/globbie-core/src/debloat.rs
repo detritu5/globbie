@@ -44,6 +44,9 @@ pub struct PlanItem {
     pub status: ItemStatus,
     pub command: String,
     pub undo: String,
+    /// Viene en el sistema del móvil (`pm list packages -s`). `None` si no se sabe: ya no está
+    /// instalada y la copia original tampoco la tiene.
+    pub system: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,6 +56,16 @@ pub struct DebloatPlan {
     pub kept: Vec<PlanItem>,
     /// Intocables presentes en el móvil.
     pub protected_count: usize,
+}
+
+/// Android solo lo dice de las apps instaladas: una ya desinstalada no sale en `-s` aunque sea del
+/// sistema, así que se mira en la copia original.
+fn comes_with_system(ctx: &WriteContext, pkg: &str) -> Option<bool> {
+    std::iter::once(ctx.current)
+        .chain(ctx.original)
+        .map(|s| &s.packages)
+        .find(|l| l.all.contains(pkg))
+        .map(|l| l.system.contains(pkg))
 }
 
 /// Orden que hace la acción y la que la deshace.
@@ -80,7 +93,13 @@ fn commands(action: Action, pkg: &str) -> (WriteCommand, WriteCommand) {
     }
 }
 
-fn plan_item(p: &DebloatPackage, tier: u8, action: Action, status: ItemStatus) -> PlanItem {
+fn plan_item(
+    p: &DebloatPackage,
+    tier: u8,
+    action: Action,
+    status: ItemStatus,
+    system: Option<bool>,
+) -> PlanItem {
     let (cmd, undo) = commands(action, &p.package);
     PlanItem {
         package: p.package.clone(),
@@ -91,6 +110,7 @@ fn plan_item(p: &DebloatPackage, tier: u8, action: Action, status: ItemStatus) -
         status,
         command: cmd.display(),
         undo: undo.display(),
+        system,
     }
 }
 
@@ -153,7 +173,7 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                     },
                 }
             };
-            plan_item(p, *tier, *action, status)
+            plan_item(p, *tier, *action, status, comes_with_system(ctx, pkg))
         })
         .collect();
 
@@ -170,6 +190,7 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
                 4,
                 Action::Disable,
                 ItemStatus::Blocked(Rejection::KeepTier),
+                comes_with_system(ctx, &p.package),
             )
         })
         .collect();
@@ -1337,6 +1358,32 @@ pub(crate) mod tests {
             .iter()
             .find(|i| i.package == pkg)
             .unwrap_or_else(|| panic!("{pkg} no está en el plan"))
+    }
+
+    #[test]
+    fn an_uninstalled_system_app_is_not_taken_for_a_normal_one() {
+        let p = bundled_profile("samsung-oneui");
+        let original = a57_snapshot();
+        let mut now = original.clone();
+        for list in [&mut now.packages.all, &mut now.packages.system] {
+            list.remove(OMC);
+        }
+        now.packages.uninstalled_user0.insert(OMC.into());
+        let system =
+            |original| item(&plan_debloat(&ctx(&p, &now, original), Level::Novato), OMC).system;
+        assert_eq!(system(Some(&original)), Some(true));
+        assert_eq!(system(None), None);
+    }
+
+    #[test]
+    fn plan_says_which_apps_come_with_the_system() {
+        let p = bundled_profile("samsung-oneui");
+        let mut s = a57_snapshot();
+        let system =
+            |s: &Snapshot| item(&plan_debloat(&ctx(&p, s, Some(s)), Level::Novato), OMC).system;
+        assert_eq!(system(&s), Some(true));
+        s.packages.system.remove(OMC);
+        assert_eq!(system(&s), Some(false));
     }
 
     #[test]

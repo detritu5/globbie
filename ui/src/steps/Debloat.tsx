@@ -7,6 +7,7 @@ import {
   markStep,
   NOT_IN_PLAN_ERROR,
   onDebloatProgress,
+  safetyLabels,
   STEP_NOT_READY_ERROR,
   stepGate,
   type ApplyOutcome,
@@ -16,6 +17,7 @@ import {
   type Level,
   type PlanItem,
   type RestoreTarget,
+  type SafetyLabels,
   type TweakOutcome,
 } from "../api";
 import ChoiceSwitch from "../components/ChoiceSwitch";
@@ -23,6 +25,7 @@ import ExportLogsButton from "../components/ExportLogsButton";
 import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
+import { SafetyBadge, SafetyLegend } from "../components/SafetyBadge";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
 import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
@@ -41,6 +44,9 @@ type Phase =
   /** Hay una alerta roja o un fallo del historial sin resolver (de antes de entrar): sin plan. */
   | { kind: "stopped" }
   | { kind: "done"; plan: DebloatPlan; outcome: ApplyOutcome };
+
+/** Etiquetas de UAD-ng: llegan aparte, para no retrasar la lista. */
+type Safety = { kind: "loading" } | { kind: "ready"; labels: SafetyLabels["labels"] } | { kind: "unavailable" };
 
 const TIERS = [1, 2, 3] as const;
 
@@ -83,11 +89,13 @@ function LockIcon() {
 function Row({
   it,
   level,
+  safety,
   selected,
   onToggle,
 }: {
   it: PlanItem;
   level: Level;
+  safety: Safety;
   selected: boolean;
   onToggle: () => void;
 }) {
@@ -99,6 +107,12 @@ function Row({
     <li className={`plan-row${blocked ? " blocked" : ""}`}>
       <div className="plan-main">
         <strong>{name}</strong>
+        {(safety.kind === "ready" || it.system) && (
+          <div className="safety-badges">
+            {safety.kind === "ready" && <SafetyBadge kind={safety.labels[it.package] ?? (it.system === false ? "regular" : "unlisted")} />}
+            {it.system && <SafetyBadge kind="system" />}
+          </div>
+        )}
         {it.notes && <p className="muted">{t("debloat.what", { notes: it.notes })}</p>}
         {blocked && (
           <p className="blocked-msg">
@@ -172,6 +186,8 @@ function matchesDebloatFilter(
 function Review({
   plan,
   level,
+  safety,
+  retrySafety,
   selected,
   toggle,
   query,
@@ -181,6 +197,8 @@ function Review({
 }: {
   plan: DebloatPlan;
   level: Level;
+  safety: Safety;
+  retrySafety: () => void;
   selected: Set<string>;
   toggle: (pkg: string) => void;
   query: string;
@@ -234,6 +252,16 @@ function Review({
         </div>
       )}
 
+      {items.length > 0 && <SafetyLegend />}
+      {items.length > 0 && safety.kind === "unavailable" && (
+        <div role="status" className="filter-empty">
+          <span className="muted">{t("safety.unavailable")}</span>
+          <button type="button" onClick={retrySafety}>
+            {t("debloat.retry")}
+          </button>
+        </div>
+      )}
+
       {filtering && tiers.length === 0 && (
         <div className="filter-empty">
           <span className="muted">{t("debloat.filter_empty")}</span>
@@ -262,6 +290,7 @@ function Review({
                   key={it.package}
                   it={it}
                   level={level}
+                  safety={safety}
                   selected={selected.has(it.package)}
                   onToggle={() => toggle(it.package)}
                 />
@@ -364,6 +393,7 @@ export default function Debloat() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DebloatFilter>("all");
+  const [safety, setSafety] = useState<Safety>({ kind: "loading" });
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [phoneResults, setPhoneResults] = useState<Map<string, ItemResult>>(new Map());
   const [phoneRunning, setPhoneRunning] = useState(false);
@@ -378,6 +408,20 @@ export default function Debloat() {
     setFilter("all");
   };
 
+  /** Solo informan: si no llegan, la limpieza funciona igual. */
+  const loadSafety = async (plan: DebloatPlan) => {
+    const id = loadId.current;
+    setSafety({ kind: "loading" });
+    let next: Safety = { kind: "unavailable" };
+    try {
+      const r = await safetyLabels(plan.items.map((it) => it.package));
+      if (r?.available) next = { kind: "ready", labels: r.labels };
+    } catch {
+      // Se queda en «no disponible».
+    }
+    if (id === loadId.current) setSafety(next);
+  };
+
   const load = async (notice?: string) => {
     const id = ++loadId.current;
     clearFilter();
@@ -387,6 +431,7 @@ export default function Debloat() {
       if (id !== loadId.current) return;
       setSelected(initialSelection(plan));
       setPhase({ kind: "review", plan, notice });
+      void loadSafety(plan);
     } catch (e) {
       if (id !== loadId.current) return;
       const msg = detail(e);
@@ -589,6 +634,8 @@ export default function Debloat() {
           <Review
             plan={phase.plan}
             level={level}
+            safety={safety}
+            retrySafety={() => void loadSafety(phase.plan)}
             selected={selected}
             toggle={toggle}
             query={query}
