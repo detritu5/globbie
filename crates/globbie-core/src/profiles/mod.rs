@@ -190,6 +190,14 @@ pub struct MatchRules {
     pub android_major: u32,
     pub rom_props: Vec<String>,
     pub rom_pattern: String,
+    /// Región de la ROM (opcional). Se mira la primera de estas propiedades que tenga valor;
+    /// si no casa con `region_pattern`, el móvil no es de este perfil (p. ej. un OPPO con la
+    /// ROM europea EUEX no usa las listas de la ROM china). Si no hay ninguna, no se decide
+    /// por la región.
+    #[serde(default)]
+    pub region_props: Vec<String>,
+    #[serde(default)]
+    pub region_pattern: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,6 +463,24 @@ fn check_profile(p: &Profile, props: &BTreeMap<String, String>) -> Option<MatchR
             reason,
         })
     };
+
+    let region = p
+        .match_rules
+        .region_props
+        .iter()
+        .map(|k| get(k))
+        .find(|v| !v.is_empty());
+    if let (Some(region), Some(pattern)) = (region, &p.match_rules.region_pattern) {
+        let same = Regex::new(pattern)
+            .map(|re| re.is_match(region))
+            .unwrap_or(false);
+        if !same {
+            return unsupported(format!(
+                "La ROM de este móvil es de otra región ({region}): el perfil «{}» no vale para ella.",
+                p.display_name
+            ));
+        }
+    }
 
     let model = get("ro.product.model");
     if !p.match_rules.models.is_empty() && !p.match_rules.models.iter().any(|m| m == model) {
@@ -724,6 +750,7 @@ pub(crate) fn test_profile() -> Profile {
             android_major: 17,
             rom_props: vec!["ro.vivo.os.version".into()],
             rom_pattern: r"(?i)(origin\s*os\s*7|^7(\.|$))".into(),
+            ..Default::default()
         },
         soc_props: vec![],
         untouchable: UntouchableList {
@@ -1014,6 +1041,45 @@ mod tests {
         assert!(matches!(
             match_profile(&profiles, &coloros16),
             MatchResult::UnsupportedVersion { .. }
+        ));
+    }
+
+    #[test]
+    fn oppo_global_rom_is_not_the_china_profile() {
+        // Copia real de un tester (22 dic 2026): OPPO Find X10 Pro Max con ROM europea
+        // (CPH2913EEA, región EUEX). Sus listas no son las de la ROM china.
+        let profiles = vivo();
+        let eu = props(&[
+            ("ro.product.brand", "OPPO"),
+            ("ro.product.model", "CPH2913"),
+            ("ro.build.version.release", "17"),
+            ("ro.build.version.oplusrom", "V17.0.0"),
+            ("ro.oplus.pipeline.region", "EUEX"),
+            ("ro.oplus.image.my_region.type", "EUEX_all"),
+        ]);
+        match match_profile(&profiles, &eu) {
+            MatchResult::UnsupportedVersion { profile_id, reason } => {
+                assert_eq!(profile_id, "oppo-coloros");
+                assert!(reason.contains("EUEX"), "{reason}");
+                assert!(reason.contains("(China)"), "{reason}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Con la región china sigue siendo su perfil.
+        let mut cn = eu.clone();
+        cn.insert("ro.oplus.pipeline.region".into(), "CN".into());
+        cn.insert("ro.oplus.image.my_region.type".into(), "CN_all".into());
+        assert!(matches!(
+            match_profile(&profiles, &cn),
+            MatchResult::Supported { .. }
+        ));
+        // Sin ninguna propiedad de región no se decide por ella (como antes).
+        let mut unknown = eu.clone();
+        unknown.remove("ro.oplus.pipeline.region");
+        unknown.remove("ro.oplus.image.my_region.type");
+        assert!(matches!(
+            match_profile(&profiles, &unknown),
+            MatchResult::Supported { .. }
         ));
     }
 

@@ -55,6 +55,18 @@ pub fn validate_profile(p: &Profile) -> Vec<ProfileIssue> {
         }
     }
 
+    match (
+        &p.match_rules.region_pattern,
+        p.match_rules.region_props.is_empty(),
+    ) {
+        (Some(re), _) => {
+            if let Err(e) = Regex::new(re) {
+                issue(format!("region_pattern no compila: {e}"));
+            }
+        }
+        (None, false) => issue("region_props sin region_pattern: no hay con qué comparar".into()),
+        (None, true) => {}
+    }
     if let Err(e) = Regex::new(&p.match_rules.rom_pattern) {
         issue(format!("rom_pattern no compila: {e}"));
     }
@@ -132,6 +144,19 @@ mod tests {
             .push(pkg("solouna"));
         let issues = validate_profile(&p);
         assert_eq!(issues.len(), 2);
+    }
+
+    #[test]
+    fn bad_region_pattern_is_rejected() {
+        let mut p = test_profile();
+        p.match_rules.region_props = vec!["ro.oplus.pipeline.region".into()];
+        p.match_rules.region_pattern = Some("(sin cerrar".into());
+        let issues = validate_profile(&p);
+        assert!(issues.iter().any(|i| i.message.contains("region_pattern")));
+        // Propiedades de región sin patrón: no hay con qué comparar.
+        p.match_rules.region_pattern = None;
+        let issues = validate_profile(&p);
+        assert!(issues.iter().any(|i| i.message.contains("region_pattern")));
     }
 
     #[test]
