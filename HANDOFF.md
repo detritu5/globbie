@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-fbedtk`.
+- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-ywqm6c`.
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -35,6 +35,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 | #11 | `antigravity/bloque4-filtros-instalar-y-capturas` (incluye las ramas de los bloques 1A, 1B, 2 y 3) | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (21 dic); sin probar en un móvil | Bloques 1A–4: filtros en Limpieza, Historial e Instalar apps, aviso al cambiar de móvil, batería y progreso real, modo tester, post-OTA, resumen legible y guía `docs/capturas/README.md` |
 | #12 | `claude/project-thread-irhnia` | rama de la PR 1 | Abierta, en revisión de Detri | Capturas nuevas del README y arreglos de la PR 11: aviso de marcadas ocultas en Limpieza, casilla de CallVault visible con el filtro y aviso de actualización solo si cambia la versión del sistema |
 | #13 | `claude/project-thread-fbedtk` | rama de la PR 12 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 12, cambiar su base a la rama de la PR 1 | Deslizador Mantener / Quitar (paso 6) e Instalar / No instalar (paso 4), y etiquetas que dicen lo que va a pasar con cada app |
+| #14 | `claude/project-thread-ywqm6c` | rama de la PR 13 | Abierta, pendiente de que Detri la pruebe. Al fusionar la 13, cambiar su base a la rama de la PR 1 | Cuarto tema «Recreativa» (terminal retro y máquina recreativa de los 80) y `theme.test.ts` |
 
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
   instalador** (el de la CI de la rama de la PR 1) para Detri y para los testers.
@@ -159,6 +160,7 @@ Para entrar: `README.md` → diseño `docs/superpowers/specs/2026-12-13-globbie-
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Claude | `claude/project-thread-ywqm6c` | Tema «Recreativa» en Ajustes: variables y piezas propias en `theme.css`, letras Jersey 10 y VT323, valor `recreativa` en `settings.rs`. `theme.test.ts` exige que todos los temas definan las mismas variables y mide el contraste del nuevo | Prueba de Detri en Windows. `docs/capturas/ajustes.png` sigue siendo la anterior, sin el cuarto tema |
 | 2026-12-22 | Claude | `claude/project-thread-fbedtk` | Pasos 4 y 6: componente `ChoiceSwitch` (izquierda no se toca, derecha actúa Globbie) en lugar de las casillas, etiquetas según lo elegido, textos, guías y 2 capturas. Solo interfaz. Plan en `docs/superpowers/plans/2026-12-21-textos-y-deslizador-mantener-quitar.md` | Prueba y revisión de Detri |
 | 2026-12-21 | Claude | `claude/project-thread-irhnia` | Revisada la PR 11 ya fusionada y corregidos tres fallos de interfaz: Limpieza avisa de las marcadas que oculta el filtro (también al confirmar), el aviso y la casilla de CallVault siguen a la vista aunque el filtro la esconda, y la tarjeta post-OTA solo habla de actualización si cambió la versión y el informe ya no dice «One UI» en móviles que no son Samsung. Rehechas las 6 capturas del README con la copia anonimizada del Vivo (252 pruebas de interfaz + `build` en verde; Rust sin cambios) | Revisión de Detri |
 | 2026-12-21 | Antigravity | `antigravity/bloque4-filtros-instalar-y-capturas` | Correcciones en Instalar apps: el botón muestra «Instalar N apps», avisa con «N marcadas ocultas por el filtro» + botón para limpiar filtro, oculta tarjetas vacías («Herramientas» y «Apps opcionales») y refuerza las pruebas (248 pruebas de interfaz + `build` en verde) | Revisión y fusión de Detri de las ramas de los bloques 1A, 1B, 2, 3 y 4 |

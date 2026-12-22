@@ -10,5 +10,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/setupTests.ts"],
     globals: true,
+    // Solo theme.test.ts lee el CSS de verdad (con ?raw); en el resto se ignora.
+    css: { include: [/theme\.css\?raw/] },
   },
 });

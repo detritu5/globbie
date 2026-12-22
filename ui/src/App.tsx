@@ -16,7 +16,7 @@ import { setLanguage, systemLanguage, t } from "./i18n/t";
 import Settings, { TEXT_SCALE } from "./settings/Settings";
 import { detail } from "./state/errors";
 import { DEFAULT_PREFERENCES, useStore } from "./state/store";
-// Letras de los tres temas y de «Lectura fácil» (solo latín: español e inglés).
+// Letras de los temas y de «Lectura fácil» (solo latín: español e inglés).
 import "@fontsource/rubik/latin-400.css";
 import "@fontsource/rubik/latin-500.css";
 import "@fontsource/rubik/latin-600.css";
@@ -29,6 +29,7 @@ import "@fontsource/fredoka/latin-600.css";
 import "@fontsource/nunito-sans/latin-400.css";
 import "@fontsource/nunito-sans/latin-600.css";
 import "@fontsource/nunito-sans/latin-700.css";
+import "@fontsource/jersey-10/latin-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-700.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
