@@ -27,6 +27,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
 | #19 | `claude/project-thread-bgo6vj` | rama de la PR 1 | Abierta en borrador, sin probar en el Vivo | Corrige las cifras del informe y prueba `--uid` en el paso 7 |
+| #20 | `claude/auditoria-opus-5-6` | rama de la PR 19 | Abierta en borrador | Instrucciones de los agentes al día, permisos de `adb` y `fmt` + `clippy` en la CI |
 
 - Hay **un solo instalador** para Detri y para los testers: el de la CI de la rama de la PR 1.
 - `main` solo tiene el README inicial.
@@ -107,8 +108,8 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 - De Claude a Antigravity: Detri abre el repo en Antigravity y le pide seguir según `HANDOFF.md`.
 - De Antigravity a Claude: Detri dice en el chat del proyecto «vuelvo de Antigravity, su rama es
   `antigravity/<tema>`». Claude hace `fetch`, lee este archivo y continúa desde esa rama.
-- Pueden fusionar PR Detri y Claude (a `main`, solo si Detri lo pide). Antes de cambiar de herramienta conviene fusionar lo que esté bueno, así
-  el siguiente parte de una sola rama.
+- Pueden fusionar PR Detri y Claude (a `main`, solo si Detri lo pide). Antes de cambiar de
+  herramienta conviene fusionar lo que esté bueno, así el siguiente parte de una sola rama.
 
 ## 5. Dónde está cada cosa
 
