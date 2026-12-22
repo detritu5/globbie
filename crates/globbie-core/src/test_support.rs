@@ -216,6 +216,10 @@ pub(crate) struct PhoneSim {
     /// Como Android 17: `cmd appops get` sin modo guardado añade `Default mode: allow`, y
     /// `set … allow` no guarda nada (es el de por defecto).
     appops_android17: Mutex<bool>,
+    /// Apps que comparten identidad con otras (`sharedUser=` en `dumpsys package`).
+    shared: Mutex<BTreeSet<String>>,
+    /// Modos por identidad (`cmd appops set --uid`), aparte de los del paquete.
+    uid_ops: Mutex<BTreeMap<(String, String), String>>,
     /// Paquete → (UID, permisos que pide, permiso de avisos concedido) para `dumpsys package`.
     infos: Mutex<BTreeMap<String, SimInfo>>,
     /// UID en las listas del ahorro de datos: `true` = puede usar datos, `false` = no puede.
@@ -283,6 +287,8 @@ impl PhoneSim {
             chain3: Mutex::new(false),
             net_blocked: Mutex::new(BTreeSet::new()),
             appops_android17: Mutex::new(false),
+            shared: Mutex::new(BTreeSet::new()),
+            uid_ops: Mutex::new(BTreeMap::new()),
             infos: Mutex::new(BTreeMap::new()),
             data_policy: Mutex::new(BTreeMap::new()),
         }
@@ -298,6 +304,11 @@ impl PhoneSim {
                 notifications,
             ),
         );
+    }
+
+    /// `pkg` comparte identidad con otras apps.
+    pub(crate) fn share_identity(&self, pkg: &str) {
+        self.shared.lock().unwrap().insert(pkg.to_string());
     }
 
     /// Pone a mano una app en una lista del ahorro de datos.
@@ -399,6 +410,17 @@ impl PhoneSim {
             self.appops.lock().unwrap().remove(&k);
         } else {
             self.appops.lock().unwrap().insert(k, mode.to_string());
+        }
+    }
+
+    /// Pone a mano el modo por identidad, como el interruptor de Ajustes.
+    pub(crate) fn set_uid_mode(&self, pkg: &str, op: &str, mode: &str) {
+        let k = (pkg.to_string(), op.to_string());
+        let mut ops = self.uid_ops.lock().unwrap();
+        if mode == "default" {
+            ops.remove(&k);
+        } else {
+            ops.insert(k, mode.to_string());
         }
     }
 
@@ -660,11 +682,26 @@ impl CommandRunner for PhoneSim {
                     .get(&(pkg.to_string(), op.to_string()))
                     .cloned();
                 let a17 = *self.appops_android17.lock().unwrap();
+                let uid_mode = self
+                    .uid_ops
+                    .lock()
+                    .unwrap()
+                    .get(&(pkg.to_string(), op.to_string()))
+                    .cloned();
+                if let (Some(m), None) = (&uid_mode, &mode) {
+                    // Como en el Vivo real: sin entrada del paquete solo sale esta línea.
+                    return Ok(CommandOutput::ok(&format!("Uid mode: {op}: {m}\n")));
+                }
+                let uid_line = uid_mode.map_or(String::new(), |m| format!("Uid mode: {op}: {m}\n"));
                 CommandOutput::ok(&match mode {
-                    Some(m) => format!("{op}: {m}; time=+1d2h ago\n"),
+                    Some(m) => format!("{uid_line}{op}: {m}; time=+1d2h ago\n"),
                     None if a17 => "No operations.\r\nDefault mode: allow\r\n".to_string(),
                     None => "No operations.\n".to_string(),
                 })
+            }
+            ["cmd", "appops", "set", "--uid", pkg, op, mode] => {
+                self.set_uid_mode(pkg, op, mode);
+                CommandOutput::ok("")
             }
             ["cmd", "appops", "set", pkg, op, mode] => {
                 let a17 = *self.appops_android17.lock().unwrap();
@@ -681,8 +718,13 @@ impl CommandRunner for PhoneSim {
             }
             ["dumpsys", "package", pkg] if self.infos.lock().unwrap().contains_key(*pkg) => {
                 let (uid, asks, granted) = self.infos.lock().unwrap()[*pkg].clone();
+                let shared = if self.shared.lock().unwrap().contains(*pkg) {
+                    "    sharedUser=SharedUserSetting{1a2b com.example.shared/10425}\n"
+                } else {
+                    ""
+                };
                 let mut text = format!(
-                    "Packages:\n  Package [{pkg}] (1a2b):\n    appId={uid}\n    requested permissions:\n"
+                    "Packages:\n  Package [{pkg}] (1a2b):\n    appId={uid}\n{shared}    requested permissions:\n"
                 );
                 for p in &asks {
                     text.push_str(&format!("      android.permission.{p}\n"));

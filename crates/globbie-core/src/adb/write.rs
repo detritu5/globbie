@@ -42,6 +42,18 @@ impl AppOp {
         }
     }
 
+    /// Android guarda estos tres permisos por identidad de app (UID): es lo que cambia su
+    /// interruptor en Ajustes. OriginOS 7 acepta la orden sobre el paquete, pero no la guarda
+    /// (prueba real del 22 dic 2026), así que se leen y se escriben con `--uid`.
+    pub fn per_uid(&self) -> bool {
+        matches!(
+            self,
+            Self::UseFullScreenIntent
+                | Self::ScheduleExactAlarm
+                | Self::AutoRevokePermissionsIfUnused
+        )
+    }
+
     pub fn parse(s: &str) -> Option<AppOp> {
         Self::ALL.into_iter().find(|o| o.as_str() == s)
     }
@@ -351,8 +363,15 @@ impl WriteCommand {
                 format!("-{package}"),
             ),
             Self::AppOpsSet { package, op, mode } => {
-                let mut v = words(&["cmd", "appops", "set", package]);
-                v.extend([op.as_str().to_string(), mode.as_str().to_string()]);
+                let mut v = words(&["cmd", "appops", "set"]);
+                if op.per_uid() {
+                    v.push("--uid".to_string());
+                }
+                v.extend([
+                    package.clone(),
+                    op.as_str().to_string(),
+                    mode.as_str().to_string(),
+                ]);
                 v
             }
             Self::NotificationPermission { package, granted } => {
@@ -716,6 +735,21 @@ mod tests {
             assert_eq!(AppOpMode::parse(m.as_str()), Some(m));
         }
         assert_eq!(AppOp::parse("CAMERA"), None);
+        // Los permisos especiales van por identidad; los de segundo plano, por paquete.
+        for o in AppOp::ALL {
+            let c = WriteCommand::AppOpsSet {
+                package: "com.a.b".into(),
+                op: o,
+                mode: AppOpMode::Allow,
+            };
+            c.validate().unwrap();
+            let uid = if o.per_uid() { "--uid " } else { "" };
+            assert_eq!(
+                c.display(),
+                format!("adb shell cmd appops set {uid}com.a.b {} allow", o.as_str())
+            );
+        }
+        assert_eq!(AppOp::ALL.iter().filter(|o| o.per_uid()).count(), 3);
         let c = WriteCommand::AppOpsSet {
             package: "com.a.b".into(),
             op: AppOp::WakeLock,

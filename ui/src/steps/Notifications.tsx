@@ -73,9 +73,9 @@ function commandsOf(pkg: string): string[] {
 function extraCommandsOf(pkg: string): string[] {
   return [
     `adb shell pm grant --user 0 ${pkg} android.permission.POST_NOTIFICATIONS`,
-    `adb shell cmd appops set ${pkg} USE_FULL_SCREEN_INTENT allow`,
-    `adb shell cmd appops set ${pkg} SCHEDULE_EXACT_ALARM allow`,
-    `adb shell cmd appops set ${pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`,
+    `adb shell cmd appops set --uid ${pkg} USE_FULL_SCREEN_INTENT allow`,
+    `adb shell cmd appops set --uid ${pkg} SCHEDULE_EXACT_ALARM allow`,
+    `adb shell cmd appops set --uid ${pkg} AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore`,
     "adb shell cmd netpolicy add restrict-background-whitelist <uid>",
   ];
 }

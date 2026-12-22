@@ -11,13 +11,16 @@ use crate::adb::{Adb, AdbError, AppOpMode, DataList, PackageState, WriteCommand}
 use crate::debloat::{
     attempt, check_batch, check_device, detail_of, Attempt, StopReason, BATCH_SIZE,
 };
-use crate::journal::{ChangeEntry, ChangeStatus, InstallEntry, Journal, RestoreEntry, TweakEntry};
+use crate::journal::{
+    ChangeEntry, ChangeStatus, InstallEntry, Journal, RestoreEntry, TweakEntry, TweakStatus,
+};
 use crate::profiles::{Namespace, Profile};
 use crate::safety::{Action, PostCheck};
 use crate::session::now_rfc3339;
 use crate::snapshot::{SettingValue, Snapshot};
 use crate::tweaks::{
     original_state, package_info, read_raw_state, read_setting, DataPolicy, Tweak, TweakState,
+    UNCHANGED,
 };
 
 /// Qué se restaura: un cambio (`id`), un lote o todo lo que Globbie cambió.
@@ -366,6 +369,13 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
 fn restore_tweak(adb: &Adb, original: &Snapshot, journal: &Journal, entry: &TweakEntry) -> Step {
     let t = &entry.tweak;
     let target = original_state(t, original, journal).unwrap_or_else(|| entry.original.clone());
+    // El móvil no llegó a guardar este permiso. Si ahora tiene otro valor lo eligió el usuario en
+    // Ajustes (mismo sitio, la identidad de la app): no se le quita.
+    if let (Tweak::AppOp { op, .. }, TweakStatus::Failed { detail }) = (t, &entry.status) {
+        if op.per_uid() && detail == UNCHANGED {
+            return finished(true, "El móvil no llegó a aplicar este ajuste.", false);
+        }
+    }
     // Android borra estos dos ajustes al desinstalar la app. Si se reinstaló, el UID antiguo
     // puede ser ya de otra app: no se toca.
     if let Tweak::NotificationPermission { package } | Tweak::BackgroundData { package, .. } = t {
@@ -1164,7 +1174,7 @@ mod tests {
 
     // --- ajustes y apps instaladas (x500) ---
 
-    use crate::journal::{InstallEntry, TweakStatus};
+    use crate::journal::InstallEntry;
     use crate::profiles::Namespace;
     use crate::runner::FakeRunner;
     use crate::safety::WriteContext;
