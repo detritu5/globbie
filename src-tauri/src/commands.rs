@@ -1246,7 +1246,14 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
         };
         *st.last_postcheck.lock().unwrap() = Some(pc.clone());
         emit_report(3, "build");
-        let current = this_run.unwrap_or(original);
+        // Las cifras del informe son las de ahora, no las de la copia ni las del historial.
+        let current = match this_run.unwrap_or(original).refreshed(&adb) {
+            Ok(c) => c,
+            Err(e) => {
+                *st.last_postcheck.lock().unwrap() = None;
+                return Err(adb_error_es(e));
+            }
+        };
         let steps = load_progress(&st.store, &serial).steps;
         let report =
             report::final_report(&current, profile, &journal, Some(&pc), &verified, &steps);
