@@ -217,10 +217,13 @@ pub(crate) struct PhoneSim {
     /// `set … allow` no guarda nada (es el de por defecto).
     appops_android17: Mutex<bool>,
     /// Paquete → (UID, permisos que pide, permiso de avisos concedido) para `dumpsys package`.
-    infos: Mutex<BTreeMap<String, (u32, Vec<String>, bool)>>,
+    infos: Mutex<BTreeMap<String, SimInfo>>,
     /// UID en las listas del ahorro de datos: `true` = puede usar datos, `false` = no puede.
     data_policy: Mutex<BTreeMap<u32, bool>>,
 }
+
+/// UID, permisos que pide y permiso de avisos concedido.
+type SimInfo = (u32, Vec<String>, bool);
 
 /// Una respuesta de `adb install`: lo que dice y los paquetes que deja instalados si sale bien.
 pub(crate) struct SimInstall {
