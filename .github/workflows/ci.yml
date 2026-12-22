@@ -23,7 +23,11 @@ jobs:
           git fetch --depth 1 origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy -p globbie-core --all-targets -- -D warnings
       - run: cargo test -p globbie-core
       - uses: actions/setup-node@v4
         with:

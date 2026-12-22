@@ -25,7 +25,8 @@ Los pasos para empezar y terminar un turno están en `HANDOFF.md`, sección 4. S
   turnan; nunca a la vez sobre la misma rama.
 - **Cada herramienta en su rama:** Antigravity usa `antigravity/<tema>`; Claude usa `claude/...`.
 - **Rama de integración:** `claude/project-thread-iuc0cy` (la de la PR 1). Nadie hace commit
-  directo en ella ni en `main`: todo entra por PR y **solo Detri fusiona**.
+  directo en ella ni en `main`: todo entra por PR. **Pueden fusionar Detri y Claude**;
+  a `main`, solo si Detri lo pide.
 - Nunca `git push --force` a una rama que no sea tuya, nunca reescribir historia ajena, nunca
   borrar ramas de otros.
 

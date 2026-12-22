@@ -107,7 +107,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 - De Claude a Antigravity: Detri abre el repo en Antigravity y le pide seguir según `HANDOFF.md`.
 - De Antigravity a Claude: Detri dice en el chat del proyecto «vuelvo de Antigravity, su rama es
   `antigravity/<tema>`». Claude hace `fetch`, lee este archivo y continúa desde esa rama.
-- Solo Detri fusiona PR. Antes de cambiar de herramienta conviene fusionar lo que esté bueno, así
+- Pueden fusionar PR Detri y Claude (a `main`, solo si Detri lo pide). Antes de cambiar de herramienta conviene fusionar lo que esté bueno, así
   el siguiente parte de una sola rama.
 
 ## 5. Dónde está cada cosa
@@ -144,6 +144,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-22 | Claude | `claude/auditoria-opus-5-6` | Auditoría de las instrucciones para Opus 5.6 y Claude Code 2.1.354: lectura inicial más corta, historial aparte, planes ejecutados marcados como archivo y permisos de `adb` en `.claude/settings.json`. Sin cambios de código ni en las secciones 3, 4 y 5 de `AGENTS.md` | Revisión de Detri; decidir si el repositorio vuelve a ser privado |
+| 2026-12-22 | Claude | `claude/auditoria-opus-5-6` | Auditoría de las instrucciones para Opus 5.6 y Claude Code 2.1.354: lectura inicial más corta, historial aparte, planes ejecutados marcados como archivo y permisos de `adb` en `.claude/settings.json`. La CI pasa `fmt` y `clippy` del núcleo y Claude también puede fusionar (decisiones de Detri). Sin cambios de código ni en las secciones 3, 4 y 5 de `AGENTS.md` | Revisión de Detri; decidir si el repositorio vuelve a ser privado |
 | 2026-12-22 | Claude | `claude/project-thread-bgo6vj` | Tras la prueba real del Vivo (paso 9 en PASS, sin cuelgues nuevos): el informe cuenta lo que hay ahora en el móvil y no el historial (decía 85 desactivadas y había 45), y avisos a pantalla completa, alarmas exactas y conservar permisos se escriben y leen por identidad (`appops set --uid`), porque OriginOS 7 no guarda los del paquete. No se tocan en apps con identidad compartida | Que Detri repita el paso 7 en el Vivo: `--uid` es una hipótesis sin confirmar |
 | 2026-12-22 | Claude | `claude/project-thread-x0ui6z` | Fusionadas las PR 12 a 16 en la rama de la PR 1 (decisión de Detri). Solo chocaba este archivo; sin cambios de código propios | Prueba de Detri con el instalador de la rama de la PR 1 |
