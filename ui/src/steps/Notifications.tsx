@@ -14,10 +14,12 @@ import {
   type Level,
   type ManualRules,
   type NotifPlan,
+  type NotifRow,
   type RestoreTarget,
   type Tweak,
   type TweakOutcome,
 } from "../api";
+import AppPicker from "../components/AppPicker";
 import AutostartList from "../components/AutostartList";
 import ExportLogsButton from "../components/ExportLogsButton";
 import ForceContinue from "../components/ForceContinue";
@@ -25,14 +27,12 @@ import LostPanel from "../components/LostPanel";
 import { StopPanel } from "../components/RedAlertPanel";
 import RestoreResult, { type Restore } from "../components/RestoreResult";
 import { plural, t } from "../i18n/t";
+import { appName } from "../state/appNames";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
 import { mergeRules } from "../state/rules";
 import { resultFor } from "../state/tweaks";
 import { isAlertStop, restoreClean, useStore } from "../state/store";
-
-/** Un nombre de paquete de Android: al menos dos tramos separados por punto. */
-const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
 const OPS: AppOp[] = ["RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND", "WAKE_LOCK"];
 
@@ -108,6 +108,84 @@ function packageResult(pkg: string, outcome: TweakOutcome): string {
   return t("notif.row_failed");
 }
 
+/** Fila del plan de un paquete, venga de las propuestas o de las listas para añadir. */
+function rowOf(plan: NotifPlan, pkg: string): NotifRow {
+  return (
+    [...plan.rows, ...plan.user_apps, ...plan.system_apps].find((r) => r.package === pkg) ?? {
+      package: pkg,
+      name: null,
+      preselected: false,
+      done: false,
+    }
+  );
+}
+
+/** Una app que se va a blindar: con casilla (propuestas) o con botón de quitar (añadidas). */
+function AppRow({
+  row,
+  level,
+  refused,
+  checked,
+  onToggle,
+  onRemove,
+}: {
+  row: NotifRow;
+  level: Level;
+  refused: AppOp[];
+  checked?: boolean;
+  onToggle?: () => void;
+  onRemove?: () => void;
+}) {
+  const pkg = row.package;
+  const name = appName(pkg, row.name);
+  return (
+    <li className="plan-row">
+      <div className="plan-main">
+        {onToggle ? (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              aria-label={t("notif.select_aria", { name })}
+              checked={checked}
+              onChange={onToggle}
+            />
+            <strong>{name}</strong>
+          </label>
+        ) : (
+          <strong>{name}</strong>
+        )}
+        <p className="muted">{t("notif.what")}</p>
+        {row.done && <p>{t(onToggle ? "notif.already_rest" : "notif.already_rest_added")}</p>}
+        {level !== "novato" && (
+          <dl className="plan-tech">
+            <dd>
+              <code>{pkg}</code>
+            </dd>
+            {commandsOf(pkg).map((c) => (
+              <dd key={c}>
+                <code>{c}</code>
+              </dd>
+            ))}
+            <dd className="muted">{t("notif.extra_hint")}</dd>
+            {extraCommandsOf(pkg, refused).map((c) => (
+              <dd key={c}>
+                <code>{c}</code>
+              </dd>
+            ))}
+            <dd className="muted">{t("notif.undo_all")}</dd>
+          </dl>
+        )}
+      </div>
+      {row.done && <span className="tag">{t("notif.already")}</span>}
+      {onRemove && (
+        <button type="button" aria-label={t("notif.remove_aria", { name })} onClick={onRemove}>
+          ×
+        </button>
+      )}
+    </li>
+  );
+}
+
 export default function Notifications() {
   const level: Level = useStore((s) => s.level);
   const lastStop = useStore((s) => s.lastStop);
@@ -116,8 +194,6 @@ export default function Notifications() {
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [extras, setExtras] = useState<string[]>([]);
-  const [extraInput, setExtraInput] = useState("");
-  const [extraError, setExtraError] = useState(false);
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const [gate, setGate] = useState<Gate>();
   const [gateError, setGateError] = useState(false);
@@ -151,6 +227,7 @@ export default function Notifications() {
       const plan = await notificationsPlan();
       if (id !== loadId.current) return;
       setSelected(new Set(plan.rows.filter((r) => r.preselected).map((r) => r.package)));
+      setExtras([]);
       setPhase({ kind: "review", plan, notice });
     } catch (e) {
       if (id !== loadId.current) return;
@@ -195,20 +272,16 @@ export default function Notifications() {
       return next;
     });
 
-  const addExtra = (plan: NotifPlan) => {
-    const pkg = extraInput.trim();
-    if (!PACKAGE_RE.test(pkg)) {
-      setExtraError(true);
-      return;
-    }
-    setExtraError(false);
-    setExtraInput("");
-    if (plan.rows.some((r) => r.package === pkg) || extras.includes(pkg)) {
-      setSelected((s) => new Set(s).add(pkg));
-      return;
-    }
-    setExtras((e) => [...e, pkg]);
-    setSelected((s) => new Set(s).add(pkg));
+  /** Añade o quita una app de las listas; las añadidas se ven debajo, en el orden elegido. */
+  const toggleExtra = (pkg: string) => {
+    const add = !extras.includes(pkg);
+    setExtras((e) => (add ? [...e, pkg] : e.filter((x) => x !== pkg)));
+    setSelected((sel) => {
+      const next = new Set(sel);
+      if (add) next.add(pkg);
+      else next.delete(pkg);
+      return next;
+    });
   };
 
   const chosen = (plan: NotifPlan) =>
@@ -272,15 +345,6 @@ export default function Notifications() {
     }
   };
 
-  const removeExtra = (pkg: string) => {
-    setExtras((e) => e.filter((x) => x !== pkg));
-    setSelected((s) => {
-      const next = new Set(s);
-      next.delete(pkg);
-      return next;
-    });
-  };
-
   const restoreNow = async (target: RestoreTarget) => {
     if (busy.current) return;
     busy.current = true;
@@ -312,6 +376,7 @@ export default function Notifications() {
     }
   };
 
+  const extraSet = new Set(extras);
   const alerted = lastStop !== null;
   const showStop = alerted && (phase.kind === "done" || phase.kind === "stopped");
   const working = restore.kind === "working";
@@ -355,74 +420,44 @@ export default function Notifications() {
               <p className="muted">{t("notif.keep_by_hand")}</p>
             )}
             <ul className="plan-rows">
-              {[...phase.plan.rows.map((r) => ({ pkg: r.package, name: r.name, done: r.done })), ...extras.map((pkg) => ({ pkg, name: null, done: false }))].map((r) => {
-                const name = r.name ?? r.pkg;
-                return (
-                  <li key={r.pkg} className="plan-row">
-                    <div className="plan-main">
-                      <label className="toggle">
-                        <input
-                          type="checkbox"
-                          aria-label={t("notif.select_aria", { name })}
-                          checked={selected.has(r.pkg)}
-                          onChange={() => toggle(r.pkg)}
-                        />
-                        <strong>{name}</strong>
-                      </label>
-                      <p className="muted">{t("notif.what")}</p>
-                      {r.done && <p>{t("notif.already_rest")}</p>}
-                      {level !== "novato" && (
-                        <dl className="plan-tech">
-                          <dd>
-                            <code>{r.pkg}</code>
-                          </dd>
-                          {commandsOf(r.pkg).map((c) => (
-                            <dd key={c}>
-                              <code>{c}</code>
-                            </dd>
-                          ))}
-                          <dd className="muted">{t("notif.extra_hint")}</dd>
-                          {extraCommandsOf(r.pkg, phase.plan.refused_ops).map((c) => (
-                            <dd key={c}>
-                              <code>{c}</code>
-                            </dd>
-                          ))}
-                          <dd className="muted">{t("notif.undo_all")}</dd>
-                        </dl>
-                      )}
-                    </div>
-                    {r.done && <span className="tag">{t("notif.already")}</span>}
-                    {extras.includes(r.pkg) && (
-                      <button
-                        type="button"
-                        aria-label={t("notif.remove_aria", { name: r.pkg })}
-                        onClick={() => removeExtra(r.pkg)}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
+              {phase.plan.rows.map((r) => (
+                <AppRow
+                  key={r.package}
+                  row={r}
+                  level={level}
+                  refused={phase.plan.refused_ops}
+                  checked={selected.has(r.package)}
+                  onToggle={() => toggle(r.package)}
+                />
+              ))}
             </ul>
           </section>
-          {phase.plan.extra_allowed && level !== "novato" && (
+          {phase.plan.user_apps.length + phase.plan.system_apps.length > 0 && (
             <section className="tier-card">
               <h3>{t("notif.add_title")}</h3>
               <p className="muted">{t("notif.add_hint")}</p>
-              <input
-                type="text"
-                aria-label={t("notif.add_aria")}
-                value={extraInput}
-                onChange={(e) => {
-                  setExtraInput(e.target.value);
-                  setExtraError(false);
-                }}
-              />{" "}
-              <button type="button" onClick={() => addExtra(phase.plan)}>
-                {t("notif.add")}
-              </button>
-              {extraError && <p className="blocked-msg">{t("notif.add_invalid")}</p>}
+              <AppPicker
+                userApps={phase.plan.user_apps}
+                systemApps={phase.plan.system_apps}
+                selected={extraSet}
+                onToggle={toggleExtra}
+              />
+              {extras.length > 0 && (
+                <>
+                  <h4>{t("notif.added_title")}</h4>
+                  <ul className="plan-rows" aria-label={t("notif.added_title")}>
+                    {extras.map((pkg) => (
+                      <AppRow
+                        key={pkg}
+                        row={rowOf(phase.plan, pkg)}
+                        level={level}
+                        refused={phase.plan.refused_ops}
+                        onRemove={() => toggleExtra(pkg)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
           )}
           <div className="debloat-actions">
@@ -492,7 +527,7 @@ export default function Notifications() {
                 const refused = refusedExtras(pkg, phase.outcome);
                 return (
                   <li key={pkg}>
-                    <span>{phase.plan.rows.find((r) => r.package === pkg)?.name ?? pkg}</span>
+                    <span>{appName(pkg, rowOf(phase.plan, pkg).name)}</span>
                     <span className="muted">
                       {packageResult(pkg, phase.outcome)}
                       {refused.length > 0 && ` · ${t("notif.extra_refused", { list: refused.join(", ") })}`}

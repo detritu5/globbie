@@ -32,8 +32,11 @@ pub struct NotifRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NotifPlan {
     pub rows: Vec<NotifRow>,
-    /// Intermedio y Avanzado pueden añadir cualquier app de terceros instalada.
-    pub extra_allowed: bool,
+    /// Apps instaladas por el usuario que se pueden añadir en cualquier nivel, sin las de `rows`.
+    pub user_apps: Vec<NotifRow>,
+    /// Apps del sistema que se pueden añadir, sin las de `rows`, los intocables ni las capas de
+    /// recursos. Vacía en Novato.
+    pub system_apps: Vec<NotifRow>,
     /// Permisos especiales que esta ROM no guarda por ADB: no se intentan.
     pub refused_ops: Vec<AppOp>,
 }
@@ -131,25 +134,44 @@ fn extra_tweaks(adb: &Adb, ctx: &WriteContext, package: &str) -> Vec<Tweak> {
     out
 }
 
+/// Nombre legible de los paquetes que Globbie conoce: listas del perfil y catálogo (que manda).
+fn known_names<'a>(profile: &'a Profile, catalog: &'a Catalog) -> BTreeMap<&'a str, &'a str> {
+    let debloat = &profile.debloat;
+    let mut names = BTreeMap::new();
+    for tier in [
+        &debloat.tier_1_telemetry_and_active_cn_bloat,
+        &debloat.tier_2_cn_plugins_and_setup_junk,
+        &debloat.tier_3_optional_ask_user,
+        &debloat.tier_4_keep_or_restrict_only,
+    ] {
+        for p in &tier.packages {
+            if let Some(name) = &p.name {
+                names.insert(p.package.as_str(), name.as_str());
+            }
+        }
+    }
+    for a in &catalog.optional {
+        names.insert(a.package.as_str(), a.name.as_str());
+    }
+    for a in &catalog.google {
+        names.insert(a.package.as_str(), a.name.as_str());
+    }
+    for a in &catalog.github {
+        names.insert(a.package.as_str(), a.name.as_str());
+    }
+    names
+}
+
 /// Candidatos del perfil y apps del catálogo con `whitelist_pem`, solo los que están instalados
-/// y activos ahora (el verificador rechazaría el resto). No toca el móvil.
+/// y activos ahora (el verificador rechazaría el resto). Aparte, las demás apps activas para que
+/// el usuario elija: en Novato, solo las suyas. No toca el móvil.
 pub fn plan_notifications(
     profile: &Profile,
     catalog: &Catalog,
     current: &Snapshot,
     level: Level,
 ) -> NotifPlan {
-    let names: BTreeMap<&str, &str> = catalog
-        .github
-        .iter()
-        .map(|a| (a.package.as_str(), a.name.as_str()))
-        .chain(
-            catalog
-                .google
-                .iter()
-                .map(|a| (a.package.as_str(), a.name.as_str())),
-        )
-        .collect();
+    let names = known_names(profile, catalog);
     let from_catalog = catalog
         .github
         .iter()
@@ -170,21 +192,47 @@ pub fn plan_notifications(
         .chain(from_catalog);
 
     let p = &current.packages;
+    let row = |pkg: &str, preselected: bool| NotifRow {
+        package: pkg.to_string(),
+        name: names.get(pkg).map(|n| n.to_string()),
+        preselected,
+        done: current.deviceidle_whitelist.iter().any(|w| w == pkg),
+    };
     let mut seen = BTreeSet::new();
     let rows = candidates
         .filter(|pkg| p.all.contains(*pkg) && !p.disabled.contains(*pkg) && seen.insert(*pkg))
-        .map(|pkg| NotifRow {
-            package: pkg.to_string(),
-            name: names.get(pkg).map(|n| n.to_string()),
-            preselected: true,
-            done: current.deviceidle_whitelist.iter().any(|w| w == pkg),
-        })
+        .map(|pkg| row(pkg, true))
         .collect();
+
+    let system_allowed = level != Level::Novato;
+    let untouchable = profile.all_untouchable();
+    let (mut user_apps, mut system_apps) = (Vec::new(), Vec::new());
+    // `all` y `disabled` están recién leídos; `system` es de la copia. Así, una app instalada
+    // después de la copia (por ejemplo, en el paso 4) también sale, entre las del usuario.
+    for pkg in p.all.difference(&p.disabled) {
+        if seen.contains(pkg.as_str()) {
+            continue;
+        }
+        if !p.system.contains(pkg) {
+            user_apps.push(row(pkg, false));
+        } else if system_allowed && !untouchable.contains(pkg) && !is_overlay(current, pkg) {
+            system_apps.push(row(pkg, false));
+        }
+    }
     NotifPlan {
         rows,
-        extra_allowed: level != Level::Novato,
+        user_apps,
+        system_apps,
         refused_ops: profile.settings.notif_appops_refused_by_rom.clone(),
     }
+}
+
+/// Capa de recursos (colores, iconos…): no tiene código, así que no hay nada que blindar.
+fn is_overlay(current: &Snapshot, pkg: &str) -> bool {
+    current
+        .package_paths
+        .get(pkg)
+        .is_some_and(|path| path.contains("/overlay/"))
 }
 
 /// Aplica en el paso 7 los cuatro ajustes básicos de cada app y los extra que le sirvan.
@@ -396,11 +444,54 @@ mod tests {
     }
 
     #[test]
-    fn extra_apps_allowed_from_intermedio() {
+    fn extra_apps_are_listed_by_user_and_system() {
+        let mut env = Env::x500();
+        // Instalada después de la copia: solo está en `all`, que se vuelve a leer del móvil.
+        env.snap.packages.all.insert("com.example.nueva".into());
+        env.snap.packages.disabled.insert("com.vivo.gallery".into());
+        let plan = env.plan(Level::Intermedio);
+        let has = |rows: &[NotifRow], p: &str| rows.iter().any(|r| r.package == p);
+
+        for p in ["com.example.userapp062", "com.example.nueva"] {
+            assert!(has(&plan.user_apps, p), "falta {p}");
+            assert!(!has(&plan.system_apps, p), "{p} no es del sistema");
+        }
+        assert!(has(&plan.system_apps, "com.android.mms"));
+        assert!(!has(&plan.user_apps, "com.android.mms"));
+        // Ni intocables, ni desactivadas, ni capas de recursos.
+        for p in [
+            "com.android.systemui",
+            "com.android.packageinstaller",
+            "com.vivo.abe",
+            "com.vivo.gallery",
+            "com.juphoon.cloud.sdkoverlay",
+        ] {
+            assert!(!has(&plan.system_apps, p), "{p} no se ofrece");
+            assert!(!has(&plan.user_apps, p), "{p} no se ofrece");
+        }
+        // Nada marcado de antemano ni repetido con las propuestas.
+        for r in plan.user_apps.iter().chain(&plan.system_apps) {
+            assert!(!r.preselected);
+            assert!(!has(&plan.rows, &r.package), "{} repetida", r.package);
+        }
+        // Las que conoce el perfil llevan nombre.
+        let share = plan
+            .system_apps
+            .iter()
+            .find(|r| r.package == "com.vivo.easyshare")
+            .unwrap();
+        assert_eq!(share.name.as_deref(), Some("EasyShare"));
+    }
+
+    #[test]
+    fn novato_can_only_add_user_apps() {
         let env = Env::x500();
-        assert!(!env.plan(Level::Novato).extra_allowed);
-        assert!(env.plan(Level::Intermedio).extra_allowed);
-        assert!(env.plan(Level::Avanzado).extra_allowed);
+        let novato = env.plan(Level::Novato);
+        let avanzado = env.plan(Level::Avanzado);
+        assert!(!novato.user_apps.is_empty());
+        assert_eq!(novato.user_apps, avanzado.user_apps);
+        assert!(novato.system_apps.is_empty());
+        assert!(!avanzado.system_apps.is_empty());
     }
 
     #[test]

@@ -14,6 +14,12 @@ const rows: api.NotifRow[] = [
   { package: "com.rosan.installer.x.revived", name: null, preselected: false, done: false },
 ];
 
+const extra = (pkg: string, name: string | null = null, done = false): api.NotifRow => ({
+  package: pkg, name, preselected: false, done,
+});
+const userApps = [extra("com.ejemplo.app"), extra("org.thoughtcrime.securesms"), extra("com.ejemplo.banco", null, true)];
+const systemApps = [extra("com.android.mms"), extra("com.vivo.easyshare", "EasyShare")];
+
 const doze = (pkg: string): api.Tweak => ({ kind: "doze_allow", detail: { package: pkg } });
 const op = (pkg: string, o: api.AppOp): api.Tweak => ({ kind: "app_op", detail: { package: pkg, op: o, mode: "allow" } });
 const fourFor = (pkg: string): api.Tweak[] => [
@@ -30,7 +36,7 @@ const outcome = (pkgs: string[], over: Partial<api.TweakOutcome> = {}): api.Twea
 let emitProgress: ((p: api.DebloatProgress) => void) | undefined;
 const unlisten = vi.fn<() => void>();
 
-function setup(level: Level = "novato", extraAllowed = false, refused: api.AppOp[] = []) {
+function setup(level: Level = "novato", withLists = false, refused: api.AppOp[] = []) {
   useStore.setState({ ...initialState(), level });
   const summary: api.SnapshotSummary = {
     serial: "10AD5Z2", brand: "x", profile_name: null, model: "V2507A", market_name: null, rom_version: null, android_release: "16",
@@ -40,7 +46,11 @@ function setup(level: Level = "novato", extraAllowed = false, refused: api.AppOp
   };
   useStore.getState().setDevice(summary);
   useStore.getState().continueAfterBackup(summary);
-  vi.mocked(api.notificationsPlan).mockResolvedValue({ rows, extra_allowed: extraAllowed, refused_ops: refused });
+  vi.mocked(api.notificationsPlan).mockResolvedValue({
+    rows, refused_ops: refused,
+    // Como el núcleo: en Novato no hay lista del sistema.
+    user_apps: withLists ? userApps : [], system_apps: withLists && level !== "novato" ? systemApps : [],
+  });
   return render(<Notifications />);
 }
 
@@ -78,27 +88,80 @@ test("lo que la ROM no guarda no se enseña como orden y se explica cómo ponerl
   expect(screen.getByText(/no deja que Globbie desactive la pausa/)).toBeInTheDocument();
 });
 
-test("notifications_novato_cannot_add", async () => {
-  setup("novato", true);
-  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
-  expect(screen.queryByRole("button", { name: "Añadir otra app" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("textbox", { name: "Paquete de la app" })).not.toBeInTheDocument();
-});
-
-test("intermedio puede añadir otra app y se envía con las demás", async () => {
+test("novato puede añadir apps suyas, pero no del sistema ni ve las órdenes", async () => {
   vi.mocked(api.applyNotifications).mockResolvedValue(outcome([]));
-  setup("intermedio", true);
-  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
-  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "no es un paquete" } });
-  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
-  expect(screen.getByText("Eso no parece un nombre de paquete.")).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "com.ejemplo.app" } });
-  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
-  expect(screen.getByRole("checkbox", { name: "Blindar com.ejemplo.app" })).toBeChecked();
+  setup("novato", true);
+  fireEvent.click(await screen.findByRole("button", { name: /Tus apps \(3\)/ }));
+  expect(screen.queryByRole("button", { name: /Apps del sistema/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.ejemplo.banco" }));
+  expect(screen.queryByText(/adb shell/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Blindar 3 apps" }));
   await waitFor(() =>
-    expect(api.applyNotifications).toHaveBeenCalledWith(["com.whatsapp", "org.telegram.messenger", "com.ejemplo.app"]),
+    expect(api.applyNotifications).toHaveBeenCalledWith(["com.whatsapp", "org.telegram.messenger", "com.ejemplo.banco"]),
   );
+});
+
+test("sin apps que añadir no se enseñan las listas", async () => {
+  setup("intermedio");
+  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
+  expect(screen.queryByText("Añadir más apps")).not.toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+});
+
+test("intermedio elige apps de las listas de usuario y sistema y se envían con las demás", async () => {
+  vi.mocked(api.applyNotifications).mockResolvedValue(outcome([]));
+  setup("intermedio", true);
+  // Las dos listas empiezan cerradas y dicen cuántas apps tienen.
+  const user = await screen.findByRole("button", { name: /Tus apps \(3\)/ });
+  const system = screen.getByRole("button", { name: /Apps del sistema \(2\)/ });
+  expect(user).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("checkbox", { name: "Añadir com.ejemplo.app" })).not.toBeInTheDocument();
+
+  fireEvent.click(user);
+  // Las que tienen nombre conocido van primero.
+  const names = within(screen.getByRole("list", { name: "Tus apps" })).getAllByRole("checkbox").map((x) => x.getAttribute("aria-label"));
+  expect(names).toEqual(["Añadir Signal", "Añadir com.ejemplo.app", "Añadir com.ejemplo.banco"]);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.ejemplo.app" }));
+  fireEvent.click(system);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir Mensajes" }));
+
+  const added = screen.getByRole("list", { name: "Apps que has añadido" });
+  expect(within(added).getByText("adb shell dumpsys deviceidle whitelist +com.android.mms")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Blindar 4 apps" }));
+  await waitFor(() =>
+    expect(api.applyNotifications).toHaveBeenCalledWith([
+      "com.whatsapp", "org.telegram.messenger", "com.ejemplo.app", "com.android.mms",
+    ]),
+  );
+});
+
+test("una app añadida se quita con la × o desmarcándola en la lista", async () => {
+  setup("intermedio", true);
+  fireEvent.click(await screen.findByRole("button", { name: /Tus apps/ }));
+  const box = screen.getByRole("checkbox", { name: "Añadir Signal" });
+  fireEvent.click(box);
+  expect(screen.getByRole("button", { name: "Blindar 3 apps" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Quitar Signal" }));
+  expect(box).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Blindar 2 apps" })).toBeInTheDocument();
+  fireEvent.click(box);
+  fireEvent.click(box);
+  expect(screen.queryByRole("list", { name: "Apps que has añadido" })).not.toBeInTheDocument();
+});
+
+test("el buscador mira el nombre y el paquete en las dos listas", async () => {
+  setup("intermedio", true);
+  const search = await screen.findByRole("searchbox");
+  fireEvent.change(search, { target: { value: "SIGNÁL" } });
+  expect(screen.getByRole("checkbox", { name: "Añadir Signal" })).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Apps del sistema" })).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "vivo easy" } });
+  expect(screen.getByRole("checkbox", { name: "Añadir EasyShare" })).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "nada de esto" } });
+  expect(screen.getByText("No hay ninguna app activa que coincida.")).toBeInTheDocument();
+  // Al borrar la búsqueda, las listas vuelven a estar cerradas.
+  fireEvent.change(search, { target: { value: "" } });
+  expect(screen.getByRole("button", { name: /Tus apps/ })).toHaveAttribute("aria-expanded", "false");
 });
 
 test("intermedio ve las órdenes de cada app", async () => {
@@ -215,26 +278,14 @@ test("si manual_rules falla avisa, muestra la lista parcial y Reintentar la comp
   expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
 });
 
-test("una app añadida se puede quitar con la ×", async () => {
-  setup("intermedio", true);
-  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
-  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "com.ejemplo.app" } });
-  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
-  expect(screen.getByRole("checkbox", { name: "Blindar com.ejemplo.app" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Quitar com.ejemplo.app" }));
-  expect(screen.queryByRole("checkbox", { name: "Blindar com.ejemplo.app" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Blindar 2 apps" })).toBeInTheDocument();
-});
-
-test("si apply_notifications falla con apps añadidas sugiere que quizá no estén instaladas", async () => {
+test("si apply_notifications falla con apps añadidas sugiere que quizá ya no estén en el móvil", async () => {
   vi.mocked(api.applyNotifications).mockRejectedValue("Hay paquetes que no están en la lista");
   setup("intermedio", true);
-  await screen.findByRole("checkbox", { name: "Blindar WhatsApp" });
-  fireEvent.change(screen.getByRole("textbox", { name: "Paquete de la app" }), { target: { value: "com.ejemplo.app" } });
-  fireEvent.click(screen.getByRole("button", { name: "Añadir otra app" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Tus apps/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Añadir com.ejemplo.app" }));
   fireEvent.click(screen.getByRole("button", { name: "Blindar 3 apps" }));
   expect(await screen.findByText(/No se han podido aplicar los cambios/)).toBeInTheDocument();
-  expect(screen.getByText(/alguna app añadida no esté instalada/)).toBeInTheDocument();
+  expect(screen.getByText(/alguna app añadida ya no esté en el móvil/)).toBeInTheDocument();
 });
 
 test("si Reintentar vuelve a fallar lo dice con el detalle y deja continuar con la lista parcial", async () => {
