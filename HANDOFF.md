@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **22 dic 2026**, Claude, rama `claude/paso7-elegir-apps` (PR 23, listas de apps en el paso 7).
+- Última actualización: **23 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (PR 24: copia del Xiaomi de un tester y refuerzo del paso 7).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -19,16 +19,16 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 
 Qué documento abrir según la tarea: `AGENTS.md`, sección 1.
 
-## 2. Estado de ramas y PR (22 dic 2026)
+## 2. Estado de ramas y PR (23 dic 2026)
 
 Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
-| #23 | `claude/paso7-elegir-apps` | rama de la PR 1 | Borrador; falta la revisión de Detri y probarla en el Vivo | Paso 7: elegir de dos listas (apps del usuario y del sistema, con buscador) las apps que se quieren blindar |
+| #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | Abierta; se fusiona con el OK de Detri en cuanto la CI esté en verde | Copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` y refuerzo del paso 7: los intocables nunca salen en las listas para añadir apps |
 
-- Las PR 2 a 22 están fusionadas en la rama de la PR 1.
+- Las PR 2 a 23 están fusionadas en la rama de la PR 1.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` solo tiene el README inicial.
@@ -58,6 +58,9 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 - **Honor y OPPO:** Detri no tiene ninguno. Los perfiles se quedan en solo lectura hasta que un
   tester envíe una copia. Primera copia (22 dic): un OPPO Find X10 Pro Max **europeo** (`CPH2913`,
   región `EUEX`), que no es el móvil del perfil chino; detalle en `docs/pruebas/copias-testers.md`.
+- **Xiaomi:** sin perfil. Segunda copia de tester (23 dic): Xiaomi 18 Pro Max **europeo**
+  (`2611FPNFAG`, HyperOS 4 `OS4.0.7.0.XEOEUXM`, Snapdragon); datos para un perfil HyperOS en
+  `docs/pruebas/copias-testers.md`.
 
 ## 3. Pendientes, por prioridad
 
@@ -75,8 +78,10 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
    permitir escrituras. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
    perfil propio si Detri lo quiere.
-4. Pendientes menores: cuerpo de la PR 1 y
-   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
+4. Pendientes menores: cuerpo de la PR 1,
+   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y, al exportar, ocultar
+   también las clases Java de las trazas de `logcat -d -b crash` de las apps renombradas (delatan qué
+   app es; visto en la copia del Xiaomi).
 5. Sin decidir: licencia (hoy todos los derechos reservados) y la siguiente marca (Xiaomi/HyperOS
    o realme).
 
@@ -152,6 +157,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial. Revisada y fusionada la PR 23 (con el OK de Detri) y, en la PR 24, refuerzo del paso 7: intocables y capas de recursos se quitan antes de repartir las apps en las dos listas (prueba `untouchable_is_never_offered_even_if_not_listed_as_system`) | Revisión de Detri; decidir si se hace perfil de Xiaomi |
 | 2026-12-22 | Claude | `claude/paso7-elegir-apps` | PR 23, a petición de Detri: el paso 7 ya no pide escribir el paquete. «Añadir más apps» tiene dos listas desplegables (usuario y sistema) con buscador; las prepara el núcleo (`user_apps` y `system_apps` en `NotifPlan`) con lo que hay ahora en el móvil y solo acepta lo que sale en ellas. Ahora se pueden añadir apps del sistema, menos los intocables. Decisión de Detri: en Novato, solo apps del usuario. Nombres de apps conocidas en `ui/src/state/appNames.ts` | Revisión de Detri y prueba en el Vivo. |
 | 2026-12-22 | Claude | `claude/project-thread-g0pq75` | Revisada la primera copia de un tester (OPPO Find X10 Pro Max `CPH2913`, ROM europea `EUEX`): limpia y solo lecturas, pero Globbie la tomó por «ColorOS 17 (China)». PR 22: regla de región en los perfiles (`region_props` + `region_pattern`) y `oppo-coloros` exige región china. Lo aprendido, en `docs/pruebas/copias-testers.md` | Revisión de Detri; más copias de testers (OPPO chino, Honor) |
-| 2026-12-22 | Claude | `claude/project-thread-iuc0cy` | Fusionada la PR 20 en la rama de la PR 1, a petición de Detri. Solo chocaba este archivo; sin cambios de código propios | Pruebas de Detri con los dos instaladores; `main`, cuando Detri lo pida |

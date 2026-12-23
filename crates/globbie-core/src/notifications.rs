@@ -210,12 +210,13 @@ pub fn plan_notifications(
     // `all` y `disabled` están recién leídos; `system` es de la copia. Así, una app instalada
     // después de la copia (por ejemplo, en el paso 4) también sale, entre las del usuario.
     for pkg in p.all.difference(&p.disabled) {
-        if seen.contains(pkg.as_str()) {
+        // Intocables y capas de recursos fuera de las dos listas, aunque `system` llegara corta.
+        if seen.contains(pkg.as_str()) || untouchable.contains(pkg) || is_overlay(current, pkg) {
             continue;
         }
         if !p.system.contains(pkg) {
             user_apps.push(row(pkg, false));
-        } else if system_allowed && !untouchable.contains(pkg) && !is_overlay(current, pkg) {
+        } else if system_allowed {
             system_apps.push(row(pkg, false));
         }
     }
@@ -481,6 +482,23 @@ mod tests {
             .find(|r| r.package == "com.vivo.easyshare")
             .unwrap();
         assert_eq!(share.name.as_deref(), Some("EasyShare"));
+    }
+
+    #[test]
+    fn untouchable_is_never_offered_even_if_not_listed_as_system() {
+        let mut env = Env::x500();
+        assert!(env.snap.packages.all.contains("com.vivo.abe"));
+        // Si la lista de apps del sistema llegara incompleta, un intocable no debe colarse
+        // como app del usuario.
+        env.snap.packages.system.remove("com.vivo.abe");
+        for level in [Level::Novato, Level::Intermedio, Level::Avanzado] {
+            let plan = env.plan(level);
+            let offered = plan.user_apps.iter().chain(&plan.system_apps);
+            assert!(
+                !offered.into_iter().any(|r| r.package == "com.vivo.abe"),
+                "{level:?}"
+            );
+        }
     }
 
     #[test]
