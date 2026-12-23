@@ -8,6 +8,7 @@ cada una.
 | Fecha | Móvil | ROM | Perfil que eligió Globbie | Lo que se aprende |
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-22 | OPPO Find X10 Pro Max, `CPH2913` (`CPH2913EEA`, MediaTek MT6995) | ColorOS 17.0.2 **europea** (`EUEX`, `CPH2913_17.0.2.301(EX01)`), Android 17 | «OPPO / OnePlus · ColorOS 17 (China)», soportado en pruebas. **Era un error**: corregido con la regla de región del perfil (PR 22) | Ver abajo |
+| 2026-12-23 | Xiaomi 18 Pro Max, `2611FPNFAG` (`madrid`, Snapdragon `SM8975`) | HyperOS 4 **global europea** (`OS4.0.7.0.XEOEUXM`, región `eea`, España), Android 17 | Sin perfil (no hay perfil de Xiaomi): correcto, solo lectura | Ver abajo |
 
 ## OPPO Find X10 Pro Max europeo (22 dic 2026)
 
@@ -24,3 +25,26 @@ cada una.
   `com.oplus.metis` sí están).
 - La persona ya tenía desactivadas, entre otras, `com.coloros.phonemanager`, `com.heytap.browser`,
   `com.heytap.market`, `com.oplus.games`, `com.oplus.themestore` y Gboard.
+
+## Xiaomi 18 Pro Max europeo (23 dic 2026)
+
+- Zip limpio: 32 órdenes, todas de lectura; serial, 121 apps de la persona y usuario de Windows ocultos.
+  Detalle para mejorar: en el registro de cuelgues (`logcat -d -b crash`) la traza de una app renombrada
+  conserva sus clases Java, que dejan adivinar qué app es.
+- Globbie no tiene perfil de Xiaomi y lo dijo así («sin perfil»), sin confundirlo con otra marca.
+- Propiedades para un futuro perfil HyperOS: `ro.mi.os.version.name` = `OS4.0`,
+  `ro.mi.os.version.incremental` = `OS4.0.7.0.XEOEUXM`, `ro.miui.build.region` = `eea`,
+  `ro.miui.region` = `ES`, `ro.product.mod_device` = `madrid_eea_global`. En `XEOEUXM`, las letras 4.ª y 5.ª
+  son la región: `EU` Europa, `MI` global y `CN` China.
+- Instalador: `com.google.android.packageinstaller` y `com.miui.global.packageinstaller`; no hay
+  `com.android.packageinstaller` ni `com.miui.packageinstaller` (el chino). Ajustes:
+  `package_verifier_user_consent=1`, `package_verifier_state=1`, `install_non_market_apps=1`.
+- Apps de Xiaomi presentes (121 con `com.miui`, `com.xiaomi` o `com.mi.`), entre ellas
+  `com.miui.securitycenter`, `com.miui.guardprovider`, `com.miui.analytics`, `com.miui.msa.global`
+  (anuncios), `com.xiaomi.mipicks` (GetApps), `com.xiaomi.discover`, `com.xiaomi.joyose`,
+  `com.miui.powerkeeper`, `com.lbe.security.miui` y `com.mi.globalbrowser`. Preinstaladas de socios en
+  `/cust/app/customized` (por ejemplo `com.amazon.appmanager`) y `/product/data-app`.
+- Teclado Gboard por defecto y Chrome instalado. Solo 3 apps desactivadas, de las que suelen venir así de
+  fábrica (ninguna de Xiaomi).
+- `cat /sys/class/power_supply/battery/*` da «Permission denied» sin root: la salud de la batería no
+  se puede leer en este Xiaomi. `dumpsys media.drm` no existe.

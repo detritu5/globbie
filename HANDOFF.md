@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **22 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (PR 22, región de la ROM).
+- Última actualización: **23 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (copia del Xiaomi de un tester).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -19,16 +19,15 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 
 Qué documento abrir según la tarea: `AGENTS.md`, sección 1.
 
-## 2. Estado de ramas y PR (22 dic 2026)
+## 2. Estado de ramas y PR (23 dic 2026)
 
 Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
-| #22 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador; falta la revisión de Detri | Perfiles: regla de región de la ROM. `oppo-coloros` ya no se aplica a una ROM OPPO europea o global (primera copia de un tester) |
 
-- Las PR 2 a 21 están fusionadas en la rama de la PR 1.
+- Las PR 2 a 22 están fusionadas en la rama de la PR 1.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` solo tiene el README inicial.
@@ -58,6 +57,9 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 - **Honor y OPPO:** Detri no tiene ninguno. Los perfiles se quedan en solo lectura hasta que un
   tester envíe una copia. Primera copia (22 dic): un OPPO Find X10 Pro Max **europeo** (`CPH2913`,
   región `EUEX`), que no es el móvil del perfil chino; detalle en `docs/pruebas/copias-testers.md`.
+- **Xiaomi:** sin perfil. Segunda copia de tester (23 dic): Xiaomi 18 Pro Max **europeo**
+  (`2611FPNFAG`, HyperOS 4 `OS4.0.7.0.XEOEUXM`, Snapdragon); datos para un perfil HyperOS en
+  `docs/pruebas/copias-testers.md`.
 
 ## 3. Pendientes, por prioridad
 
@@ -75,8 +77,10 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
    permitir escrituras. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
    perfil propio si Detri lo quiere.
-4. Pendientes menores: cuerpo de la PR 1 y
-   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md`.
+4. Pendientes menores: cuerpo de la PR 1,
+   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y, al exportar, ocultar
+   también las clases Java de las trazas de `logcat -d -b crash` de las apps renombradas (delatan qué
+   app es; visto en la copia del Xiaomi).
 5. Sin decidir: licencia (hoy todos los derechos reservados) y la siguiente marca (Xiaomi/HyperOS
    o realme).
 
@@ -152,6 +156,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial | Revisión de Detri; decidir si se hace perfil de Xiaomi |
 | 2026-12-22 | Claude | `claude/project-thread-g0pq75` | Revisada la primera copia de un tester (OPPO Find X10 Pro Max `CPH2913`, ROM europea `EUEX`): limpia y solo lecturas, pero Globbie la tomó por «ColorOS 17 (China)». PR 22: regla de región en los perfiles (`region_props` + `region_pattern`) y `oppo-coloros` exige región china. Lo aprendido, en `docs/pruebas/copias-testers.md` | Revisión de Detri; más copias de testers (OPPO chino, Honor) |
 | 2026-12-22 | Claude | `claude/project-thread-iuc0cy` | Fusionada la PR 20 en la rama de la PR 1, a petición de Detri. Solo chocaba este archivo; sin cambios de código propios | Pruebas de Detri con los dos instaladores; `main`, cuando Detri lo pida |
-| 2026-12-22 | Claude | `claude/project-thread-g0pq75` | PR 21, a petición de Detri: instalador aparte **Globbie Testers** (feature `testers`). `Adb` no envía ninguna escritura (21 tipos de orden, prueba exhaustiva), la copia no ofrece el paso 4, la interfaz solo tiene los pasos 1 a 3 con aviso fijo, se instala aparte (`app.globbie.testers`) y guarda en `%LOCALAPPDATA%\Globbie-testers`. CI con dos artefactos. Guía de testers, README y AGENTS.md (regla 12) al día | Revisión de Detri, probar el instalador de testers y repartirlo |

@@ -23,6 +23,7 @@ leerlo para trabajar.
 | #19 | `claude/project-thread-bgo6vj` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Arranque sin esperas, cifras reales del informe y permisos del paso 7 que OriginOS no guarda |
 | #20 | `claude/auditoria-opus-5-6` | rama de la PR 1 (antes la de la PR 19) | **Fusionada** en la rama de la PR 1 (22 dic) | Instrucciones de los agentes al día, permisos de `adb` y `fmt` + `clippy` en la CI |
 | #21 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); Detri probó el instalador de testers con su Vivo | **Globbie Testers**: segundo instalador (artefacto `Globbie-testers-instalador`, feature `testers`) que solo enseña los pasos 1 a 3; el núcleo (`edition.rs`, `Adb::read_only`) no envía ninguna escritura. Se instala aparte y guarda en `%LOCALAPPDATA%\Globbie-testers` |
+| #22 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Perfiles: regla de región de la ROM. `oppo-coloros` ya no se aplica a una ROM OPPO europea o global (primera copia de un tester) |
 
 ## Notas de las fusiones
 
@@ -51,6 +52,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Claude | `claude/project-thread-g0pq75` | PR 21, a petición de Detri: instalador aparte **Globbie Testers** (feature `testers`). `Adb` no envía ninguna escritura (21 tipos de orden, prueba exhaustiva), la copia no ofrece el paso 4, la interfaz solo tiene los pasos 1 a 3 con aviso fijo, se instala aparte (`app.globbie.testers`) y guarda en `%LOCALAPPDATA%\Globbie-testers`. CI con dos artefactos. Guía de testers, README y AGENTS.md (regla 12) al día | Revisión de Detri, probar el instalador de testers y repartirlo |
 | 2026-12-22 | Claude | `claude/auditoria-opus-5-6` | Auditoría de las instrucciones para Opus 5.6 y Claude Code 2.1.354: lectura inicial más corta, historial aparte, planes ejecutados marcados como archivo y permisos de `adb` en `.claude/settings.json`. La CI pasa `fmt` y `clippy` del núcleo y Claude también puede fusionar (decisiones de Detri). Sin cambios de código ni en las secciones 3, 4 y 5 de `AGENTS.md` | Revisión de Detri; decidir si el repositorio vuelve a ser privado |
 | 2026-12-22 | Claude | `claude/project-thread-bgo6vj` | Tras la prueba real del Vivo (paso 9 en PASS, sin cuelgues nuevos): el informe cuenta lo que hay ahora en el móvil y no el historial (decía 85 desactivadas y había 45), y avisos a pantalla completa, alarmas exactas y conservar permisos se escriben y leen por identidad (`appops set --uid`), porque OriginOS 7 no guarda los del paquete. No se tocan en apps con identidad compartida | `--uid` probado en el Vivo el 22 dic (14:32): tampoco se guarda, así que su perfil ya no los intenta (`notif_appops_refused_by_rom`). PR 19 fusionada |
 | 2026-12-22 | Claude | `claude/project-thread-x0ui6z` | Fusionadas las PR 12 a 16 en la rama de la PR 1 (decisión de Detri). Solo chocaba este archivo; sin cambios de código propios | Prueba de Detri con el instalador de la rama de la PR 1 |
