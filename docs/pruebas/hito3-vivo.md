@@ -130,7 +130,7 @@ Cuando todo esté bien, pulsa **Continuar con las notificaciones**.
 Para que las apps te avisen aunque el móvil esté parado, Globbie las saca del ahorro de batería y les da permiso para trabajar en segundo plano.
 
 1. Globbie lee el móvil («Leyendo el móvil para ver qué apps hay…») y enseña «Apps que puedes blindar», con las apps que Globbie propone (solo las que están instaladas y activas), ya marcadas. Las que ya estaban fuera del ahorro de batería salen como «Ya sin ahorro de batería»; déjalas marcadas para que Globbie revise también sus permisos.
-2. «Añadir otra app» pide **el nombre del paquete** (por ejemplo `com.ejemplo.app`): **no hay lista para elegir**. Si lo escribes mal sale «Eso no parece un nombre de paquete.».
+2. Debajo sale «Añadir más apps», con un buscador y dos listas que se despliegan: **«Tus apps»** y **«Apps del sistema»** (esta, solo en Intermedio y Avanzado). Marca las que quieras: aparecen en «Apps que has añadido» y se quitan con la × o desmarcándolas. Salen también las apps que instalaste después de la copia; no salen las desactivadas ni las piezas vitales del sistema. ADB no da el nombre visible de las apps, así que las que Globbie no conoce salen con su nombre de paquete (`com.ejemplo.app`).
 3. Pulsa **Blindar N apps**. Verás «Aplicando los cambios» y «Resultado»: «Blindada», «Blindada a medias: N de M ajustes», «No se ha podido blindar» o «No se ha tocado».
    Además de los 4 ajustes básicos, Globbie pone los extra que cada app use: permiso de avisos, avisos a pantalla completa, alarmas exactas, conservar los permisos y datos en segundo plano. Si OriginOS no admite alguno, sale «tu móvil no ha admitido: …»: apúntalo y exporta los registros. No impide continuar ni el PASS del informe.
    **Si ya habías blindado las apps con una versión anterior,** vuelve a pulsar «Blindar»: solo se añade lo que falta. Prueba después a restaurar una app desde el Historial.
@@ -199,7 +199,7 @@ Si quieres dejar el móvil como estaba (no es obligatorio hacerlo en esta prueba
 ## Límites conocidos (no son fallos)
 
 - Si una instalación de app falla, Globbie solo lo recuerda mientras está abierto.
-- En el paso 7, «Añadir otra app» pide el nombre del paquete; no hay lista.
+- En el paso 7, las apps que Globbie no conoce salen en las listas con su nombre de paquete.
 - La casilla «Desinstalar también las apps que instaló Globbie» de «Restaurar todo» aparece siempre, aunque Globbie no haya instalado nada.
 - Arrastrar un `.apk` o `.apkm` real al paso 4 solo se ha probado con una simulación.
 - La prueba de «Comprobar tras actualizar» (OTA) y marcar el perfil de Vivo como «probado» llegan después de esta pasada real.

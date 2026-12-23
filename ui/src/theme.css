@@ -752,3 +752,18 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
   border: var(--line-thin) solid var(--amber);
   background: var(--warn-bg);
 }
+
+/* Paso 7: listas desplegables para añadir apps. */
+.app-picker { display: grid; gap: 10px; margin-top: 10px; }
+.app-picker-group > .muted { margin: 8px 0 0; }
+.app-picker-head { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.app-picker-head .tag { margin-left: auto; }
+/* Al buscar se queda abierta y el botón no hace nada, pero el título tiene que leerse igual. */
+.app-picker-head:disabled { opacity: 1; cursor: default; }
+.app-picker-list { list-style: none; margin: 8px 0 0; padding: 4px; max-height: 320px; overflow-y: auto;
+  border: var(--line-thin) solid var(--border); border-radius: var(--radius-s); }
+.app-picker-list label { display: flex; align-items: center; gap: 10px; padding: 7px 8px; cursor: pointer; }
+.app-picker-list label:hover { background: var(--surface-2); }
+.app-picker-list input { flex: none; accent-color: var(--select); width: 16px; height: 16px; }
+.app-picker-list label > span:not(.tag) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app-picker-list small { display: block; }
