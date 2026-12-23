@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **23 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (copia del Xiaomi de un tester).
+- Última actualización: **23 dic 2026**, Claude, rama `claude/project-thread-g0pq75` (PR 24, copia del Xiaomi de un tester).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -26,6 +26,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
+| #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | Borrador; falta la revisión de Detri | Solo documentación: copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` |
 
 - Las PR 2 a 22 están fusionadas en la rama de la PR 1.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
