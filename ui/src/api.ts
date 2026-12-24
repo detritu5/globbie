@@ -13,7 +13,7 @@ export type Level = "novato" | "intermedio" | "avanzado";
 /** Edición del programa: la de testers solo lee el móvil (pasos 1 a 3). La decide el PC. */
 export type Edition = "principal" | "testers";
 
-export type Theme = "tinta" | "vineta" | "globo" | "recreativa";
+export type Theme = "tinta" | "vineta" | "globo" | "recreativa" | "grok";
 export type Language = "es" | "en";
 export type FontChoice = "theme" | "legible" | "system";
 export type TextSize = "small" | "normal" | "large" | "larger";

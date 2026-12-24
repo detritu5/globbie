@@ -1,6 +1,6 @@
 import css from "./theme.css?raw";
 
-const THEMES = ["tinta", "vineta", "globo", "recreativa"];
+const THEMES = ["tinta", "vineta", "globo", "recreativa", "grok"];
 
 /** Variables del bloque principal de un tema (el primero que lo nombra y define `--bg`). */
 function variables(theme: string): Record<string, string> {
@@ -26,7 +26,7 @@ test.each(THEMES)("el tema %s define las mismas variables que Tinta", (theme) =>
   expect(Object.keys(variables(theme)).sort()).toEqual(Object.keys(variables("tinta")).sort());
 });
 
-test.each([
+const CONTRAST_PAIRS = [
   ["--text", "--bg"],
   ["--text", "--surface"],
   ["--text", "--row-active"],
@@ -37,7 +37,13 @@ test.each([
   ["--on-accent", "--accent"],
   ["--on-current", "--current"],
   ["--on-danger", "--danger-fill"],
-])("Recreativa se lee bien: %s sobre %s", (fg, bg) => {
-  const v = variables("recreativa");
+] as const;
+
+test.each(
+  (["recreativa", "grok"] as const).flatMap((theme) =>
+    CONTRAST_PAIRS.map(([fg, bg]) => [theme, fg, bg] as const),
+  ),
+)("%s se lee bien: %s sobre %s", (theme, fg, bg) => {
+  const v = variables(theme);
   expect(contrast(v[fg], v[bg])).toBeGreaterThanOrEqual(4.5);
 });

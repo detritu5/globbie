@@ -9,7 +9,7 @@ type Section = "profile" | "theme" | "language" | "accessibility";
 
 const SECTIONS: Section[] = ["profile", "theme", "language", "accessibility"];
 const LEVELS: Level[] = ["novato", "intermedio", "avanzado"];
-const THEMES: Theme[] = ["tinta", "vineta", "globo", "recreativa"];
+const THEMES: Theme[] = ["tinta", "vineta", "globo", "recreativa", "grok"];
 const FONTS: FontChoice[] = ["theme", "legible", "system"];
 const SIZES: TextSize[] = ["small", "normal", "large", "larger"];
 

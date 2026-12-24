@@ -370,6 +370,7 @@ export const useStore = create<State & Actions>((set) => ({
         device: undefined,
         historyOpen: false,
         settingsOpen: false,
+        resumeWireless: false,
         stepStatus: {
           ...s.stepStatus,
           connect: "active",
