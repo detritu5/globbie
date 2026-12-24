@@ -136,7 +136,7 @@
   "connect.guide_loading": "Loading the guide…",
   "connect.guide_finished": "When the phone accepts the connection, it will show up here.",
   "connect.wireless": "Connect without a cable",
-  "backup.intro": "Globbie will only read. Nothing changes on your phone.",
+  "backup.intro": "Globbie will only read. Nothing changes on your phone. This backup saves the phone's state: the installed apps, the system settings and the keyboard, so Globbie's changes can be undone. It does not save your photos, videos, contacts, messages or accounts. If you want to keep them, make your own backup first, because in the worst case the phone may need a factory reset.",
   "backup.start": "Make the backup",
   "backup.previous": "There's already a backup of this phone from {date}. No need to repeat it: Globbie can read only what has changed since then.",
   "backup.quick": "Continue with a quick read",

@@ -34,7 +34,7 @@ beforeEach(() => {
 
 test("dice que solo va a leer antes de empezar", () => {
   render(<Backup />);
-  expect(screen.getByText("Globbie solo va a leer. No cambia nada en tu móvil.")).toBeInTheDocument();
+  expect(screen.getByText("Globbie solo va a leer. No cambia nada en tu móvil. Esta copia guarda el estado del móvil: las apps instaladas, los ajustes del sistema y el teclado, para poder deshacer los cambios de Globbie. No guarda tus fotos, tus vídeos, tus contactos, tus mensajes ni tus cuentas. Si quieres conservarlos, haz antes tu propia copia de seguridad, porque en el peor caso puede hacer falta restablecer el móvil de fábrica.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeEnabled();
   expect(api.captureBackup).not.toHaveBeenCalled();
 });
