@@ -24,7 +24,7 @@ Todavía no hay versión pública. El instalador de Windows lo genera el CI del 
 > **AVISO:** ⛔ Úsala bajo tu propia responsabilidad. No me hago responsable de ninguna pérdida de datos ni de ningún daño que cause esta app ⛔.
 
 > [!IMPORTANT]
-> **En desarrollo y de uso privado.** Globbie aún no está terminada: por favor, no la uses ni la compartas hasta que se publique la primera versión.
+> **En desarrollo y aún no publicada.** Globbie aún no está terminada: por favor, no la uses ni la compartas hasta que se publique la primera versión.
 
 ---
 
@@ -96,7 +96,7 @@ En los tres niveles rigen las mismas reglas de seguridad. El nivel se cambia en 
 
 ## Cómo conseguir el instalador
 
-El instalador de Windows (`Globbie_<versión>_x64-setup.exe`) lo construye el CI de GitHub como artefacto `Globbie-instalador` del job `windows` (repositorio privado: hace falta iniciar sesión). El mismo job saca también **Globbie Testers** (`Globbie Testers_<versión>_x64-setup.exe`, artefacto `Globbie-testers-instalador`): el mismo código compilado con la feature `testers`, que solo enseña los pasos 1 a 3 y cuyo núcleo rechaza toda orden que cambie el móvil (`crates/globbie-core/src/edition.rs`). Se instala aparte y guarda sus datos en `%LOCALAPPDATA%\Globbie-testers`. Es el que se pasa a los testers con `docs/pruebas/guia-testers.md`. Los pasos para bajarlo, instalarlo y probarlo con un móvil real están en las guías de prueba:
+El instalador de Windows (`Globbie_<versión>_x64-setup.exe`) lo construye el CI de GitHub como artefacto `Globbie-instalador` del job `windows` (el repositorio es público; para bajar los artefactos del CI hace falta iniciar sesión en GitHub). El mismo job saca también **Globbie Testers** (`Globbie Testers_<versión>_x64-setup.exe`, artefacto `Globbie-testers-instalador`): el mismo código compilado con la feature `testers`, que solo enseña los pasos 1 a 3 y cuyo núcleo rechaza toda orden que cambie el móvil (`crates/globbie-core/src/edition.rs`). Se instala aparte y guarda sus datos en `%LOCALAPPDATA%\Globbie-testers`. Es el que se pasa a los testers con `docs/pruebas/guia-testers.md`. Los pasos para bajarlo, instalarlo y probarlo con un móvil real están en las guías de prueba:
 
 - [Hito 1: solo lectura](docs/pruebas/hito1-solo-lectura.md)
 - [Hito 2: limpieza con el Samsung A57](docs/pruebas/hito2-limpieza-a57.md)
@@ -137,4 +137,4 @@ De momento Globbie está solo en español (los textos de la interfaz viven apart
 
 ## Licencia
 
-Todavía sin licencia: todos los derechos reservados. Se decidirá al publicar la primera versión.
+Este proyecto se distribuye bajo la GNU GPL v3.0. El texto completo está en [LICENSE](LICENSE).

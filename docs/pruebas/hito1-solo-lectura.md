@@ -8,7 +8,7 @@ Guía para Detri. Dura unos 20 minutos. Necesitas el PC con Windows 10 u 11, el 
 
 ## 1. Descargar el instalador del CI
 
-El instalador lo construye GitHub automáticamente. Hay que iniciar sesión en GitHub con tu cuenta, porque el repositorio es privado y sin sesión no deja bajar artefactos.
+El instalador lo construye GitHub automáticamente. El repositorio es público, pero GitHub pide iniciar sesión para bajar los artefactos del CI.
 
 1. Abre las ejecuciones del CI de la rama:
    [Actions de la rama](https://github.com/detritu5/globbie/actions?query=branch%3Aclaude%2Fproject-thread-iuc0cy)

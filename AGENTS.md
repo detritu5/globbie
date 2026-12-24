@@ -90,8 +90,8 @@ están convertidas en código (`crates/globbie-core/src/safety.rs`, `adb/guard.r
 - Nunca subas al repositorio copias, ZIP ni registros de un móvil sin anonimizar antes con
   `tools/redact_capture.py` (seriales, `android_id`, IMEI, cuentas, apps personales). Los datos
   reales anonimizados viven en `crates/globbie-core/tests/fixtures/`.
-- El repositorio es **privado** y sin licencia (todos los derechos reservados): no lo hagas
-  público ni publiques nada fuera de él.
+- El repositorio es **público** y se distribuye bajo la GNU GPL v3.0: no publiques
+  nada fuera de él.
 
 ## 6. Compilar y probar
 

@@ -15,7 +15,7 @@ Guía para Detri. Dura entre 45 y 60 minutos. Necesitas el PC con Windows 10 u 1
 
 ## 1. Instalar Globbie desde el CI
 
-Es igual que en el hito 1. Hay que iniciar sesión en GitHub, porque el repositorio es privado.
+Es igual que en el hito 1. Hay que iniciar sesión en GitHub para bajar los artefactos del CI.
 
 1. Abre las ejecuciones del CI de la rama:
    [Actions de la rama](https://github.com/detritu5/globbie/actions?query=branch%3Aclaude%2Fproject-thread-iuc0cy)
