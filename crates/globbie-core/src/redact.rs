@@ -20,6 +20,8 @@ use serde_json::Value;
 
 use crate::adb::{parse_getprop, parse_package_list, parse_package_paths};
 
+mod trace;
+
 /// Valor que sustituye a un dato oculto.
 pub const HIDDEN: &str = "<oculto>";
 
@@ -436,6 +438,13 @@ pub struct Redactor {
     rename: BTreeMap<String, String>,
     rename_re: Option<Regex>,
     setting_keys: BTreeSet<String>,
+    /// Paquetes del sistema, de fábrica o de los perfiles: sus trazas se conservan.
+    public: BTreeSet<String>,
+}
+
+/// `true` si el nombre es de una app o de un fabricante que se puede enseñar en cualquier móvil.
+fn is_known_name(p: &str) -> bool {
+    KNOWN_APPS.contains(&p) || PUBLIC_PREFIXES.iter().any(|x| p.starts_with(x))
 }
 
 impl Redactor {
@@ -456,18 +465,17 @@ impl Redactor {
         // Primero los largos: el del aparato va dentro del de la depuración inalámbrica.
         serials.sort_by_key(|(s, _)| std::cmp::Reverse(s.len()));
 
-        let is_public = |p: &str| {
-            facts.system.contains(p)
-                || names.packages.contains(p)
-                || KNOWN_APPS.contains(&p)
-                || PUBLIC_PREFIXES.iter().any(|x| p.starts_with(x))
-                || facts.paths.get(p).is_some_and(|path| {
-                    !path.starts_with("/data/app/") && !path.starts_with("/mnt/")
-                })
-        };
+        let mut public: BTreeSet<String> = facts.system.union(&names.packages).cloned().collect();
+        public.extend(
+            facts
+                .paths
+                .iter()
+                .filter(|(_, path)| !path.starts_with("/data/app/") && !path.starts_with("/mnt/"))
+                .map(|(p, _)| p.clone()),
+        );
         let mut rename = BTreeMap::new();
         for p in facts.third_party.union(&facts.uninstalled) {
-            if !is_public(p) {
+            if !public.contains(p) && !is_known_name(p) {
                 let n = rename.len() + 1;
                 rename.insert(p.clone(), format!("com.example.userapp{n:03}"));
             }
@@ -485,6 +493,7 @@ impl Redactor {
             rename,
             rename_re,
             setting_keys,
+            public,
         }
     }
 
@@ -493,8 +502,17 @@ impl Redactor {
         self.rename.len()
     }
 
+    /// `true` si la traza de este proceso se puede enseñar entera. Los del sistema que no son
+    /// apps no llevan punto (`system_server`) o son una ruta (`/vendor/bin/...`).
+    fn is_public_process(&self, name: &str) -> bool {
+        !name.contains('.')
+            || name.starts_with('/')
+            || self.public.contains(name)
+            || is_known_name(name)
+    }
+
     /// Limpieza para cualquier texto: seriales, identificadores, correos, teléfonos, usuario de
-    /// Windows y apps de la persona.
+    /// Windows, apps de la persona y lo que las delata en las trazas de cierres.
     pub fn text(&self, s: &str) -> String {
         let mut t = WIN_USER.replace_all(s, "${1}usuario").into_owned();
         for (real, fake) in &self.serials {
@@ -530,7 +548,7 @@ impl Redactor {
                 })
                 .into_owned();
         }
-        t
+        trace::hide_private_traces(&t, &|name| self.is_public_process(name))
     }
 
     /// Salida de `getprop`: solo las líneas de propiedades permitidas.
@@ -691,6 +709,8 @@ fn readme(stats: &RedactStats) -> String {
          - Las {} apps que instaló la persona se llaman com.example.userappNNN. Las del sistema,\n  \
            las de fábrica, los navegadores, los teclados y las del catálogo de Globbie conservan\n  \
            su nombre.\n\
+         - En los cierres de esas apps, y en los que no se sabe de quién son, solo se ven las\n  \
+           clases de Android, Java y Kotlin.\n\
          - Los correos, los teléfonos y el usuario de Windows de las rutas también se quitan.\n\
          - Archivos que no son de texto y se han dejado fuera: {}.\n",
         crate::VERSION,
@@ -865,6 +885,180 @@ mod tests {
             r.text("com.bank.app/com.android.inputmethod.latin.LatinIME"),
             "com.example.userapp001/com.android.inputmethod.latin.LatinIME"
         );
+    }
+
+    /// Líneas de `logcat -b crash` de un mismo proceso.
+    fn logcat(pid: u32, tag: &str, lines: &[&str]) -> String {
+        lines
+            .iter()
+            .map(|l| format!("12-23 20:11:05.123 {pid:5} {pid:5} E {tag}: {l}\n"))
+            .collect()
+    }
+
+    fn assert_hidden(out: &str, secrets: &[&str]) {
+        for s in secrets {
+            assert!(!out.contains(s), "{s} sigue en:\n{out}");
+        }
+    }
+
+    #[test]
+    fn java_trace_of_a_personal_app_only_shows_android_classes() {
+        let r = redactor();
+        let out = r.text(&logcat(
+            4321,
+            "AndroidRuntime",
+            &[
+                "FATAL EXCEPTION: BankSyncThread",
+                "Process: com.bank.app:remote, PID: 4321",
+                "java.lang.IllegalStateException: Bank session of Ana expired",
+                "second line of the BankMessage",
+                "\tat com.bankcorp.core.Login.start(Login.kt:12)",
+                "\tat a.b.c(r8-map-id-0a1b2c:7)",
+                "\tat androidx.work.Worker.run(r8-map-id-0a1b2c:9)",
+                "\tat android.os.Handler.dispatchMessage(Handler.java:106)",
+                "\t... 12 more",
+                "Caused by: com.bankcorp.core.BankException: no money",
+                "Caused by: java.lang.NullPointerException",
+            ],
+        ));
+        assert_eq!(
+            out,
+            logcat(
+                4321,
+                "AndroidRuntime",
+                &[
+                    "FATAL EXCEPTION: <oculto>",
+                    "Process: com.example.userapp001, PID: 4321",
+                    "java.lang.IllegalStateException: <oculto>",
+                    "<oculto>",
+                    "\tat <oculto>",
+                    "\tat <oculto>",
+                    "\tat androidx.work.Worker.run(<oculto>)",
+                    "\tat android.os.Handler.dispatchMessage(Handler.java:106)",
+                    "\t... 12 more",
+                    "Caused by: <oculto>",
+                    "Caused by: java.lang.NullPointerException",
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn trace_of_an_app_no_longer_installed_or_cut_is_hidden_too() {
+        let r = redactor();
+        // Ya no está en ninguna lista de paquetes, así que no tiene nombre neutro.
+        let gone = r.text(&logcat(
+            50,
+            "AndroidRuntime",
+            &[
+                "FATAL EXCEPTION: main",
+                "Process: org.gone.clinic, PID: 50",
+                "\tat org.gone.clinic.Main.run(Main.java:1)",
+            ],
+        ));
+        assert_hidden(&gone, &["gone", "clinic"]);
+        assert!(gone.contains("Process: <oculto>, PID: 50"));
+        // El principio del bloque ya se había borrado del registro: no se sabe de quién es.
+        let cut = r.text(&logcat(
+            51,
+            "AndroidRuntime",
+            &["\tat org.gone.clinic.Main.run(Main.java:1)"],
+        ));
+        assert_hidden(&cut, &["gone", "clinic"]);
+    }
+
+    #[test]
+    fn traces_mixed_in_the_log_do_not_borrow_each_other() {
+        let r = redactor();
+        let system = logcat(
+            60,
+            "AndroidRuntime",
+            &[
+                "Process: com.android.systemui, PID: 60",
+                "java.lang.IllegalStateException: status bar",
+                "\tat com.vendorlib.Bar.draw(Bar.java:3)",
+            ],
+        );
+        let app = logcat(
+            61,
+            "AndroidRuntime",
+            &[
+                "Process: com.dating.app, PID: 61",
+                "java.lang.IllegalStateException: match",
+                "\tat com.lovelib.Match.find(Match.java:3)",
+            ],
+        );
+        let mixed: String = system
+            .lines()
+            .zip(app.lines())
+            .map(|(a, b)| format!("{a}\n{b}\n"))
+            .collect();
+        let out = r.text(&mixed);
+        for l in system.lines() {
+            assert!(out.contains(l), "falta {l} en:\n{out}");
+        }
+        assert_hidden(&out, &["dating", "lovelib", "match", "Match"]);
+    }
+
+    #[test]
+    fn native_trace_of_a_personal_app_hides_names_and_libraries() {
+        let r = redactor();
+        let log = logcat(
+            70,
+            "libc",
+            &["Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 75 (BankSync), pid 70 (om.bank.app)"],
+        ) + &logcat(
+            80,
+            "DEBUG",
+            &[
+                "*** *** ***",
+                "ABI: 'arm64'",
+                "Cmdline: com.bank.app --x",
+                "pid: 70, tid: 75, name: BankSync  >>> com.bank.app <<<",
+                "signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0",
+                "Abort message: 'bank vault'",
+                "backtrace:",
+                "      #00 pc 000000000005b2c4  /apex/com.android.runtime/lib64/bionic/libc.so (abort+168)",
+                "      #01 pc 0000000000001234  /data/app/~~a1==/com.bank.app-b2==/lib/arm64/libbankvault.so (Java_com_bank_Vault+4)",
+            ],
+        );
+        let out = r.text(&log);
+        assert_hidden(&out, &["bank", "Bank"]);
+        for kept in [
+            "libc: Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 75 (<oculto>), pid 70 (<oculto>)",
+            "ABI: 'arm64'",
+            "pid: 70, tid: 75, name: <oculto>  >>> com.example.userapp001 <<<",
+            "bionic/libc.so (abort+168)",
+            "#01 pc <oculto>  <oculto>",
+        ] {
+            assert!(out.contains(kept), "falta {kept} en:\n{out}");
+        }
+    }
+
+    #[test]
+    fn system_crash_logs_do_not_change() {
+        let r = redactor();
+        for f in [
+            "crash/systemui_java.txt",
+            "crash/system_server_native.txt",
+            "x500/logcat_crash.txt",
+        ] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(f);
+            let log = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+            assert_eq!(r.text(&log), log, "{f}");
+        }
+        let server = logcat(
+            1500,
+            "AndroidRuntime",
+            &[
+                "*** FATAL EXCEPTION IN SYSTEM PROCESS: main",
+                "java.lang.IllegalStateException: boom",
+                "\tat com.vendorlib.Server.run(Server.java:3)",
+            ],
+        );
+        assert_eq!(r.text(&server), server);
     }
 
     #[test]
