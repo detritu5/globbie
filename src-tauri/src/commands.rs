@@ -28,6 +28,7 @@ use globbie_core::journal::{ChangeEntry, Journal, TweakEntry};
 use globbie_core::notifications::{
     self as notif, notifications_gate, plan_notifications, ManualRules, NotifPlan,
 };
+use globbie_core::ota::{apply_ota, ota_recheck, OtaApplyOutcome, OtaRecheck, OtaSelection};
 use globbie_core::phone_info::{
     phone_info as core_phone_info, read_battery_status, read_live, BatteryStatus, InfoSection,
 };
@@ -45,8 +46,8 @@ use globbie_core::session::StepId;
 use globbie_core::settings::{AppSettings, Level, Preferences};
 use globbie_core::snapshot::{
     capture_snapshot_with_progress, diff_snapshots, latest_snapshot, load_original,
-    quick_snapshot_with_progress, save_snapshot, BackupProgress, Snapshot, SnapshotDiff,
-    SnapshotError, SnapshotSummary,
+    previous_snapshot, quick_snapshot_with_progress, save_snapshot, BackupProgress, Snapshot,
+    SnapshotDiff, SnapshotError, SnapshotSummary,
 };
 use globbie_core::toolchain::{
     discover, evaluate, fetch_index, index_for_install, install_platform_tools as core_install,
@@ -517,6 +518,83 @@ fn backup_blocking(
     let summary = snap.summary(&st.profiles);
     *st.snapshot.lock().unwrap() = Some(snap);
     Ok((summary, diff))
+}
+
+/// Solo lectura: cruza el historial de este móvil con el estado actual (apps y ajustes).
+#[tauri::command]
+pub async fn ota_recheck_cmd(app: AppHandle) -> Result<OtaRecheck, String> {
+    blocking(&app, |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Backup);
+        let d = debloat_inputs(&st)?;
+        let current = refresh_current(&st, &d.current)?;
+        let profile = profile_of(&st, &current)?;
+        let journal = open_journal(&st, &current.serial)?;
+        let previous = previous_snapshot(&st.store, &current.serial)
+            .map_err(|e| format!("No se pudo leer la copia anterior: {e}"))?;
+        let adb = adb_for(&st, &current.serial)?;
+        ota_recheck(&adb, profile, &current, previous.as_ref(), &journal).map_err(|e| match e {
+            globbie_core::adb::AdbError::DeviceLost(_) => {
+                format!("{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.")
+            }
+            other => format!("No se pudo comprobar el móvil: {other}"),
+        })
+    })
+    .await
+}
+
+/// Vuelve a aplicar lo seleccionado tras una actualización. Pasa por el verificador.
+#[tauri::command]
+pub async fn apply_ota_cmd(
+    app: AppHandle,
+    packages: Vec<String>,
+    tweak_ids: Vec<u64>,
+) -> Result<OtaApplyOutcome, String> {
+    blocking(&app, move |app| {
+        apply_ota_blocking(app, packages, tweak_ids)
+    })
+    .await
+}
+
+fn apply_ota_blocking(
+    app: &AppHandle,
+    packages: Vec<String>,
+    tweak_ids: Vec<u64>,
+) -> Result<OtaApplyOutcome, String> {
+    let st = app.state::<AppState>();
+    st.runner.set_step(StepId::Debloat);
+    let _turn = take_write_lock(&st.write_lock)?;
+    let d = debloat_inputs(&st)?;
+    let current = refresh_current(&st, &d.current)?;
+    let ctx = WriteContext {
+        profile: profile_of(&st, &current)?,
+        current: &current,
+        original: Some(&d.original),
+    };
+    let mut journal = journal_for_writing(&st.store, &current.serial)?;
+    let adb = adb_for(&st, &current.serial)?;
+    let mut progress = |p: &Progress| {
+        let _ = app.emit("debloat-progress", p);
+    };
+    let outcome = apply_ota(
+        &adb,
+        &ctx,
+        &mut journal,
+        &d.session,
+        &OtaSelection {
+            packages,
+            tweak_ids,
+        },
+        &mut progress,
+    )
+    .map_err(|e| format!("No se pudo volver a aplicar: {e}"))?;
+    remember_postcheck(
+        &st,
+        outcome.stopped.as_ref(),
+        outcome.last_postcheck.as_ref(),
+    );
+    let _ = refresh_current(&st, &current);
+    Ok(outcome)
 }
 
 /// Ficha completa del móvil por apartados: lo de la copia más unas lecturas en directo.
@@ -2894,6 +2972,7 @@ mod tests {
             "set_keyboard",
             "apply_bypass",
             "apply_notifications",
+            "apply_ota_blocking",
             "mark_step",
             "force_step",
         ] {
@@ -3813,6 +3892,8 @@ mod tests {
             "phone_uninstall_poll",
             "phone_uninstall_finish",
             "phone_uninstall_postcheck",
+            "ota_recheck_cmd",
+            "apply_ota_cmd",
         ] {
             assert!(api_ts.contains(&format!("\"{command}\"")), "{command}");
         }

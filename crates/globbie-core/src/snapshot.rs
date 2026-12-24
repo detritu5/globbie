@@ -730,6 +730,40 @@ pub fn latest_snapshot(store: &SessionStore, serial: &str) -> io::Result<Option<
     Ok(Some(original))
 }
 
+/// La copia anterior a la más reciente de este móvil, si hay más de una. Sirve para ver si
+/// cambió la compilación; la detección de lo que volvió mira el historial, no esta copia.
+pub fn previous_snapshot(store: &SessionStore, serial: &str) -> io::Result<Option<Snapshot>> {
+    let Some(_) = load_original(store, serial)? else {
+        return Ok(None);
+    };
+    let dir = store
+        .original_snapshot_path(serial)
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let mut sessions: Vec<PathBuf> = fs::read_dir(&dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().join("snapshot.json"))
+        .filter(|p| p.is_file())
+        .collect();
+    sessions.sort();
+    let mut found = Vec::new();
+    for path in sessions.iter().rev() {
+        if let Ok(snap) = fs::read(path)
+            .map_err(io::Error::other)
+            .and_then(|b| serde_json::from_slice::<Snapshot>(&b).map_err(io::Error::other))
+        {
+            if snap.serial == serial {
+                found.push(snap);
+                if found.len() == 2 {
+                    return Ok(found.pop());
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn write_synced(path: &std::path::Path, data: &[u8]) -> io::Result<()> {
     let mut f = File::create(path)?;
     f.write_all(data)?;

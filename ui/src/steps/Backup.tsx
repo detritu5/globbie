@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import pkg from "../../package.json";
 import {
+  applyOta,
   captureBackup,
   onBackupProgress,
+  otaRecheck,
   previousBackup,
   quickBackup,
+  type Action,
+  type OtaApplyOutcome,
+  type OtaRecheck,
   type PreviousBackup,
   type SnapshotDiff,
   DEVICE_LOST_PREFIX,
@@ -16,18 +21,31 @@ import {
   type Soc,
   type SnapshotSummary,
   type StepProgress,
+  type RestoreTarget,
 } from "../api";
 import ExportLogsButton, { exportFileName, exportSessionTo } from "../components/ExportLogsButton";
+import LostPanel from "../components/LostPanel";
 import PhoneInfo from "../components/PhoneInfo";
+import { StopPanel } from "../components/RedAlertPanel";
+import RestoreResult, { type Restore } from "../components/RestoreResult";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { useStore } from "../state/store";
+import { lostMessage, runRestore } from "../state/restore";
+import { isAlertStop, useStore } from "../state/store";
 
 type Phase =
   | { kind: "idle" }
   | { kind: "working"; progress?: StepProgress }
   /** `progress`: lo que el PC ya tenía guardado de este móvil (para reanudar), si se pudo leer. */
-  | { kind: "done"; summary: SnapshotSummary; progress?: DeviceProgress; diff?: SnapshotDiff }
+  | {
+      kind: "done";
+      summary: SnapshotSummary;
+      progress?: DeviceProgress;
+      diff?: SnapshotDiff;
+      ota?: OtaRecheck;
+      applying?: boolean;
+      applied?: OtaApplyOutcome;
+    }
   | { kind: "lost" }
   | { kind: "failed"; detail: string };
 
@@ -90,6 +108,16 @@ function DiffList({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+function appActionLabel(action: Action): string {
+  if (action === "disable") return t("ota.app_was_disabled");
+  if (action === "uninstall_on_phone") return t("ota.app_was_uninstalled_on_phone");
+  return t("ota.app_was_uninstalled");
+}
+
+function offersOtaCard(ota: OtaRecheck | undefined): ota is OtaRecheck {
+  return !!ota && (ota.build_changed !== null || ota.apps.length > 0 || ota.tweaks.length > 0);
+}
+
 function DiffView({ diff }: { diff: SnapshotDiff }) {
   const none =
     !diff.build_changed &&
@@ -118,6 +146,10 @@ export default function Backup() {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   // Copia anterior de este móvil: con ella la copia completa es opcional.
   const [previous, setPrevious] = useState<PreviousBackup | null>(null);
+  const [selectedApps, setSelectedApps] = useState<Set<string>>(new Set());
+  const [selectedTweaks, setSelectedTweaks] = useState<Set<number>>(new Set());
+  const [restore, setRestore] = useState<Restore>({ kind: "idle" });
+  const lastStop = useStore((s) => s.lastStop);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +209,17 @@ export default function Backup() {
       } catch {
         // El PC lo comprueba en cada orden que escribe.
       }
-      setPhase({ kind: "done", summary, progress, diff });
+      let ota: OtaRecheck | undefined;
+      if (summary.writes_allowed && !testers) {
+        try {
+          ota = await otaRecheck();
+          setSelectedApps(new Set(ota.apps.map((a) => a.package)));
+          setSelectedTweaks(new Set(ota.tweaks.map((tw) => tw.id)));
+        } catch {
+          // Sin comprobación se sigue con el resumen de la copia.
+        }
+      }
+      setPhase({ kind: "done", summary, progress, diff, ota });
     } catch (e) {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
@@ -203,6 +245,42 @@ export default function Backup() {
     } catch {
       setCopyState("failed");
     }
+  };
+
+  const applySelected = async (current: Extract<Phase, { kind: "done" }>) => {
+    if (!current.ota || current.applying) return;
+    setPhase({ ...current, applying: true });
+    try {
+      const applied = await applyOta([...selectedApps], [...selectedTweaks]);
+      if (isAlertStop(applied.stopped))
+        useStore.getState().raiseStop(applied.stopped, applied.batches.at(-1));
+      let ota = current.ota;
+      try {
+        ota = await otaRecheck();
+      } catch {
+        // El resumen de aplicar ya dice qué pasó.
+      }
+      setPhase({ ...current, applying: false, applied, ota });
+    } catch (e) {
+      const msg = detail(e);
+      if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost" });
+      else {
+        useStore.getState().setError(msg);
+        setPhase({ ...current, applying: false });
+      }
+    }
+  };
+
+  const restoreNow = async (target: RestoreTarget) => {
+    setRestore({ kind: "working" });
+    const run = await runRestore(target, {
+      lostStopped: t("debloat.lost_applying"),
+      lost: t("debloat.lost"),
+    });
+    if (run.kind === "lost") {
+      setRestore({ kind: "idle" });
+      setPhase({ kind: "lost" });
+    } else setRestore(run);
   };
 
   const working = phase.kind === "working";
@@ -325,33 +403,50 @@ export default function Backup() {
             </dd>
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
-          {phase.summary.writes_allowed &&
-            !testers &&
-            phase.diff &&
-            (phase.diff.build_changed || phase.diff.enabled.length > 0) && (
-              <section className="tier-card ota-card">
-                <h3>{t(phase.diff.build_changed ? "backup.ota_title" : "backup.reenabled_title")}</h3>
-                <p>
-                  {phase.diff.build_changed && phase.diff.enabled.length > 0
-                    ? t("backup.ota_build_and_apps", { n: phase.diff.enabled.length })
-                    : phase.diff.build_changed
-                      ? t("backup.ota_build_only")
-                      : t("backup.ota_apps_only", { n: phase.diff.enabled.length })}
-                </p>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => {
-                    const st = useStore.getState();
-                    st.continueAfterBackup(phase.summary);
-                    if (phase.progress) st.applyProgress(phase.progress);
-                    st.openStep("debloat");
-                  }}
-                >
-                  {t(phase.diff.build_changed ? "backup.ota_action" : "backup.reenabled_action")}
-                </button>
-              </section>
-            )}
+          {phase.summary.writes_allowed && !testers && offersOtaCard(phase.ota) && (
+            <OtaCard
+              ota={phase.ota}
+              summary={phase.summary}
+              progress={phase.progress}
+              selectedApps={selectedApps}
+              selectedTweaks={selectedTweaks}
+              applying={!!phase.applying}
+              applied={phase.applied}
+              alerted={lastStop !== null || phase.ota.alert !== null}
+              onToggleApp={(pkg) =>
+                setSelectedApps((s) => {
+                  const next = new Set(s);
+                  if (next.has(pkg)) next.delete(pkg);
+                  else next.add(pkg);
+                  return next;
+                })
+              }
+              onToggleTweak={(id) =>
+                setSelectedTweaks((s) => {
+                  const next = new Set(s);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })
+              }
+              onApply={() => void applySelected(phase)}
+            />
+          )}
+          {phase.kind === "done" && phase.applied?.stopped && lostMessage(phase.applied.stopped, t("debloat.lost_applying")) && (
+            <LostPanel message={lostMessage(phase.applied.stopped, t("debloat.lost_applying"))!} />
+          )}
+          {lastStop && phase.kind === "done" && (
+            <StopPanel
+              stop={lastStop.stop}
+              level={level}
+              lastBatch={lastStop.stop.kind === "red_alert" ? lastStop.lastBatch : undefined}
+              working={restore.kind === "working"}
+              onRestore={(target) => void restoreNow(target)}
+            />
+          )}
+          {restore.kind !== "idle" && restore.kind !== "working" && (
+            <RestoreResult restore={restore} alerted={lastStop !== null} />
+          )}
           <PhoneInfo />
           <p className="muted">{t("backup.export_hint")}</p>
           <button type="button" className="primary" onClick={() => void exportZip(phase.summary)}>
@@ -391,5 +486,151 @@ export default function Backup() {
         </>
       )}
     </div>
+  );
+}
+
+function OtaCard({
+  ota,
+  summary,
+  progress,
+  selectedApps,
+  selectedTweaks,
+  applying,
+  applied,
+  alerted,
+  onToggleApp,
+  onToggleTweak,
+  onApply,
+}: {
+  ota: OtaRecheck;
+  summary: SnapshotSummary;
+  progress?: DeviceProgress;
+  selectedApps: Set<string>;
+  selectedTweaks: Set<number>;
+  applying: boolean;
+  applied?: OtaApplyOutcome;
+  alerted: boolean;
+  onToggleApp: (pkg: string) => void;
+  onToggleTweak: (id: number) => void;
+  onApply: () => void;
+}) {
+  const canApply = (ota.apps.length > 0 || ota.tweaks.length > 0) && !alerted && !applied;
+  const goDebloat = () => {
+    const st = useStore.getState();
+    st.continueAfterBackup(summary);
+    if (progress) st.applyProgress(progress);
+    st.openStep("debloat");
+  };
+  return (
+    <section className="tier-card ota-card">
+      <h3>{t(ota.build_changed ? "backup.ota_title" : "ota.title_undone")}</h3>
+      {ota.build_changed && (
+        <p>{t("ota.build", { before: ota.build_changed[0], now: ota.build_changed[1] })}</p>
+      )}
+      {ota.build_changed && ota.apps.length === 0 && ota.tweaks.length === 0 && (
+        <p>{t("ota.nothing_returned")}</p>
+      )}
+      {ota.apps.length > 0 && (
+        <div>
+          <h4>{t("ota.apps_title", { n: ota.apps.length })}</h4>
+          <ul>
+            {ota.apps.map((app) => {
+              const name = app.name ?? app.package;
+              return (
+                <li key={app.package}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selectedApps.has(app.package)}
+                      disabled={!!applied || alerted}
+                      onChange={() => onToggleApp(app.package)}
+                    />
+                    <span>{name}</span>
+                    {app.name && <code>{app.package}</code>}
+                    <span className="muted">{appActionLabel(app.action)}</span>
+                    {app.action === "uninstall_on_phone" && <span>{t("ota.on_phone")}</span>}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {ota.tweaks.length > 0 && (
+        <div>
+          <h4>{t("ota.tweaks_title", { n: ota.tweaks.length })}</h4>
+          <ul>
+            {ota.tweaks.map((tw) => (
+              <li key={tw.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selectedTweaks.has(tw.id)}
+                    disabled={!!applied || alerted}
+                    onChange={() => onToggleTweak(tw.id)}
+                  />
+                  <span>{tw.label}</span>
+                  <span className="muted">{t("ota.tweak_now_target", { now: tw.now, target: tw.target })}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {ota.reboot.length > 0 && (
+        <details>
+          <summary>{t("ota.reboot_title", { n: ota.reboot.length })}</summary>
+          <ul>
+            {ota.reboot.map((tw) => (
+              <li key={tw.id}>
+                {tw.label}
+                {" · "}
+                {t("ota.tweak_now_target", { now: tw.now, target: tw.target })}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {ota.unchecked.length > 0 && (
+        <div>
+          <h4>{t("ota.unchecked_title", { n: ota.unchecked.length })}</h4>
+          <ul>
+            {ota.unchecked.map((u) => (
+              <li key={u.label}>
+                {u.label}: {u.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {alerted && (ota.apps.length > 0 || ota.tweaks.length > 0) && <p role="alert">{t("ota.blocked_alert")}</p>}
+      {applied && (
+        <div role="status">
+          <p>{t("ota.result_applied", { n: applied.applied.length })}</p>
+          <p>{t("ota.result_already", { n: applied.already.length })}</p>
+          <p>{t("ota.result_failed", { n: applied.failed.length })}</p>
+          {applied.failed.map(([name, reason]) => (
+            <p key={name} className="ota-failed">
+              {name}: {reason}
+            </p>
+          ))}
+          {applied.on_phone.map((name) => (
+            <p key={name}>
+              {name}: {t("ota.on_phone")}
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="ota-actions">
+        {canApply && (
+          <button type="button" className="primary" disabled={applying} onClick={onApply}>
+            {t("ota.apply")}
+          </button>
+        )}
+        <button type="button" onClick={goDebloat}>
+          {t("ota.review_debloat")}
+        </button>
+      </div>
+    </section>
   );
 }
