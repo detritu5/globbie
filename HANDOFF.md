@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Antigravity (Tester), rama `antigravity/cierre-turno-handoff` (cierre de turno y traspaso limpio para otra IDE).
+- Última actualización: **24 dic 2026**, Antigravity (Tester), rama `antigravity/cierre-prueba-reconectar` (cierre tras superar la prueba real de «Volver a conectar» y verificar la privacidad del ZIP).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -27,13 +27,11 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
 
-- Las PR 2 a 37 están fusionadas en la rama de la PR 1.
-- Extremo comprobado de la rama de integración: `28bd201` (fusión de la PR 37, 24 dic 2026 a las
-  13:20 hora de Madrid). En GitHub Actions (ejecución `51583724241`), `core-linux` ya está en verde
-  y el instalador de Windows se estaba compilando al cerrar este traspaso.
-- Este cierre de turno va en la rama `antigravity/cierre-turno-handoff` (PR contra
+- Las PR 2 a 38 están fusionadas en la rama de la PR 1.
+- Extremo comprobado de la rama de integración: `fd65de5` (fusión de la PR 38, 24 dic 2026).
+- Este cierre de turno va en la rama `antigravity/cierre-prueba-reconectar` (PR contra
   `claude/project-thread-iuc0cy`, solo documentación, sin cambios de código). **El turno queda
-  cerrado y libre** para que otra IDE distinta a Mira lo retome sin conflictos.
+  cerrado y limpio** para continuar en el próximo turno sin conflictos.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
@@ -45,8 +43,8 @@ Sigue la sección 4. En resumen:
 
 1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
 2. Lee este archivo y `AGENTS.md`.
-3. Parte de `claude/project-thread-iuc0cy` en `28bd201` (o del extremo actual si la PR de este
-   traspaso ya se fusionó). Si la PR de `antigravity/cierre-turno-handoff` aún no estuviera
+3. Parte de `claude/project-thread-iuc0cy` en `fd65de5` (o del extremo actual si la PR de este
+   traspaso ya se fusionó). Si la PR de `antigravity/cierre-prueba-reconectar` aún no estuviera
    fusionada, puedes partir de `claude/project-thread-iuc0cy` (no toca código) o de su rama si vas
    a seguir tocando este archivo.
 4. Crea tu rama desde esa base (por ejemplo `claude/...`, `cursor/...` o `antigravity/<tema>`).
@@ -80,6 +78,8 @@ Todo esto ya está en la rama de integración:
   anunciado, aviso propio si un móvil por Wi-Fi no se puede identificar (`UnknownPhone`), un solo
   chequeo al emparejar, ocultación `IP-OCULTA` al exportar copias y texto de cable conectado
   corregido.
+- **PR 38 (`fd65de5`):** cierre de turno en `HANDOFF.md` e historial tras fusionar las PR 35–37 y
+  superar la prueba de Wi-Fi.
 
 La PR 24 (23 dic) también está fusionada: copia del Xiaomi de un tester y refuerzo de los
 intocables en el paso 7.
@@ -104,9 +104,11 @@ intocables en el paso 7.
   appops). Las 44 apps chinas de `/data/preload` y 13 de `/system/custom` se quitan abriendo la
   ventana de desinstalar de Android (`UNINSTALL_ON_PHONE`). OriginOS ignora los ajustes del
   verificador y no deja congelar `com.vivo.appfilter`: el paso 5 corta internet al instalador y
-  guía con ShizuWall + InstallerX. El inicio automático se lee sin root. **Prueba real por Wi-Fi
-  (24 dic): superada**; comparativa cable vs Wi-Fi idéntica (534 apps, 47 intocables, mismos datos
-  del móvil, misma carpeta, misma copia original y mismo historial, sin el fallo previo a la PR 34).
+  guía con ShizuWall + InstallerX. El inicio automático se lee sin root. **Pruebas reales por Wi-Fi
+  y «Volver a conectar» (24 dic): superadas al 100 %**; comparativa cable vs Wi-Fi idéntica (534
+  apps, 47 intocables, mismos datos del móvil, misma carpeta, misma copia original y mismo
+  historial), reconexión inalámbrica verificada con el instalador de `28bd201` (`PASS_READY_TO_REBOOT`,
+  252 lecturas, 0 escrituras) y ZIP exportado verificado sin fugas de IP, mDNS ni datos personales.
 - **Samsung A57** (One UI 9, Android 17): el instalador real es `com.google.android.packageinstaller`.
 - **Honor y OPPO:** Detri no tiene ninguno. Los perfiles se quedan en solo lectura hasta que un
   tester envíe una copia. Primera copia (22 dic): un OPPO Find X10 Pro Max **europeo** (`CPH2913`,
@@ -127,10 +129,11 @@ intocables en el paso 7.
 2. **Pruebas de Detri con móviles reales:** PR 10 a 15 en el Vivo (hito 3 ya probado el 21 dic);
    PR 4 (Ajustes); cambios del 16-18 dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
-   **Wi-Fi (PR 31 y 34):** prueba real en el Vivo V2602A **superada** el 24 dic (cable vs Wi-Fi
-   idénticos: 534 apps, 47 intocables, mismos datos, misma carpeta/copia/historial). Queda solo la
-   prueba opcional del botón «Volver a conectar» con dos aparatos encendidos usando el instalador
-   de `28bd201` (que ya incluye `IP-OCULTA` al exportar copias hechas por Wi-Fi).
+   **Wi-Fi (PR 31, 34 y 37):** pruebas reales en el Vivo V2602A **superadas al 100 %** el 24 dic
+   (cable vs Wi-Fi idénticos: 534 apps, 47 intocables, mismos datos, misma carpeta/copia/historial;
+   «Volver a conectar» probado con el instalador de `28bd201` con informe `PASS_READY_TO_REBOOT`,
+   252 lecturas, 0 escrituras y ZIP anonimizado verificado sin fugas de IP, mDNS ni datos
+   personales). No queda nada pendiente de Wi-Fi.
    DeividT dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
    no vuelven a esta lista.
 3. **Con copias de testers de Honor u OPPO chinos:** confirmar `models` y `rom_pattern`, si guardan los 3
@@ -225,6 +228,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-turno-handoff` | Cierre de turno y traspaso al día tras fusionar las PR 35, 36 y 37 en `claude/project-thread-iuc0cy` (`28bd201`) y superar la prueba real de Wi-Fi en el Vivo V2602A (534 apps, 47 intocables, cable y Wi-Fi idénticos). PR 35–37 pasadas al historial. Sin cambios de código | Turno libre para retomar desde otra IDE distinta a Mira. Pendiente: prueba opcional de «Volver a conectar» con dos aparatos usando el instalador de `28bd201`, y las 3 mejoras de interfaz/producto (aviso de `otaRecheck`, botón de desinstalar en el móvil y color `#0f0f0f` de campos en Grok) |
+| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Turno cerrado y limpio para el próximo turno. Pendiente en interfaz/producto: aviso de `otaRecheck`, botón de desinstalar en el móvil y color `#0f0f0f` de campos en Grok |
+| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-turno-handoff` | Cierre de turno y traspaso al día tras fusionar las PR 35, 36 y 37 en `claude/project-thread-iuc0cy` (`28bd201`) y superar la prueba real de Wi-Fi en el Vivo V2602A (534 apps, 47 intocables, cable y Wi-Fi idénticos). PR 35–37 pasadas al historial. Sin cambios de código | Fusionada en `fd65de5` (PR 38) |
 | 2026-12-24 | Claude | `claude/arreglos-revision` | PR 37, avisos de la revisión: el resumen de «Volver a aplicar» no desaparece y con alerta roja no se relee el móvil; de mDNS solo se acepta `IPv4:puerto` y, sin dirección, solo se reconecta si se anuncia un único móvil; la descarga se corta al pasar del tamaño anunciado y solo va por HTTPS, también en las redirecciones; aviso propio si por Wi-Fi no se sabe qué móvil es (`UnknownPhone`); una sola comprobación tras emparejar; al exportar se ocultan las direcciones `IP:puerto`; texto del cable corregido | Fusionada en `28bd201` |
-| 2026-12-24 | Antigravity (Tester) | `antigravity/revision-wifi-y-guia` | Revisión de seguridad de PR 26, 29, 31, 34 y 35 contra la sección 3 de `AGENTS.md` (sin hallazgos críticos ni altos; 340 pruebas de interfaz y compilación en verde; artefacto `Globbie-instalador` de la ejecución `51572146822` confirmado). Escrita la guía `docs/pruebas/wifi-vivo.md` para la prueba real de Wi-Fi con el Vivo | Fusionada en `a481a34`; prueba real de Wi-Fi superada el 24 dic |
