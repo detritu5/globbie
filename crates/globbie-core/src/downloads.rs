@@ -3,6 +3,7 @@
 use crate::catalog::AssetMode;
 use crate::http::{Http, HttpError};
 use regex::RegexBuilder;
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,8 @@ pub struct Asset {
     pub name: String,
     pub url: String,
     pub size: u64,
+    /// Huella que publica GitHub Releases, formato `sha256:<hex>`.
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +33,14 @@ pub enum DownloadError {
     NoMatchingAsset,
     NotAnApk(String),
     TooSmall(u64),
+    SizeMismatch {
+        name: String,
+        expected: u64,
+        actual: u64,
+    },
+    DigestMismatch(String),
+    MissingDigest(String),
+    UnexpectedDigest(String),
     Network(String),
 }
 
@@ -50,6 +61,22 @@ impl DownloadError {
             Self::TooSmall(n) => {
                 format!("El archivo descargado pesa solo {n} bytes, demasiado poco para un APK; no se instala.")
             }
+            Self::SizeMismatch {
+                name,
+                expected,
+                actual,
+            } => format!(
+                "El archivo «{name}» no tiene el tamaño que anunció GitHub ({actual} bytes en lugar de {expected}); no se instala."
+            ),
+            Self::DigestMismatch(name) => format!(
+                "El archivo «{name}» no coincide con la huella SHA-256 que publicó GitHub; no se instala."
+            ),
+            Self::MissingDigest(name) => format!(
+                "GitHub no publicó la huella SHA-256 de «{name}»; sin ella no se instala."
+            ),
+            Self::UnexpectedDigest(name) => format!(
+                "GitHub publicó una huella de «{name}» con un formato que Globbie no reconoce; no se instala."
+            ),
             Self::Network(m) => format!("Error de red al descargar: {m}"),
         }
     }
@@ -119,7 +146,17 @@ pub fn latest_release(http: &dyn Http, repo: &str) -> Result<Release, DownloadEr
                 return None;
             }
             let size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
-            Some(Asset { name, url, size })
+            let digest = match a.get("digest") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::String(s)) => Some(s.clone()),
+                Some(other) => Some(other.to_string()),
+            };
+            Some(Asset {
+                name,
+                url,
+                size,
+                digest,
+            })
         })
         .collect();
     Ok(Release { tag, assets })
@@ -191,18 +228,66 @@ pub(crate) fn safe_component(s: &str) -> String {
     }
 }
 
-/// Comprueba que el archivo es un ZIP real y pesa más de 100 KB.
-fn verify_apk(path: &Path, name: &str) -> Result<(), DownloadError> {
+/// SHA-256 en hex minúsculas del formato `sha256:<hex>` que publica GitHub.
+/// Sin huella o con un formato distinto no se acepta el archivo: lo desconocido no es seguro.
+fn expected_sha256_hex(asset: &Asset) -> Result<String, DownloadError> {
+    let Some(raw) = asset
+        .digest
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err(DownloadError::MissingDigest(asset.name.clone()));
+    };
+    let Some(hex) = raw.strip_prefix("sha256:") else {
+        return Err(DownloadError::UnexpectedDigest(asset.name.clone()));
+    };
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(DownloadError::UnexpectedDigest(asset.name.clone()));
+    }
+    Ok(hex.to_ascii_lowercase())
+}
+
+fn sha256_file(path: &Path) -> Result<String, DownloadError> {
+    let io = |e: std::io::Error| DownloadError::Network(e.to_string());
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Comprueba que el archivo es un ZIP real, pesa más de 100 KB, coincide con el
+/// tamaño anunciado y con la huella SHA-256 de GitHub.
+fn verify_apk(path: &Path, asset: &Asset) -> Result<(), DownloadError> {
     let io = |e: std::io::Error| DownloadError::Network(e.to_string());
     let mut f = std::fs::File::open(path).map_err(io)?;
     let size = f.metadata().map_err(io)?.len();
     let mut magic = [0u8; 4];
     let is_zip = f.read_exact(&mut magic).is_ok() && magic == ZIP_MAGIC;
     if !is_zip {
-        return Err(DownloadError::NotAnApk(name.to_string()));
+        return Err(DownloadError::NotAnApk(asset.name.clone()));
     }
     if size <= MIN_APK_BYTES {
         return Err(DownloadError::TooSmall(size));
+    }
+    if size != asset.size {
+        return Err(DownloadError::SizeMismatch {
+            name: asset.name.clone(),
+            expected: asset.size,
+            actual: size,
+        });
+    }
+    let expected = expected_sha256_hex(asset)?;
+    let actual = sha256_file(path)?;
+    if actual != expected {
+        return Err(DownloadError::DigestMismatch(asset.name.clone()));
     }
     Ok(())
 }
@@ -235,8 +320,10 @@ pub fn fetch_app(
         if !is_repo_download(&asset.url, &prefix) {
             return Err(DownloadError::NoMatchingAsset);
         }
+        // Sin huella reconocible no se usa la caché ni se descarga.
+        expected_sha256_hex(&asset)?;
         let dest = dir.join(safe_component(&asset.name));
-        if dest.is_file() && verify_apk(&dest, &asset.name).is_ok() {
+        if dest.is_file() && verify_apk(&dest, &asset).is_ok() {
             out.push(dest);
             continue;
         }
@@ -245,7 +332,7 @@ pub fn fetch_app(
             let _ = std::fs::remove_file(&part);
             return Err(map_http(e));
         }
-        if let Err(e) = verify_apk(&part, &asset.name) {
+        if let Err(e) = verify_apk(&part, &asset) {
             let _ = std::fs::remove_file(&part);
             let _ = std::fs::remove_file(&dest);
             return Err(e);
@@ -260,6 +347,7 @@ pub fn fetch_app(
 mod tests {
     use super::*;
     use crate::http::FakeHttp;
+    use sha2::Digest;
 
     const REPO: &str = "acme/app";
     const API: &str = "https://api.github.com/repos/acme/app/releases/latest";
@@ -268,18 +356,58 @@ mod tests {
         format!("https://github.com/acme/app/releases/download/v1/{name}")
     }
 
-    fn release_json(tag: &str, names: &[&str]) -> String {
-        let assets: Vec<_> = names
-            .iter()
-            .map(|n| serde_json::json!({"name": n, "browser_download_url": dl(n), "size": 200000}))
-            .collect();
-        serde_json::json!({"tag_name": tag, "assets": assets}).to_string()
-    }
-
     fn fake_zip(len: usize) -> Vec<u8> {
         let mut v = vec![0u8; len];
         v[..4].copy_from_slice(&ZIP_MAGIC);
         v
+    }
+
+    fn sha256_digest(bytes: &[u8]) -> String {
+        format!("sha256:{}", hex::encode(sha2::Sha256::digest(bytes)))
+    }
+
+    fn apk_bytes() -> Vec<u8> {
+        fake_zip(150 * 1024)
+    }
+
+    fn release_json(tag: &str, names: &[&str]) -> String {
+        release_json_with(tag, names, &apk_bytes(), None)
+    }
+
+    fn release_json_with(tag: &str, names: &[&str], bytes: &[u8], digest: Option<&str>) -> String {
+        let digest = digest
+            .map(|d| d.to_string())
+            .unwrap_or_else(|| sha256_digest(bytes));
+        let assets: Vec<_> = names
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "name": n,
+                    "browser_download_url": dl(n),
+                    "size": bytes.len(),
+                    "digest": digest,
+                })
+            })
+            .collect();
+        serde_json::json!({"tag_name": tag, "assets": assets}).to_string()
+    }
+
+    fn release_json_without_digest(tag: &str, names: &[&str], bytes: &[u8]) -> String {
+        let assets: Vec<_> = names
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "name": n,
+                    "browser_download_url": dl(n),
+                    "size": bytes.len(),
+                })
+            })
+            .collect();
+        serde_json::json!({"tag_name": tag, "assets": assets}).to_string()
+    }
+
+    fn cached_apk(dir: &Path, name: &str) -> PathBuf {
+        dir.join("app").join("v1").join(name)
     }
 
     fn release(names: &[&str]) -> Release {
@@ -291,6 +419,7 @@ mod tests {
                     name: n.to_string(),
                     url: dl(n),
                     size: 1,
+                    digest: None,
                 })
                 .collect(),
         }
@@ -377,6 +506,136 @@ mod tests {
     }
 
     #[test]
+    fn matching_digest_and_size_are_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let h = FakeHttp::new()
+            .text(API, &release_json("v1", &["a-arm64.apk"]))
+            .bytes(&dl("a-arm64.apk"), bytes);
+        let got = fetch(&h, dir.path()).unwrap();
+        assert_eq!(got, vec![cached_apk(dir.path(), "a-arm64.apk")]);
+        assert!(got[0].is_file());
+    }
+
+    #[test]
+    fn wrong_digest_is_rejected_and_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let wrong = format!("sha256:{}", "ab".repeat(32));
+        let h = FakeHttp::new()
+            .text(
+                API,
+                &release_json_with("v1", &["a.apk"], &bytes, Some(&wrong)),
+            )
+            .bytes(&dl("a.apk"), bytes);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::DigestMismatch("a.apk".into()))
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.part").exists());
+    }
+
+    #[test]
+    fn wrong_size_is_rejected_and_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let body = serde_json::json!({"tag_name": "v1", "assets": [{
+            "name": "a.apk",
+            "browser_download_url": dl("a.apk"),
+            "size": bytes.len() as u64 + 1,
+            "digest": sha256_digest(&bytes),
+        }]})
+        .to_string();
+        let h = FakeHttp::new().text(API, &body).bytes(&dl("a.apk"), bytes);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::SizeMismatch {
+                name: "a.apk".into(),
+                expected: 150 * 1024 + 1,
+                actual: 150 * 1024,
+            })
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.part").exists());
+    }
+
+    #[test]
+    fn missing_digest_is_rejected_and_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let h = FakeHttp::new()
+            .text(API, &release_json_without_digest("v1", &["a.apk"], &bytes))
+            .bytes(&dl("a.apk"), bytes.clone());
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::MissingDigest("a.apk".into()))
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        // Sin huella no se descarga: lo desconocido no se instala.
+        assert_eq!(h.requests(), vec![API.to_string()]);
+
+        let body = serde_json::json!({"tag_name": "v1", "assets": [{
+            "name": "a.apk",
+            "browser_download_url": dl("a.apk"),
+            "size": bytes.len(),
+            "digest": null,
+        }]})
+        .to_string();
+        let h = FakeHttp::new().text(API, &body).bytes(&dl("a.apk"), bytes);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::MissingDigest("a.apk".into()))
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+    }
+
+    #[test]
+    fn unexpected_digest_format_is_rejected_and_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        for digest in [
+            "md5:d41d8cd98f00b204e9800998ecf8427e",
+            "sha256:not-a-hash",
+            "sha256:abcd",
+            "41bd41104bf8abc7eb7231ae1aa7eabceaf8b639a4eb1282dba526dd553f0060",
+            "SHA256:41bd41104bf8abc7eb7231ae1aa7eabceaf8b639a4eb1282dba526dd553f0060",
+        ] {
+            let h = FakeHttp::new()
+                .text(
+                    API,
+                    &release_json_with("v1", &["a.apk"], &bytes, Some(digest)),
+                )
+                .bytes(&dl("a.apk"), bytes.clone());
+            assert_eq!(
+                fetch(&h, dir.path()),
+                Err(DownloadError::UnexpectedDigest("a.apk".into())),
+                "{digest}"
+            );
+            assert!(!cached_apk(dir.path(), "a.apk").exists(), "{digest}");
+            assert_eq!(h.requests(), vec![API.to_string()], "{digest}");
+        }
+    }
+
+    #[test]
+    fn cached_file_with_wrong_digest_is_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let dest = cached_apk(dir.path(), "a-arm64.apk");
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        // El archivo en caché es un ZIP válido, pero no es el de esta versión.
+        let mut other = apk_bytes();
+        other[10] = 1;
+        std::fs::write(&dest, &other).unwrap();
+        let h = FakeHttp::new()
+            .text(API, &release_json("v1", &["a-arm64.apk"]))
+            .bytes(&dl("a-arm64.apk"), bytes.clone());
+        let got = fetch(&h, dir.path()).unwrap();
+        assert_eq!(std::fs::read(&got[0]).unwrap(), bytes);
+        assert_eq!(h.requests(), vec![API.to_string(), dl("a-arm64.apk")]);
+    }
+
+    #[test]
     fn missing_release_and_assets() {
         let dir = tempfile::tempdir().unwrap();
         let h = FakeHttp::new().fail(API, HttpError::Status(404));
@@ -412,7 +671,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let h = FakeHttp::new()
             .text(api, &release_json("v1", &["a-arm64.apk"]))
-            .bytes(&dl("a-arm64.apk"), fake_zip(150 * 1024));
+            .bytes(&dl("a-arm64.apk"), apk_bytes());
         let got = fetch_app(
             &h,
             dir.path(),
@@ -433,7 +692,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let h = FakeHttp::new()
             .text(API, &release_json("v1", &["a-arm64.apk"]))
-            .bytes(&dl("a-arm64.apk"), fake_zip(150 * 1024));
+            .bytes(&dl("a-arm64.apk"), apk_bytes());
         let first = fetch(&h, dir.path()).unwrap();
         assert_eq!(
             first,
@@ -452,12 +711,12 @@ mod tests {
     #[test]
     fn corrupt_cache_is_downloaded_again_and_tag_cannot_escape() {
         let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
         let body = serde_json::json!({"tag_name": "../../x", "assets": [
-            {"name": "a.apk", "browser_download_url": dl("a.apk"), "size": 1}]})
+            {"name": "a.apk", "browser_download_url": dl("a.apk"), "size": bytes.len(),
+             "digest": sha256_digest(&bytes)}]})
         .to_string();
-        let h = FakeHttp::new()
-            .text(API, &body)
-            .bytes(&dl("a.apk"), fake_zip(150 * 1024));
+        let h = FakeHttp::new().text(API, &body).bytes(&dl("a.apk"), bytes);
         let out = fetch(&h, dir.path()).unwrap();
         assert!(out[0].starts_with(dir.path().join("app")));
         std::fs::write(&out[0], b"basura").unwrap();
@@ -469,5 +728,21 @@ mod tests {
     fn messages_are_spanish() {
         assert!(DownloadError::RateLimited.message_es().contains("60"));
         assert!(DownloadError::TooSmall(2048).message_es().contains("2048"));
+        assert!(DownloadError::DigestMismatch("a.apk".into())
+            .message_es()
+            .contains("SHA-256"));
+        assert!(DownloadError::MissingDigest("a.apk".into())
+            .message_es()
+            .contains("no se instala"));
+        assert!(DownloadError::UnexpectedDigest("a.apk".into())
+            .message_es()
+            .contains("no reconoce"));
+        assert!(DownloadError::SizeMismatch {
+            name: "a.apk".into(),
+            expected: 10,
+            actual: 9,
+        }
+        .message_es()
+        .contains("tamaño"));
     }
 }
