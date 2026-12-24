@@ -25,10 +25,22 @@ leerlo para trabajar.
 | #21 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); Detri probó el instalador de testers con su Vivo | **Globbie Testers**: segundo instalador (artefacto `Globbie-testers-instalador`, feature `testers`) que solo enseña los pasos 1 a 3; el núcleo (`edition.rs`, `Adb::read_only`) no envía ninguna escritura. Se instala aparte y guarda en `%LOCALAPPDATA%\Globbie-testers` |
 | #22 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Perfiles: regla de región de la ROM. `oppo-coloros` ya no se aplica a una ROM OPPO europea o global (primera copia de un tester) |
 | #23 | `claude/paso7-elegir-apps` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (23 dic); sin probar en el Vivo | Paso 7: elegir de dos listas (apps del usuario y del sistema, con buscador) las apps que se quieren blindar. Refuerzo de los intocables en la PR 24 |
+| #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (23 dic) | Copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` y refuerzo del paso 7: los intocables nunca salen en las listas para añadir apps |
+| #25 | `cursor/licencia-gpl-3-6a82` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Licencia GNU GPL v3.0 y repositorio público (`LICENSE`, README y `AGENTS.md`) |
+| #26 | `cursor/apk-digest-size-36e1` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Integridad de los APK de GitHub: tamaño anunciado y SHA-256 (`digest`). Sin huella no se descarga ni se instala |
+| #27 | `cursor/backup-intro-texto-4654` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Texto `backup.intro`: qué guarda la copia y qué no, en español e inglés |
+| #28 | `cursor/cache-github-releases-ff2a` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Caché de `releases/latest` de GitHub (6 horas, luego `If-None-Match`) |
+| #29 | `cursor/comprobar-tras-actualizar-1041` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | «Comprobar tras actualizar»: cruza el historial con el móvil y puede volver a aplicar lo seleccionado pasando por el verificador |
+| #30 | `cursor/guide-language-support-f08b` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Guías ilustradas en inglés; si falta una traducción, se muestra el español |
 | #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic); sin probar con un móvil real | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR) |
+| #32 | `cursor/grok-theme-7ec1` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 05:47 hora de Madrid, `eb88753`) | Quinto tema oscuro Grok y `resumeWireless` se borra al volver a Conectar o al Continuar en el paso 2 |
 
 ## Notas de las fusiones
 
+- 24 dic: las PR 25 a 32 se fusionaron en la rama de la PR 1. El extremo de esa rama es `eb88753`.
+  `main` sigue solo con el README. No fusionar a `main` ni publicar nada sin DeividT.
+- 23 dic: la PR 24 (copia del Xiaomi y refuerzo de los intocables del paso 7) se fusionó en la
+  rama de la PR 1.
 - 22 dic: la PR 19 corrige las cifras del informe y los permisos del paso 7 que OriginOS no guarda.
   Probada en el Vivo y fusionada; después, la 21 y la 20.
 - 21 dic: las PR 4, 5, 6, 7 y 8 se fusionaron en la rama de la PR 1, como pidió Detri. Hay **un solo
@@ -54,6 +66,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial. Revisada y fusionada la PR 23 (con el OK de Detri) y, en la PR 24, refuerzo del paso 7: intocables y capas de recursos se quitan antes de repartir las apps en las dos listas (prueba `untouchable_is_never_offered_even_if_not_listed_as_system`) | Revisión de Detri; decidir si se hace perfil de Xiaomi |
 | 2026-12-22 | Claude | `claude/paso7-elegir-apps` | PR 23, a petición de Detri: el paso 7 ya no pide escribir el paquete. «Añadir más apps» tiene dos listas desplegables (usuario y sistema) con buscador; las prepara el núcleo (`user_apps` y `system_apps` en `NotifPlan`) con lo que hay ahora en el móvil y solo acepta lo que sale en ellas. Ahora se pueden añadir apps del sistema, menos los intocables. Decisión de Detri: en Novato, solo apps del usuario. Nombres de apps conocidas en `ui/src/state/appNames.ts` | Revisión de Detri y prueba en el Vivo. |
 | 2026-12-22 | Claude | `claude/project-thread-iuc0cy` | Fusionada la PR 20 en la rama de la PR 1, a petición de Detri. Solo chocaba este archivo; sin cambios de código propios | Pruebas de Detri con los dos instaladores; `main`, cuando Detri lo pida |
 | 2026-12-22 | Claude | `claude/project-thread-g0pq75` | PR 21, a petición de Detri: instalador aparte **Globbie Testers** (feature `testers`). `Adb` no envía ninguna escritura (21 tipos de orden, prueba exhaustiva), la copia no ofrece el paso 4, la interfaz solo tiene los pasos 1 a 3 con aviso fijo, se instala aparte (`app.globbie.testers`) y guarda en `%LOCALAPPDATA%\Globbie-testers`. CI con dos artefactos. Guía de testers, README y AGENTS.md (regla 12) al día | Revisión de Detri, probar el instalador de testers y repartirlo |
