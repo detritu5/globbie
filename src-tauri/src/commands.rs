@@ -2128,6 +2128,14 @@ fn guide_refs(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<GuideRef>
         .collect()
 }
 
+/// Pares (id, título) para la puerta del paso: el título en español, como hasta ahora.
+fn guide_pairs(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<(String, String)> {
+    guide_titles(st, profile, ids)
+        .into_iter()
+        .map(|(id, title, _)| (id, title))
+        .collect()
+}
+
 /// Guías del paso 5 (lo que el móvil no deja hacer por ADB se hace a mano con ellas).
 #[tauri::command]
 pub async fn installer_bypass_guides(app: AppHandle) -> Result<Vec<GuideRef>, String> {
@@ -2159,7 +2167,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
         });
     }
     if step == StepId::PhoneSettings {
-        let guides = guide_titles(st, profile, &profile.phone_settings_guides);
+        let guides = guide_pairs(st, profile, &profile.phone_settings_guides);
         return Ok(StepState {
             gate: phone_settings_gate(&guides, &progress.guides_done),
             not_needed: guides.is_empty(),
@@ -2210,7 +2218,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                 original: Some(&original),
             };
             let mut gate = bypass_gate(&adb, profile, &original).map_err(adb_error_es)?;
-            let guides = guide_titles(st, profile, &profile.installer_bypass_guides);
+            let guides = guide_pairs(st, profile, &profile.installer_bypass_guides);
             gate.reasons
                 .extend(phone_settings_gate(&guides, &progress.guides_done).reasons);
             gate.open = gate.reasons.is_empty();
