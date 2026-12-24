@@ -48,6 +48,7 @@ pub fn run() {
                 write_lock: Mutex::new(()),
                 last_installs: Mutex::new(Default::default()),
                 progress_lock: Mutex::new(()),
+                last_wireless: Mutex::new(None),
             });
             Ok(())
         })
@@ -60,6 +61,8 @@ pub fn run() {
             commands::accept_sdk_license,
             commands::install_platform_tools,
             commands::device_state,
+            commands::wireless_pair,
+            commands::wireless_reconnect,
             commands::battery_status,
             commands::capture_backup,
             commands::previous_backup,

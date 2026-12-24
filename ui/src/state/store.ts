@@ -46,7 +46,14 @@ export const DEFAULT_PREFERENCES: Preferences = {
 /** Pasos que se pueden dar por hechos y reanudar: del 4 al 8. */
 const RESUMABLE: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
 
-export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
+export type DeviceInfo =
+  | SnapshotSummary
+  | {
+      serial: string;
+      model: string;
+      hardwareSerial?: string | null;
+      transport?: "usb" | "tcp";
+    };
 
 /** Paradas que dejan el móvil a medias: hasta restaurar bien no se vuelve a ofrecer «Aplicar». */
 export type AlertStop = Extract<StopReason, { kind: "red_alert" | "journal_failed" }>;

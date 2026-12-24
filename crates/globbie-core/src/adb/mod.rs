@@ -95,6 +95,16 @@ impl<'a> Adb<'a> {
         self.serial.as_deref()
     }
 
+    /// El mismo adb apuntando a otro serial, sin consumir este.
+    pub fn scoped(&self, serial: &str) -> Adb<'a> {
+        Adb {
+            runner: self.runner,
+            exe: self.exe.clone(),
+            serial: Some(serial.to_string()),
+            read_only: self.read_only,
+        }
+    }
+
     fn run(&self, cmd: &[&str], timeout: Duration) -> Result<CommandOutput, AdbError> {
         let mut args: Vec<String> = Vec::new();
         if let Some(s) = &self.serial {
@@ -142,6 +152,62 @@ impl<'a> Adb<'a> {
 
     pub fn kill_server(&self) -> Result<(), AdbError> {
         self.host(&["kill-server"]).map(|_| ())
+    }
+
+    /// Orden de anfitrión sin `-s`: emparejar, conectar por Wi-Fi y mDNS no van a un serial.
+    fn host_unscoped(&self, cmd: &[&str]) -> Result<CommandOutput, AdbError> {
+        let args: Vec<String> = cmd.iter().map(|s| s.to_string()).collect();
+        let out = self
+            .runner
+            .run(&self.exe, &args, DEFAULT_TIMEOUT)
+            .map_err(|e| AdbError::Io(e.to_string()))?;
+        if out.timed_out {
+            return Err(AdbError::Timeout);
+        }
+        Ok(out)
+    }
+
+    fn host_unscoped_text(&self, cmd: &[&str]) -> Result<String, AdbError> {
+        let out = self.host_unscoped(cmd)?;
+        let text = format!("{}{}", out.stdout, out.stderr);
+        if out.exit_code == Some(0) {
+            Ok(text)
+        } else {
+            Err(AdbError::Failed {
+                exit_code: out.exit_code,
+                stderr: if out.stderr.trim().is_empty() {
+                    out.stdout
+                } else {
+                    out.stderr
+                },
+            })
+        }
+    }
+
+    /// `adb pair host:puerto código`. No cambia apps ni ajustes: solo autoriza este PC.
+    pub fn pair(&self, endpoint: &str, code: &str) -> Result<String, AdbError> {
+        self.host_unscoped_text(&["pair", endpoint, code])
+    }
+
+    /// `adb connect host:puerto`.
+    pub fn connect_tcp(&self, endpoint: &str) -> Result<String, AdbError> {
+        self.host_unscoped_text(&["connect", endpoint])
+    }
+
+    /// `adb disconnect` de un extremo, o de todos si no se indica.
+    pub fn disconnect_tcp(&self, endpoint: Option<&str>) -> Result<String, AdbError> {
+        match endpoint {
+            Some(ep) => self.host_unscoped_text(&["disconnect", ep]),
+            None => self.host_unscoped_text(&["disconnect"]),
+        }
+    }
+
+    pub fn mdns_check(&self) -> Result<String, AdbError> {
+        self.host_unscoped_text(&["mdns", "check"])
+    }
+
+    pub fn mdns_services(&self) -> Result<String, AdbError> {
+        self.host_unscoped_text(&["mdns", "services"])
     }
 
     /// Única vía a `adb shell`: solo órdenes de la lista de solo lectura.

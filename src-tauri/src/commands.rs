@@ -18,7 +18,7 @@ use globbie_core::debloat::{
     self, plan_debloat, ApplyOutcome, DebloatError, DebloatPlan, ItemResult, ItemStatus, Progress,
     PromptState, StopReason,
 };
-use globbie_core::device::{connection_state, ConnectionState};
+use globbie_core::device::{connection_state_identified, ConnectionState};
 use globbie_core::edition::Edition;
 use globbie_core::install_apps::{
     self as inst, plan_install, AppSource, DroppedOutcome, InstallCheck, InstallOutcome,
@@ -55,11 +55,14 @@ use globbie_core::toolchain::{
     ToolchainState,
 };
 use globbie_core::tweaks::TweakOutcome;
+use globbie_core::wireless::{
+    hardware_map, pair_and_connect, reconnect, PairRequest, ReconnectRequest, WirelessError,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
 
-use crate::state::AppState;
+use crate::state::{AppState, LastWireless};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateDto {
@@ -237,10 +240,26 @@ fn current_state(st: &AppState) -> Result<ConnectionState, String> {
     let Some(exe) = st.adb_exe.lock().unwrap().clone() else {
         return Ok(ConnectionState::NoDevice);
     };
-    let entries = Adb::new(&*st.runner, exe)
+    let adb = Adb::new(&*st.runner, exe);
+    let entries = adb
         .devices()
         .map_err(|e| format!("No se pudo consultar adb: {e}"))?;
-    Ok(connection_state(&entries))
+    let hardware = hardware_map(&adb, &entries);
+    Ok(connection_state_identified(&entries, &hardware))
+}
+
+fn adb_or_wireless(st: &AppState) -> Result<Adb<'_>, WirelessError> {
+    let Some(exe) = st.adb_exe.lock().unwrap().clone() else {
+        return Err(WirelessError::NoAdb);
+    };
+    Ok(Adb::new(&*st.runner, exe))
+}
+
+fn remember_wireless(st: &AppState, host: &str, connect_port: Option<String>) {
+    *st.last_wireless.lock().unwrap() = Some(LastWireless {
+        host: host.trim().to_string(),
+        connect_port,
+    });
 }
 
 // ---- Comandos ---------------------------------------------------------------------
@@ -399,6 +418,86 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
         Ok(state)
     })
     .await
+}
+
+/// Empareja por código de Depuración inalámbrica y conecta. No usa código QR.
+/// Vale también en Testers: no escribe apps ni ajustes.
+#[tauri::command]
+pub async fn wireless_pair(
+    app: AppHandle,
+    host: String,
+    pair_port: String,
+    code: String,
+    connect_port: Option<String>,
+) -> Result<ConnectionState, WirelessError> {
+    blocking_wireless(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Connect);
+        let adb = adb_or_wireless(&st)?;
+        let req = PairRequest {
+            host: host.clone(),
+            pair_port,
+            code,
+            connect_port: connect_port.clone(),
+        };
+        let state = pair_and_connect(&adb, &req)?;
+        remember_wireless(&st, &host, connect_port);
+        if let ConnectionState::Ready { serial, .. } = &state {
+            st.ensure_session(serial)
+                .map_err(|_| WirelessError::NotReady)?;
+        }
+        Ok(state)
+    })
+    .await
+}
+
+/// Vuelve a conectar un móvil ya emparejado, por mDNS o por el puerto de conexión.
+#[tauri::command]
+pub async fn wireless_reconnect(
+    app: AppHandle,
+    host: Option<String>,
+    connect_port: Option<String>,
+) -> Result<ConnectionState, WirelessError> {
+    blocking_wireless(&app, move |app| {
+        let st = app.state::<AppState>();
+        st.runner.set_step(StepId::Connect);
+        let adb = adb_or_wireless(&st)?;
+        let saved = st.last_wireless.lock().unwrap().clone();
+        let host = host
+            .filter(|h| !h.trim().is_empty())
+            .or_else(|| saved.as_ref().map(|s| s.host.clone()))
+            .ok_or(WirelessError::InvalidHost)?;
+        let connect_port = connect_port
+            .filter(|p| !p.trim().is_empty())
+            .or_else(|| saved.and_then(|s| s.connect_port));
+        let state = reconnect(
+            &adb,
+            &ReconnectRequest {
+                host: host.clone(),
+                connect_port: connect_port.clone(),
+            },
+        )?;
+        remember_wireless(&st, &host, connect_port);
+        if let ConnectionState::Ready { serial, .. } = &state {
+            st.ensure_session(serial)
+                .map_err(|_| WirelessError::NotReady)?;
+        }
+        Ok(state)
+    })
+    .await
+}
+
+async fn blocking_wireless<T, F>(app: &AppHandle, f: F) -> Result<T, WirelessError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppHandle) -> Result<T, WirelessError> + Send + 'static,
+{
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || f(&app))
+        .await
+        .map_err(|e| WirelessError::ConnectFailed {
+            detail: e.to_string(),
+        })?
 }
 
 /// Lee el porcentaje y estado de carga de la batería del móvil conectado (solo lectura).

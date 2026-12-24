@@ -67,6 +67,15 @@ pub struct AppState {
     pub last_installs: Mutex<BTreeMap<String, BTreeMap<String, InstallResult>>>,
     /// Leer, cambiar y guardar `progress.json` de una vez (marcar paso, confirmar guía).
     pub progress_lock: Mutex<()>,
+    /// Último extremo inalámbrico usado, para reconectar si se pierde la Wi-Fi.
+    pub last_wireless: Mutex<Option<LastWireless>>,
+}
+
+/// IP y puerto de conexión de la última sesión inalámbrica.
+#[derive(Debug, Clone)]
+pub struct LastWireless {
+    pub host: String,
+    pub connect_port: Option<String>,
 }
 
 impl AppState {

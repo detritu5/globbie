@@ -1524,6 +1524,16 @@ mod tests {
     fn bundled_guides_load() {
         let g = load_guide(Path::new(PROFILES_DIR), "vivo-originos7", "connect-usb").unwrap();
         let common = load_guide(Path::new(PROFILES_DIR), COMMON_PROFILE, "connect-usb").unwrap();
+        let wireless =
+            load_guide(Path::new(PROFILES_DIR), COMMON_PROFILE, "connect-wireless").unwrap();
+        assert_eq!(wireless.slides.len(), 5);
+        let wireless_text: String = wireless
+            .slides
+            .iter()
+            .flat_map(|s| s.body.clone())
+            .collect();
+        assert!(wireless_text.contains("código de emparejamiento"));
+        assert!(wireless_text.contains("No uses el código QR"));
         assert_eq!(common.slides.len(), 5);
         assert!(common.slides.iter().all(|s| s.svg.contains("<svg")));
         // Antes de conectar no se sabe la marca: la guía común las nombra todas.
@@ -1705,7 +1715,10 @@ mod tests {
     }
 
     fn bundled_guide_ids() -> Vec<(String, String)> {
-        let mut all = vec![(COMMON_PROFILE.into(), "connect-usb".into())];
+        let mut all = vec![
+            (COMMON_PROFILE.into(), "connect-usb".into()),
+            (COMMON_PROFILE.into(), "connect-wireless".into()),
+        ];
         for profile in [
             "vivo-originos7",
             "samsung-oneui",
@@ -1727,7 +1740,7 @@ mod tests {
     #[test]
     fn bundled_english_guides_load() {
         let all = bundled_guide_ids();
-        assert_eq!(all.len(), 18);
+        assert_eq!(all.len(), 19);
         for (profile, id) in &all {
             let g = load_guide(Path::new(PROFILES_DIR), profile, id)
                 .unwrap_or_else(|e| panic!("la guía {id} de {profile} no carga: {e}"));
