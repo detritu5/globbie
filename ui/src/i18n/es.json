@@ -136,7 +136,7 @@
   "connect.guide_loading": "Cargando la guía…",
   "connect.guide_finished": "Cuando el móvil acepte la conexión, aparecerá aquí.",
   "connect.wireless": "Conectar sin cable",
-  "backup.intro": "Globbie solo va a leer. No cambia nada en tu móvil.",
+  "backup.intro": "Globbie solo va a leer. No cambia nada en tu móvil. Esta copia guarda el estado del móvil: las apps instaladas, los ajustes del sistema y el teclado, para poder deshacer los cambios de Globbie. No guarda tus fotos, tus vídeos, tus contactos, tus mensajes ni tus cuentas. Si quieres conservarlos, haz antes tu propia copia de seguridad, porque en el peor caso puede hacer falta restablecer el móvil de fábrica.",
   "backup.start": "Hacer la copia",
   "backup.previous": "Ya hay una copia de este móvil del {date}. No hace falta repetirla: Globbie puede leer solo lo que haya cambiado desde entonces.",
   "backup.quick": "Seguir con lectura rápida",
