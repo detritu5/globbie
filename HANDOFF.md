@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Cursor, rama `cursor/handoff-traspaso` (traspaso del estado del día).
+- Última actualización: **24 dic 2026**, Claude, rama `claude/project-thread-qac89l` (identidad del móvil por Wi-Fi).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -27,7 +27,8 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
 
-- La única PR abierta es la #1. Las PR 2 a 32 están fusionadas en la rama de la PR 1.
+- Las PR 2 a 32 están fusionadas en la rama de la PR 1. La PR de `claude/project-thread-qac89l`
+  (arreglo de la conexión sin cable) incluye también este traspaso (PR 33).
 - Extremo comprobado de la rama de integración: `eb88753` (fusión de la PR 32, 24 dic 2026 a las
   05:47 hora de Madrid). El siguiente trabajo parte de `claude/project-thread-iuc0cy` en
   `eb88753`, o del extremo que compruebes si la rama ya avanzó.
@@ -130,7 +131,8 @@ intocables en el paso 7.
    - Huecos menores de «Comprobar tras actualizar»: las apps que hay que desinstalar en el móvil
      no tienen botón propio (solo el aviso «Hay que desinstalarla en el móvil») y, si
      `otaRecheck` falla entero, la interfaz sigue con el resumen de la copia y no avisa.
-   - Probar la conexión inalámbrica con un móvil real. El emparejamiento por QR quedó fuera del
+   - Probar la conexión inalámbrica con un móvil real: conectar por cable, pasar a Wi-Fi y ver que
+     el historial y la copia son los mismos. El emparejamiento por QR quedó fuera del
      alcance. La variante clara del tema Grok no se hace salvo que Detri la pida.
 7. **No fusionar a `main` ni publicar nada** sin que DeividT lo pida.
 
@@ -206,6 +208,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Claude | `claude/project-thread-qac89l` | El móvil se guarda con el mismo nombre por cable y por Wi-Fi (`ConnectionState::phone_serial`: serial de adb por cable, `ro.serialno` por Wi-Fi). Antes, por Wi-Fi se usaba `IP:puerto` y el historial, la copia original y la alerta roja no aparecían. `SessionSlot.adb_serial` guarda la conexión actual; `adb_for` confirma `ro.serialno` antes de usar una dirección Wi-Fi | Probar con un móvil real |
 | 2026-12-24 | Cursor | `cursor/handoff-traspaso` | Traspaso al día: solo la PR 1 abierta; rama de integración en `eb88753`; PR 24 a 32 al historial; lote del 24 dic resumido; pendientes que no bloquean anotados. Sin cambios de código | Revisión de DeividT. No fusionar a `main` ni publicar nada sin él |
 | 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Fusionada en la PR 32 (`eb88753`). Queda el fondo de los campos (`#0f0f0f`). La variante clara de Grok no se hace salvo que Detri la pida |
-| 2026-12-24 | Cursor | `cursor/wireless-pairing-code-81d8` | Paso 2 según la especificación de Lucía. Tras la revisión: `check_device` agrupa USB+Wi-Fi por `ro.serialno`; si se pierde la Wi-Fi después de Continuar se abre el modo sin cable; la copia conserva transporte y serial de hardware; la sesión guarda `connection.json`. README: `profiles/*/guides/en/` | Fusionada en la PR 31. Falta probarla con un móvil real |

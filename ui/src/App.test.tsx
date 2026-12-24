@@ -141,6 +141,36 @@ test("si se conecta otro móvil distinto con la app abierta, avisa y vuelve a Co
   }
 });
 
+test("pasar del cable a la Wi-Fi con el mismo móvil no lo saca del paso", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    useStore.setState({
+      ...initialState(),
+      step: "debloat",
+      device: { serial: "R5CT9XK2QA", model: "V2602A" },
+    });
+    useStore.getState().completeBackup();
+    vi.mocked(api.debloatPlan).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.deviceState).mockResolvedValue({
+      kind: "ready",
+      serial: "192.168.1.20:41234",
+      model: "V2602A",
+      transport: "tcp",
+      hardware_serial: "R5CT9XK2QA",
+    });
+    render(<App />);
+    const before = useStore.getState().step;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(api.deviceState).toHaveBeenCalled();
+    expect(useStore.getState().step).toBe(before);
+    expect(useStore.getState().device?.serial).toBe("R5CT9XK2QA");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("si se pierde la Wi-Fi después de Continuar, vuelve al modo sin cable", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {

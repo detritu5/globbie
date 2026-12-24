@@ -7,7 +7,9 @@ use std::io;
 
 use serde::Serialize;
 
-use crate::adb::{parse_package_list, Adb, AdbError, AppOp, AppOpMode, PackageState, WriteCommand};
+use crate::adb::{
+    parse_package_list, Adb, AdbError, AppOp, AppOpMode, DeviceState, PackageState, WriteCommand,
+};
 use crate::bypass::Gate;
 use crate::device::{connection_state_identified, ConnectionState};
 use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal, TweakStatus};
@@ -446,34 +448,33 @@ pub(crate) fn check_batch(
     (pc, Some(stop))
 }
 
-/// El único móvil conectado es `serial` y `adb` apunta a él. Si no, por qué hay que parar:
-/// otro móvil (o varios) → `WrongDevice`; ninguno o sin respuesta → `DeviceLost`.
-/// El mismo móvil por USB y por Wi-Fi se agrupa por `ro.serialno` y se prefiere el cable:
-/// no cuenta como varios dispositivos.
-pub(crate) fn check_device(adb: &Adb, serial: &str) -> Option<StopReason> {
+/// El único móvil conectado es `phone` (el nombre con el que se guarda, ver
+/// `ConnectionState::phone_serial`) y `adb` apunta a él, por cable o por Wi-Fi. Si no, por qué
+/// hay que parar: otro móvil (o varios) → `WrongDevice`; ninguno, sin respuesta o sin poder
+/// saber cuál es → `DeviceLost`.
+pub(crate) fn check_device(adb: &Adb, phone: &str) -> Option<StopReason> {
     let Ok(devices) = adb.devices() else {
         return Some(StopReason::DeviceLost);
     };
-    let hardware = hardware_map(adb, &devices);
-    match connection_state_identified(&devices, &hardware) {
-        ConnectionState::Ready {
-            serial: s,
-            hardware_serial,
-            ..
-        } if s == serial
-            || hardware.get(serial).is_some_and(|hw| {
-                hardware_serial.as_ref() == Some(hw) || devices.iter().any(|d| d.serial == serial)
-            })
-            || devices.iter().any(|d| d.serial == serial) => {}
+    let state = connection_state_identified(&devices, &hardware_map(adb, &devices));
+    match &state {
+        ConnectionState::Ready { .. } if state.is_phone(phone) => {}
+        ConnectionState::Ready { .. } if state.phone_serial().is_none() => {
+            return Some(StopReason::DeviceLost)
+        }
         ConnectionState::Ready { .. } | ConnectionState::Multiple { .. } => {
             return Some(StopReason::WrongDevice)
         }
         _ => return Some(StopReason::DeviceLost),
     }
-    if adb.serial().is_some_and(|s| s != serial) {
-        return Some(StopReason::WrongDevice);
-    }
-    None
+    // Todo lo conectado es el mismo móvil: basta con que la conexión de `adb` siga abierta (se
+    // pudo quitar el cable y quedar solo la Wi-Fi).
+    let target_ready = adb.serial().is_none_or(|s| {
+        devices
+            .iter()
+            .any(|d| d.serial == s && d.state == DeviceState::Device)
+    });
+    (!target_ready).then_some(StopReason::DeviceLost)
 }
 
 /// Parada antes de escribir nada.
@@ -1930,9 +1931,49 @@ pub(crate) mod tests {
             .on_ok("adb -s 192.168.1.20:41234 devices -l", &devices);
         let usb = Adb::new(&env.sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
         assert_eq!(check_device(&usb, SERIAL), None);
-        // Si la sesión se abrió por Wi-Fi, el mismo aparato por cable tampoco es otro móvil.
+        // Con adb apuntando a la Wi-Fi sigue siendo el mismo móvil.
         let wifi = usb.scoped("192.168.1.20:41234");
-        assert_eq!(check_device(&wifi, "192.168.1.20:41234"), None);
+        assert_eq!(check_device(&wifi, SERIAL), None);
+        // La dirección no es el nombre de ningún móvil.
+        assert_eq!(
+            check_device(&wifi, "192.168.1.20:41234"),
+            Some(StopReason::WrongDevice)
+        );
+    }
+
+    #[test]
+    fn wifi_phone_is_checked_by_its_serialno_not_by_its_address() {
+        const WIFI: &str = "192.168.1.20:41234";
+        let check = |devices: &str, serialno: Option<&str>| {
+            let r = FakeRunner::new();
+            r.on_ok(&format!("adb -s {WIFI} devices -l"), devices);
+            if let Some(s) = serialno {
+                r.on_ok(
+                    &format!("adb -s {WIFI} shell getprop ro.serialno"),
+                    &format!("{s}\n"),
+                );
+            }
+            r.on_ok(
+                &format!("adb -s {SERIAL} shell getprop ro.serialno"),
+                &format!("{SERIAL}\n"),
+            );
+            let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(WIFI.to_string());
+            check_device(&adb, SERIAL)
+        };
+        let wifi = format!("List of devices attached\n{WIFI} device model:SM_A576B\n");
+        assert_eq!(check(&wifi, Some(SERIAL)), None);
+        // Otro móvil en la misma dirección.
+        assert_eq!(
+            check(&wifi, Some("RFOTHER999")),
+            Some(StopReason::WrongDevice)
+        );
+        // No contesta quién es: no se escribe.
+        assert_eq!(check(&wifi, None), Some(StopReason::DeviceLost));
+        // La Wi-Fi se fue y solo queda el cable: la conexión de `adb` ya no existe.
+        assert_eq!(
+            check(&devices_ready(SERIAL), None),
+            Some(StopReason::DeviceLost)
+        );
     }
 
     #[test]

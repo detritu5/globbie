@@ -12,7 +12,7 @@ import SlideViewer from "../guides/SlideViewer";
 import type { GuideDto } from "../guides/types";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
-import { useStore } from "../state/store";
+import { phoneSerial, useStore } from "../state/store";
 
 /**
  * Aún no se sabe qué móvil es: se enseña la guía común, que explica dónde está cada opción en
@@ -74,7 +74,7 @@ function wirelessMessage(e: unknown): string {
 
 function rememberDevice(s: Extract<ConnectionState, { kind: "ready" }>) {
   useStore.getState().setDevice({
-    serial: s.serial,
+    serial: phoneSerial(s),
     model: s.model ?? s.serial,
     hardwareSerial: s.hardware_serial ?? null,
     transport: s.transport,

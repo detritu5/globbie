@@ -326,6 +326,21 @@ test("el mismo móvil por cable y sin cable avisa y usa el cable", async () => {
   expect(screen.getByText("El móvil está conectado por cable y sin cable. Uso el cable.")).toBeInTheDocument();
 });
 
+test("sin cable, el móvil se recuerda por su número de serie y no por la dirección", async () => {
+  vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
+  vi.mocked(api.deviceState).mockResolvedValue({
+    kind: "ready",
+    serial: "192.168.1.20:41234",
+    model: "V2602A",
+    transport: "tcp",
+    hardware_serial: "R5CT9XK2QA",
+  });
+  render(<ConnectPhone onDone={vi.fn()} />);
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  expect(useStore.getState().device?.serial).toBe("R5CT9XK2QA");
+});
+
 test("Continuar olvida el reintento sin cable", async () => {
   useStore.getState().setResumeWireless(true);
   vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);

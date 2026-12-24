@@ -319,6 +319,10 @@ impl PhoneFacts {
                 let argv = shell_argv(&args);
                 let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
                 match argv.as_slice() {
+                    // Va también dentro del nombre que anuncia la depuración inalámbrica.
+                    ["getprop", "ro.serialno"] => {
+                        f.serials.insert(stdout.trim().to_string());
+                    }
                     ["getprop"] => {
                         let props = parse_getprop(stdout);
                         for k in ["ro.serialno", "ro.boot.serialno"] {
@@ -990,6 +994,27 @@ mod tests {
             .chain(argv)
             .map(|s| s.to_string())
             .collect()
+    }
+
+    #[test]
+    fn wireless_session_without_a_copy_hides_the_real_serial() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path().to_path_buf());
+        let s = store
+            .open_session("R5CT9XK2QA", datetime!(2026-12-24 10:00:00 UTC))
+            .unwrap();
+        for c in [
+            rec(
+                vec!["mdns".into(), "services".into()],
+                "List of discovered mdns services\nadb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234\n",
+            ),
+            rec(sh(&["getprop", "ro.serialno"]), "R5CT9XK2QA\n"),
+        ] {
+            s.append_command(&c).unwrap();
+        }
+        let facts = PhoneFacts::from_session(&s.path);
+        let red = Redactor::new(&names(), &facts);
+        assert!(!red.text("adb-R5CT9XK2QA-AbCdEf").contains("R5CT9XK2QA"));
     }
 
     #[test]
