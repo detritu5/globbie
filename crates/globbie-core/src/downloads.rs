@@ -1,11 +1,17 @@
 //! Descargas verificadas desde GitHub Releases oficiales (sin token: 60 consultas por hora).
+//!
+//! La última versión de cada repo se guarda en disco: unas horas se reutiliza sin preguntar, y
+//! después se pide con `If-None-Match`. Un 304 conserva el JSON guardado (digest y tamaño
+//! incluidos). El APK se sigue comprobando siempre contra esos valores.
 
 use crate::catalog::AssetMode;
-use crate::http::{Http, HttpError};
+use crate::http::{Http, HttpError, TEXT_TIMEOUT};
 use regex::RegexBuilder;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use time::{Duration, OffsetDateTime};
 
 /// Un APK de verdad pesa mucho más que esto; una página de error o un archivo roto, no.
 const MIN_APK_BYTES: u64 = 100 * 1024;
@@ -114,18 +120,62 @@ fn map_http(e: HttpError) -> DownloadError {
     }
 }
 
-/// Última versión publicada. Los assets cuyo enlace no sea de descarga del propio repo se descartan.
-pub fn latest_release(http: &dyn Http, repo: &str) -> Result<Release, DownloadError> {
-    if !valid_repo(repo) {
-        return Err(DownloadError::NoRelease(repo.to_string()));
-    }
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let body = match http.get_text(&url) {
-        Ok(b) => b,
-        Err(HttpError::Status(404)) => return Err(DownloadError::NoRelease(repo.to_string())),
-        Err(e) => return Err(map_http(e)),
+fn api_latest_url(repo: &str) -> String {
+    format!("https://api.github.com/repos/{repo}/releases/latest")
+}
+
+/// Mientras la respuesta guardada sea más reciente, no se pregunta a GitHub.
+const RELEASE_CACHE_TTL: Duration = Duration::hours(6);
+
+/// JSON de `releases/latest` más el ETag, para reutilizarlo o pedir un 304.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ReleaseCache {
+    #[serde(with = "time::serde::timestamp")]
+    fetched_at: OffsetDateTime,
+    etag: Option<String>,
+    body: String,
+}
+
+fn release_cache_file(cache: &Path, repo: &str) -> PathBuf {
+    let (owner, name) = repo.split_once('/').unwrap_or((repo, "_"));
+    cache
+        .join("github-releases")
+        .join(safe_component(owner))
+        .join(format!("{}.json", safe_component(name)))
+}
+
+fn read_release_cache(path: &Path) -> Option<ReleaseCache> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn write_release_cache(path: &Path, entry: &ReleaseCache) {
+    let Some(dir) = path.parent() else {
+        return;
     };
-    let json: serde_json::Value = serde_json::from_str(&body)
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let tmp = path.with_extension("json.part");
+    let Ok(text) = serde_json::to_string(entry) else {
+        return;
+    };
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+fn cache_fresh(entry: &ReleaseCache, now: OffsetDateTime) -> bool {
+    // Una fecha futura (reloj del PC cambiado) no cuenta como reciente.
+    entry.fetched_at <= now && now - entry.fetched_at < RELEASE_CACHE_TTL
+}
+
+fn nonempty_etag(etag: Option<&str>) -> Option<&str> {
+    etag.map(str::trim).filter(|e| !e.is_empty())
+}
+
+/// Interpreta el JSON de GitHub. El `digest` y el `size` salen de esa respuesta, no de otro sitio.
+fn parse_release(repo: &str, body: &str) -> Result<Release, DownloadError> {
+    let json: serde_json::Value = serde_json::from_str(body)
         .map_err(|_| DownloadError::Network("respuesta de GitHub no válida".into()))?;
     let assets = json
         .get("assets")
@@ -160,6 +210,91 @@ pub fn latest_release(http: &dyn Http, repo: &str) -> Result<Release, DownloadEr
         })
         .collect();
     Ok(Release { tag, assets })
+}
+
+/// Última versión publicada. Los assets cuyo enlace no sea de descarga del propio repo se descartan.
+pub fn latest_release(http: &dyn Http, repo: &str) -> Result<Release, DownloadError> {
+    if !valid_repo(repo) {
+        return Err(DownloadError::NoRelease(repo.to_string()));
+    }
+    let url = api_latest_url(repo);
+    let body = match http.get_text(&url) {
+        Ok(b) => b,
+        Err(HttpError::Status(404)) => return Err(DownloadError::NoRelease(repo.to_string())),
+        Err(e) => return Err(map_http(e)),
+    };
+    parse_release(repo, &body)
+}
+
+/// Como [`latest_release`], reutilizando la respuesta guardada en `cache` si sigue valiendo.
+///
+/// Si GitHub agota el límite, una respuesta guardada solo sirve para conocer tag, digest y tamaño:
+/// [`fetch_app`] sigue comprobando el APK. Sin respuesta guardada se informa del límite.
+fn latest_release_cached(
+    http: &dyn Http,
+    cache: &Path,
+    repo: &str,
+    now: OffsetDateTime,
+) -> Result<Release, DownloadError> {
+    if !valid_repo(repo) {
+        return Err(DownloadError::NoRelease(repo.to_string()));
+    }
+    let path = release_cache_file(cache, repo);
+    let cached = read_release_cache(&path);
+    if let Some(entry) = &cached {
+        if cache_fresh(entry, now) {
+            if let Ok(release) = parse_release(repo, &entry.body) {
+                return Ok(release);
+            }
+        }
+    }
+    let url = api_latest_url(repo);
+    let inm = cached
+        .as_ref()
+        .and_then(|c| nonempty_etag(c.etag.as_deref()));
+    match http.get_conditional(&url, inm, TEXT_TIMEOUT) {
+        Ok(resp) if resp.not_modified => {
+            let Some(entry) = cached else {
+                return Err(DownloadError::Network(
+                    "GitHub respondió 304 sin una versión guardada".into(),
+                ));
+            };
+            let release = parse_release(repo, &entry.body)?;
+            write_release_cache(
+                &path,
+                &ReleaseCache {
+                    fetched_at: now,
+                    etag: resp.etag.filter(|e| !e.trim().is_empty()).or(entry.etag),
+                    body: entry.body,
+                },
+            );
+            Ok(release)
+        }
+        Ok(resp) => {
+            let release = parse_release(repo, &resp.body)?;
+            write_release_cache(
+                &path,
+                &ReleaseCache {
+                    fetched_at: now,
+                    etag: resp.etag.filter(|e| !e.trim().is_empty()),
+                    body: resp.body,
+                },
+            );
+            Ok(release)
+        }
+        Err(HttpError::Status(404)) => Err(DownloadError::NoRelease(repo.to_string())),
+        Err(e @ (HttpError::Status(403) | HttpError::Status(429))) => {
+            // Una caché caducada no se da por buena para saltarse la integridad: solo aporta
+            // el JSON de GitHub. El APK se comprueba después contra ese digest y ese tamaño.
+            if let Some(entry) = cached {
+                if let Ok(release) = parse_release(repo, &entry.body) {
+                    return Ok(release);
+                }
+            }
+            Err(map_http(e))
+        }
+        Err(e) => Err(map_http(e)),
+    }
 }
 
 fn matcher(pattern: &str) -> Option<regex::Regex> {
@@ -305,7 +440,7 @@ pub fn fetch_app(
     mode: AssetMode,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Vec<PathBuf>, DownloadError> {
-    let release = latest_release(http, repo)?;
+    let release = latest_release_cached(http, cache, repo, OffsetDateTime::now_utc())?;
     let assets = pick_assets(&release, prefer, exclude, mode);
     if assets.is_empty() {
         return Err(DownloadError::NoMatchingAsset);
@@ -346,7 +481,7 @@ pub fn fetch_app(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::FakeHttp;
+    use crate::http::{FakeHttp, HttpError};
     use sha2::Digest;
 
     const REPO: &str = "acme/app";
@@ -436,6 +571,18 @@ mod tests {
             AssetMode::SingleReleaseApk,
             &mut |_, _| {},
         )
+    }
+
+    fn release_cache_path(dir: &Path) -> PathBuf {
+        dir.join("github-releases").join("acme").join("app.json")
+    }
+
+    fn expire_release_cache(dir: &Path) {
+        let path = release_cache_path(dir);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["fetched_at"] = serde_json::json!(1_577_836_800i64);
+        std::fs::write(&path, v.to_string()).unwrap();
     }
 
     #[test]
@@ -592,7 +739,6 @@ mod tests {
 
     #[test]
     fn unexpected_digest_format_is_rejected_and_not_kept() {
-        let dir = tempfile::tempdir().unwrap();
         let bytes = apk_bytes();
         for digest in [
             "md5:d41d8cd98f00b204e9800998ecf8427e",
@@ -601,6 +747,7 @@ mod tests {
             "41bd41104bf8abc7eb7231ae1aa7eabceaf8b639a4eb1282dba526dd553f0060",
             "SHA256:41bd41104bf8abc7eb7231ae1aa7eabceaf8b639a4eb1282dba526dd553f0060",
         ] {
+            let dir = tempfile::tempdir().unwrap();
             let h = FakeHttp::new()
                 .text(
                     API,
@@ -701,11 +848,212 @@ mod tests {
         assert_eq!(h.requests().len(), 2);
         let second = fetch(&h, dir.path()).unwrap();
         assert_eq!(second, first);
-        // Solo se repite la consulta de la versión.
+        // La segunda vez vale la versión guardada y el APK ya comprobado: no se pregunta otra vez.
+        assert_eq!(h.requests(), vec![API.to_string(), dl("a-arm64.apk")]);
+    }
+
+    #[test]
+    fn second_query_reuses_fresh_release_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = FakeHttp::new()
+            .text(API, &release_json("v1", &["a-arm64.apk"]))
+            .bytes(&dl("a-arm64.apk"), apk_bytes());
+        fetch(&h, dir.path()).unwrap();
+        assert!(release_cache_path(dir.path()).is_file());
+        std::fs::remove_file(cached_apk(dir.path(), "a-arm64.apk")).unwrap();
+        let again = fetch(&h, dir.path()).unwrap();
+        assert!(again[0].is_file());
+        // Sin APK en disco se vuelve a bajar, pero la versión sale de la caché.
+        assert_eq!(
+            h.requests(),
+            vec![API.to_string(), dl("a-arm64.apk"), dl("a-arm64.apk")]
+        );
+        assert_eq!(h.conditionals(), vec![None]);
+    }
+
+    #[test]
+    fn expired_release_cache_queries_github_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = FakeHttp::new()
+            .text_etag(API, &release_json("v1", &["a-arm64.apk"]), "\"v1\"")
+            .bytes(&dl("a-arm64.apk"), apk_bytes());
+        fetch(&h, dir.path()).unwrap();
+        expire_release_cache(dir.path());
+        h.replace_text(API, &release_json("v2", &["a-arm64.apk"]), Some("\"v2\""));
+        let got = fetch(&h, dir.path()).unwrap();
+        assert_eq!(
+            got,
+            vec![dir.path().join("app").join("v2").join("a-arm64.apk")]
+        );
+        assert_eq!(
+            h.requests(),
+            vec![
+                API.to_string(),
+                dl("a-arm64.apk"),
+                API.to_string(),
+                dl("a-arm64.apk")
+            ]
+        );
+        assert_eq!(h.conditionals(), vec![None, Some("\"v1\"".into())]);
+    }
+
+    #[test]
+    fn not_modified_keeps_cached_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = release_json("v1", &["a-arm64.apk"]);
+        let h = FakeHttp::new()
+            .text_etag(API, &body, "\"abc\"")
+            .bytes(&dl("a-arm64.apk"), apk_bytes());
+        fetch(&h, dir.path()).unwrap();
+        expire_release_cache(dir.path());
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(release_cache_path(dir.path())).unwrap())
+                .unwrap();
+        assert_eq!(saved["body"].as_str(), Some(body.as_str()));
+        let got = fetch(&h, dir.path()).unwrap();
+        assert_eq!(got, vec![cached_apk(dir.path(), "a-arm64.apk")]);
+        // Caducada: se pregunta con If-None-Match; el 304 no tira el JSON guardado.
         assert_eq!(
             h.requests(),
             vec![API.to_string(), dl("a-arm64.apk"), API.to_string()]
         );
+        assert_eq!(h.conditionals(), vec![None, Some("\"abc\"".into())]);
+        let after: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(release_cache_path(dir.path())).unwrap())
+                .unwrap();
+        assert_eq!(after["body"].as_str(), Some(body.as_str()));
+        assert_eq!(after["etag"].as_str(), Some("\"abc\""));
+        assert_ne!(after["fetched_at"], saved["fetched_at"]);
+    }
+
+    #[test]
+    fn cached_release_still_rejects_wrong_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let h = FakeHttp::new()
+            .text(API, &release_json("v1", &["a.apk"]))
+            .bytes(&dl("a.apk"), bytes.clone());
+        fetch(&h, dir.path()).unwrap();
+        std::fs::remove_file(cached_apk(dir.path(), "a.apk")).unwrap();
+        let mut other = apk_bytes();
+        other[10] = 1;
+        let h = FakeHttp::new().bytes(&dl("a.apk"), other);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::DigestMismatch("a.apk".into()))
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        // La versión salió de la caché: no se volvió a preguntar a GitHub.
+        assert_eq!(h.requests(), vec![dl("a.apk")]);
+    }
+
+    #[test]
+    fn cached_release_still_rejects_wrong_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let body = serde_json::json!({"tag_name": "v1", "assets": [{
+            "name": "a.apk",
+            "browser_download_url": dl("a.apk"),
+            "size": bytes.len() as u64 + 7,
+            "digest": sha256_digest(&bytes),
+        }]})
+        .to_string();
+        let path = release_cache_path(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let entry = serde_json::json!({
+            "fetched_at": OffsetDateTime::now_utc().unix_timestamp(),
+            "etag": null,
+            "body": body,
+        });
+        std::fs::write(&path, entry.to_string()).unwrap();
+        let h = FakeHttp::new().bytes(&dl("a.apk"), bytes);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::SizeMismatch {
+                name: "a.apk".into(),
+                expected: 150 * 1024 + 7,
+                actual: 150 * 1024,
+            })
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        assert_eq!(h.requests(), vec![dl("a.apk")]);
+    }
+
+    #[test]
+    fn cached_release_still_rejects_missing_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let path = release_cache_path(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let entry = serde_json::json!({
+            "fetched_at": OffsetDateTime::now_utc().unix_timestamp(),
+            "etag": null,
+            "body": release_json_without_digest("v1", &["a.apk"], &bytes),
+        });
+        std::fs::write(&path, entry.to_string()).unwrap();
+        let h = FakeHttp::new().bytes(&dl("a.apk"), bytes);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::MissingDigest("a.apk".into()))
+        );
+        assert!(h.requests().is_empty());
+    }
+
+    #[test]
+    fn rate_limit_without_saved_release_does_not_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = FakeHttp::new().fail(API, HttpError::Status(403));
+        assert_eq!(fetch(&h, dir.path()), Err(DownloadError::RateLimited));
+        assert!(!release_cache_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn rate_limit_with_saved_release_still_verifies_the_apk() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let h = FakeHttp::new()
+            .text_etag(API, &release_json("v1", &["a.apk"]), "\"v1\"")
+            .bytes(&dl("a.apk"), bytes);
+        fetch(&h, dir.path()).unwrap();
+        expire_release_cache(dir.path());
+        std::fs::remove_file(cached_apk(dir.path(), "a.apk")).unwrap();
+        let mut other = apk_bytes();
+        other[11] = 2;
+        let limited = FakeHttp::new()
+            .fail(API, HttpError::Status(429))
+            .bytes(&dl("a.apk"), other);
+        assert_eq!(
+            fetch(&limited, dir.path()),
+            Err(DownloadError::DigestMismatch("a.apk".into()))
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        // Se preguntó (caché caducada), GitHub limitó, y aun así no se instaló el APK distinto.
+        assert_eq!(limited.requests(), vec![API.to_string(), dl("a.apk")]);
+    }
+
+    #[test]
+    fn cached_apk_is_rechecked_against_digest_from_cached_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let h = FakeHttp::new()
+            .text(API, &release_json("v1", &["a-arm64.apk"]))
+            .bytes(&dl("a-arm64.apk"), bytes.clone());
+        fetch(&h, dir.path()).unwrap();
+        let dest = cached_apk(dir.path(), "a-arm64.apk");
+        let mut other = apk_bytes();
+        other[10] = 1;
+        std::fs::write(&dest, &other).unwrap();
+        // El archivo en caché ya no coincide; al no haber red de descarga, se rechaza.
+        let offline = FakeHttp::new();
+        assert_eq!(
+            fetch(&offline, dir.path()),
+            Err(DownloadError::Network(HttpError::Status(404).to_string()))
+        );
+        // Si la descarga trae el APK bueno, se acepta tras comprobar digest y tamaño.
+        let good = FakeHttp::new().bytes(&dl("a-arm64.apk"), bytes.clone());
+        let got = fetch(&good, dir.path()).unwrap();
+        assert_eq!(std::fs::read(&got[0]).unwrap(), bytes);
+        assert_eq!(good.requests(), vec![dl("a-arm64.apk")]);
     }
 
     #[test]
