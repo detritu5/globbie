@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Claude, rama `claude/project-thread-qac89l` (identidad del móvil por Wi-Fi).
+- Última actualización: **24 dic 2026**, Claude, rama `claude/privacidad-trazas` (privacidad al exportar).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -26,18 +26,16 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
+| #35 | `claude/privacidad-trazas` | rama de la PR 1 | Borrador, para revisar | Al exportar, los registros de cierres ya no delatan las apps de la persona |
 
-- Las PR 2 a 32 están fusionadas en la rama de la PR 1. La PR de `claude/project-thread-qac89l`
-  (arreglo de la conexión sin cable) incluye también este traspaso (PR 33).
-- Extremo comprobado de la rama de integración: `eb88753` (fusión de la PR 32, 24 dic 2026 a las
-  05:47 hora de Madrid). El siguiente trabajo parte de `claude/project-thread-iuc0cy` en
-  `eb88753`, o del extremo que compruebes si la rama ya avanzó.
+- Las PR 2 a 34 están fusionadas en la rama de la PR 1.
+- Extremo comprobado de la rama de integración: `664d949` (fusión de la PR 34, 24 dic 2026 a las
+  12:07 hora de Madrid), con la CI en verde. El siguiente trabajo parte de ahí, o del extremo que
+  compruebes si la rama ya avanzó.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
   sin DeividT.
-- Este traspaso va en la rama `cursor/handoff-traspaso`, en una PR en borrador contra la rama de
-  integración. No cambia código de la aplicación.
 
 ### Cómo empezar desde otro entorno
 
@@ -45,7 +43,7 @@ Sigue la sección 4. En resumen:
 
 1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
 2. Lee este archivo y `AGENTS.md`.
-3. Parte de `claude/project-thread-iuc0cy` en `eb88753`, o del extremo actual si ya avanzó.
+3. Parte de `claude/project-thread-iuc0cy` en `664d949`, o del extremo actual si ya avanzó.
    Si hubiera una PR del turno anterior aún sin fusionar, parte de **su rama**.
 4. Crea tu rama desde esa base. Claude usa la rama que le asigna su sesión; Antigravity usa
    `antigravity/<tema>`.
@@ -66,6 +64,7 @@ Todo esto ya está en la rama de integración:
 - **PR 31:** conexión inalámbrica del paso 2 con código de emparejamiento. El QR quedó fuera.
 - **PR 32:** quinto tema oscuro Grok y `resumeWireless` se olvida al volver a Conectar o al
   Continuar en el paso 2. Fusionada a las 05:47 hora de Madrid (`eb88753`).
+- **PR 33:** traspaso al día. **PR 34:** el móvil se guarda con el mismo nombre por cable y por Wi-Fi.
 
 La PR 24 (23 dic) también está fusionada: copia del Xiaomi de un tester y refuerzo de los
 intocables en el paso 7.
@@ -119,9 +118,9 @@ intocables en el paso 7.
    permitir escrituras. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
    perfil propio si Detri lo quiere.
 4. Pendientes menores: cuerpo de la PR 1,
-   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y, al exportar, ocultar
-   también las clases Java de las trazas de `logcat -d -b crash` de las apps renombradas (delatan qué
-   app es; visto en la copia del Xiaomi).
+   `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y `tools/redact_capture.py`,
+   que no oculta las clases de las trazas de cierres (el exportar de la app sí, PR 35): antes de subir
+   una captura al repositorio, revisar a mano `logcat_crash.txt`.
 5. Sin decidir: la siguiente marca (Xiaomi/HyperOS o realme). La licencia ya es GNU GPL v3.0 y el
    repositorio es público (PR 25).
 6. **No bloquean**, para más adelante:
@@ -208,6 +207,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Claude | `claude/privacidad-trazas` | PR 35: al exportar, los registros de cierres de las apps de la persona (y los de dueño desconocido) solo enseñan clases de Android, Java y Kotlin (`redact/trace.rs`). También se oculta una app ya desinstalada que siga en el registro. HANDOFF e historial al día con las PR 33 y 34. Plan de equipo aprobado por Detri: Tester revisa las PR 26, 29, 31 y 34 y escribe la guía de prueba del Wi-Fi; Claude Dev corrige lo que salga; Product builder hace el aviso de `otaRecheck`, el botón de desinstalar en el móvil y el color de los campos de Grok | Revisión de Detri de la PR 35 y turno de Tester |
 | 2026-12-24 | Claude | `claude/project-thread-qac89l` | El móvil se guarda con el mismo nombre por cable y por Wi-Fi (`ConnectionState::phone_serial`: serial de adb por cable, `ro.serialno` por Wi-Fi). Antes, por Wi-Fi se usaba `IP:puerto` y el historial, la copia original y la alerta roja no aparecían. `SessionSlot.adb_serial` guarda la conexión actual; `adb_for` confirma `ro.serialno` antes de usar una dirección Wi-Fi | Probar con un móvil real |
 | 2026-12-24 | Cursor | `cursor/handoff-traspaso` | Traspaso al día: solo la PR 1 abierta; rama de integración en `eb88753`; PR 24 a 32 al historial; lote del 24 dic resumido; pendientes que no bloquean anotados. Sin cambios de código | Revisión de DeividT. No fusionar a `main` ni publicar nada sin él |
-| 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Fusionada en la PR 32 (`eb88753`). Queda el fondo de los campos (`#0f0f0f`). La variante clara de Grok no se hace salvo que Detri la pida |
