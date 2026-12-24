@@ -443,6 +443,15 @@ fn save_connection_kind(st: &AppState, transport: globbie_core::adb::Transport) 
     }
 }
 
+/// Abre la sesión del móvil recién conectado. Sin saber cuál es no se abre: se pide el cable.
+fn open_wireless_session(st: &AppState, state: &ConnectionState) -> Result<(), WirelessError> {
+    if state.phone_serial().is_none() {
+        return Err(WirelessError::UnknownPhone);
+    }
+    st.ensure_session(state)
+        .map_err(|_| WirelessError::Unreachable)
+}
+
 /// Empareja por código de Depuración inalámbrica y conecta. No usa código QR.
 /// Vale también en Testers: no escribe apps ni ajustes.
 #[tauri::command]
@@ -463,8 +472,7 @@ pub async fn wireless_pair(
             Ok(state) => {
                 remember_wireless(&st, &address, None);
                 if let ConnectionState::Ready { transport, .. } = &state {
-                    st.ensure_session(&state)
-                        .map_err(|_| WirelessError::Unreachable)?;
+                    open_wireless_session(&st, &state)?;
                     save_connection_kind(&st, *transport);
                 }
                 Ok(state)
@@ -504,8 +512,7 @@ pub async fn wireless_connect(
             .unwrap_or_else(|| address.clone());
         remember_wireless(&st, &pair, Some(address));
         if let ConnectionState::Ready { transport, .. } = &state {
-            st.ensure_session(&state)
-                .map_err(|_| WirelessError::Unreachable)?;
+            open_wireless_session(&st, &state)?;
             save_connection_kind(&st, *transport);
         }
         Ok(state)
@@ -533,8 +540,7 @@ pub async fn wireless_reconnect(
         });
         let state = reconnect(&adb, address.as_deref())?;
         if let ConnectionState::Ready { transport, .. } = &state {
-            st.ensure_session(&state)
-                .map_err(|_| WirelessError::Unreachable)?;
+            open_wireless_session(&st, &state)?;
             save_connection_kind(&st, *transport);
         }
         Ok(state)

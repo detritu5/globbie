@@ -14,6 +14,8 @@ pub enum HttpError {
     Status(u16),
     #[error("error de disco: {0}")]
     Io(String),
+    #[error("la descarga pesa más de lo anunciado ({0} bytes)")]
+    TooLarge(u64),
 }
 
 /// Tope de una petición de texto cuando quien llama no pide otro.
@@ -52,11 +54,13 @@ pub trait Http: Send + Sync {
     }
 
     /// Descarga `url` en `dest`; `progress(descargado, total)` tras cada trozo.
-    /// Devuelve los bytes escritos.
+    /// Devuelve los bytes escritos. Si pasa de `max_bytes` se corta con `TooLarge` y en `dest`
+    /// queda como mucho ese tamaño.
     fn download(
         &self,
         url: &str,
         dest: &Path,
+        max_bytes: Option<u64>,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<u64, HttpError>;
 }
@@ -73,6 +77,8 @@ impl ReqwestHttp {
             // reqwest 0.12 blocking no tiene `read_timeout`: tope total para que una descarga
             // atascada no cuelgue la app para siempre (platform-tools pesa unos 7 MB).
             .timeout(Duration::from_secs(600))
+            // También en las redirecciones.
+            .https_only(true)
             .build()
             .expect("cliente HTTP");
         Self { client }
@@ -142,6 +148,7 @@ impl Http for ReqwestHttp {
         &self,
         url: &str,
         dest: &Path,
+        max_bytes: Option<u64>,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<u64, HttpError> {
         let mut resp = self.client.get(url).send().map_err(net)?;
@@ -151,23 +158,39 @@ impl Http for ReqwestHttp {
         }
         let total = resp.content_length();
         let mut file = std::fs::File::create(dest).map_err(|e| HttpError::Io(e.to_string()))?;
-        let mut buf = [0u8; 64 * 1024];
-        let mut done: u64 = 0;
-        loop {
-            let n = resp
-                .read(&mut buf)
-                .map_err(|e| HttpError::Network(e.to_string()))?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n])
-                .map_err(|e| HttpError::Io(e.to_string()))?;
-            done += n as u64;
-            progress(done, total);
-        }
-        file.flush().map_err(|e| HttpError::Io(e.to_string()))?;
-        Ok(done)
+        copy_limited(&mut resp, &mut file, max_bytes, total, progress)
     }
+}
+
+/// Copia `from` en `to` por trozos sin pasar nunca de `max` bytes.
+fn copy_limited(
+    from: &mut dyn Read,
+    to: &mut dyn Write,
+    max: Option<u64>,
+    total: Option<u64>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<u64, HttpError> {
+    let io = |e: std::io::Error| HttpError::Io(e.to_string());
+    let mut buf = [0u8; 64 * 1024];
+    let mut done: u64 = 0;
+    loop {
+        let n = from
+            .read(&mut buf)
+            .map_err(|e| HttpError::Network(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        if let Some(max) = max.filter(|max| done + n as u64 > *max) {
+            to.write_all(&buf[..(max - done) as usize]).map_err(io)?;
+            to.flush().map_err(io)?;
+            return Err(HttpError::TooLarge(max));
+        }
+        to.write_all(&buf[..n]).map_err(io)?;
+        done += n as u64;
+        progress(done, total);
+    }
+    to.flush().map_err(io)?;
+    Ok(done)
 }
 
 enum Canned {
@@ -311,13 +334,13 @@ impl Http for FakeHttp {
         &self,
         url: &str,
         dest: &Path,
+        max_bytes: Option<u64>,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<u64, HttpError> {
         let body = self.lookup(url)?;
-        std::fs::write(dest, &body).map_err(|e| HttpError::Io(e.to_string()))?;
-        let len = body.len() as u64;
-        progress(len, Some(len));
-        Ok(len)
+        let mut file = std::fs::File::create(dest).map_err(|e| HttpError::Io(e.to_string()))?;
+        let total = Some(body.len() as u64);
+        copy_limited(&mut body.as_slice(), &mut file, max_bytes, total, progress)
     }
 }
 
@@ -354,10 +377,47 @@ mod tests {
         let h = FakeHttp::new().bytes("http://a/f", vec![1, 2, 3]);
         let mut seen = vec![];
         let n = h
-            .download("http://a/f", &dest, &mut |d, t| seen.push((d, t)))
+            .download("http://a/f", &dest, None, &mut |d, t| seen.push((d, t)))
             .unwrap();
         assert_eq!(n, 3);
         assert_eq!(std::fs::read(&dest).unwrap(), vec![1, 2, 3]);
         assert_eq!(seen, vec![(3, Some(3))]);
+    }
+
+    #[test]
+    fn download_stops_at_the_announced_size() {
+        // Un cuerpo que no se acaba nunca.
+        let mut out = Vec::new();
+        let max = 100 * 1024;
+        let err = copy_limited(
+            &mut std::io::repeat(7),
+            &mut out,
+            Some(max),
+            None,
+            &mut |_, _| {},
+        );
+        assert_eq!(err, Err(HttpError::TooLarge(max)));
+        assert_eq!(out.len() as u64, max);
+
+        let mut out = Vec::new();
+        let exact = copy_limited(
+            &mut &[1u8, 2, 3][..],
+            &mut out,
+            Some(3),
+            None,
+            &mut |_, _| {},
+        );
+        assert_eq!(exact, Ok(3));
+        assert_eq!(out, [1, 2, 3]);
+    }
+
+    #[test]
+    fn plain_http_is_never_contacted() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/x", server.local_addr().unwrap());
+        let got = ReqwestHttp::new().get_text_within(&url, Duration::from_secs(2));
+        assert!(matches!(got, Err(HttpError::Network(_))), "{got:?}");
+        assert!(server.accept().is_err(), "no debe llegar a conectar");
     }
 }

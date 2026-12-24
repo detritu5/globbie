@@ -220,7 +220,7 @@ fn install_inner(
         return Err(InstallError::MissingChecksum);
     };
     let written = http
-        .download(&release.url, part, progress)
+        .download(&release.url, part, release.size, progress)
         .map_err(InstallError::Download)?;
     if let Some(expected) = release.size {
         if expected != written {

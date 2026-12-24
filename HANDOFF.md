@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Antigravity (Tester), rama `antigravity/revision-wifi-y-guia` (revisión de seguridad PR 26, 29, 31, 34 y 35 + guía de prueba Wi-Fi).
+- Última actualización: **24 dic 2026**, Claude, rama `claude/arreglos-revision` (arreglos de la revisión de Tester).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -27,8 +27,10 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
 | #35 | `claude/privacidad-trazas` | rama de la PR 1 | Borrador, para revisar | Al exportar, los registros de cierres ya no delatan las apps de la persona |
-| borrador | `antigravity/revision-wifi-y-guia` | `claude/privacidad-trazas` | Borrador, para revisar | Guía de prueba Wi-Fi (`docs/pruebas/wifi-vivo.md`) y traspaso tras revisión de seguridad de PR 26, 29, 31, 34 y 35 |
+| #36 | `antigravity/revision-wifi-y-guia` | `claude/privacidad-trazas` | Borrador, para revisar | Guía de prueba Wi-Fi (`docs/pruebas/wifi-vivo.md`) y traspaso tras revisión de seguridad de PR 26, 29, 31, 34 y 35 |
+| #37 | `claude/arreglos-revision` | `antigravity/revision-wifi-y-guia` | Borrador, para revisar | Los 7 avisos de la revisión de Tester (PR 26, 29, 31 y 34) |
 
+- Las PR 35, 36 y 37 van encadenadas: se fusionan en ese orden.
 - Las PR 2 a 34 están fusionadas en la rama de la PR 1.
 - Extremo comprobado de la rama de integración: `664d949` (fusión de la PR 34, 24 dic 2026 a las
   12:07 hora de Madrid), con la CI en verde. El siguiente trabajo parte de ahí, o del extremo que
@@ -208,6 +210,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Claude | `claude/arreglos-revision` | PR 37, avisos de la revisión: el resumen de «Volver a aplicar» no desaparece y con alerta roja no se relee el móvil; de mDNS solo se acepta `IPv4:puerto` y, sin dirección, solo se reconecta si se anuncia un único móvil; la descarga se corta al pasar del tamaño anunciado y solo va por HTTPS, también en las redirecciones; aviso propio si por Wi-Fi no se sabe qué móvil es (`UnknownPhone`); una sola comprobación tras emparejar; al exportar se ocultan las direcciones `IP:puerto`; texto del cable corregido | Revisión de Detri de las PR 35, 36 y 37. Sigue Product builder |
 | 2026-12-24 | Antigravity (Tester) | `antigravity/revision-wifi-y-guia` | Revisión de seguridad de PR 26, 29, 31, 34 y 35 contra la sección 3 de `AGENTS.md` (sin hallazgos críticos ni altos; 340 pruebas de interfaz y compilación en verde; artefacto `Globbie-instalador` de la ejecución `51572146822` confirmado). Escrita la guía `docs/pruebas/wifi-vivo.md` para la prueba real de Wi-Fi con el Vivo | Detri prueba el Wi-Fi con el Vivo; Claude Dev corrige los hallazgos menores/medios de la revisión y sigue Product builder |
 | 2026-12-24 | Claude | `claude/privacidad-trazas` | PR 35: al exportar, los registros de cierres de las apps de la persona (y los de dueño desconocido) solo enseñan clases de Android, Java y Kotlin (`redact/trace.rs`). También se oculta una app ya desinstalada que siga en el registro. HANDOFF e historial al día con las PR 33 y 34. Plan de equipo aprobado por Detri: Tester revisa las PR 26, 29, 31 y 34 y escribe la guía de prueba del Wi-Fi; Claude Dev corrige lo que salga; Product builder hace el aviso de `otaRecheck`, el botón de desinstalar en el móvil y el color de los campos de Grok | Revisión de Detri de la PR 35 y turno de Tester |
-| 2026-12-24 | Claude | `claude/project-thread-qac89l` | El móvil se guarda con el mismo nombre por cable y por Wi-Fi (`ConnectionState::phone_serial`: serial de adb por cable, `ro.serialno` por Wi-Fi). Antes, por Wi-Fi se usaba `IP:puerto` y el historial, la copia original y la alerta roja no aparecían. `SessionSlot.adb_serial` guarda la conexión actual; `adb_for` confirma `ro.serialno` antes de usar una dirección Wi-Fi | Probar con un móvil real |

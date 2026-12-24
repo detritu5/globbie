@@ -347,6 +347,7 @@ mod tests {
                 &self,
                 _: &str,
                 _: &std::path::Path,
+                _: Option<u64>,
                 _: &mut dyn FnMut(u64, Option<u64>),
             ) -> Result<u64, HttpError> {
                 unreachable!()

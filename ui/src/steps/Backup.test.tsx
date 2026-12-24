@@ -480,6 +480,56 @@ test("volver a aplicar lo seleccionado llama al PC y enseña el resumen", async 
   expect(api.applyOta).toHaveBeenCalledWith(["com.vivo.appfilter"], []);
 });
 
+async function openUndoneChange() {
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: { since: "2026-12-19T10:00:00Z", build_changed: null, installed: [], removed: [], disabled: [], enabled: [] },
+  });
+  vi.mocked(api.otaRecheck)
+    .mockResolvedValueOnce({
+      ...recheckBase,
+      apps: [{ id: 1, package: "com.vivo.appfilter", name: "Filtro", action: "disable" }],
+    })
+    .mockResolvedValue(recheckBase);
+  await openQuickBackup();
+}
+
+test("el resumen de volver a aplicar sigue a la vista aunque ya no quede nada deshecho", async () => {
+  vi.mocked(api.applyOta).mockResolvedValue({
+    applied: ["Filtro"],
+    already: [],
+    failed: [],
+    on_phone: [],
+    batches: [2],
+    stopped: null,
+    last_postcheck: { problems: [] },
+  });
+  await openUndoneChange();
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" }));
+  expect(await screen.findByText("Vuelto a aplicar (1)")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Apps que han vuelto (1)")).not.toBeInTheDocument());
+  expect(screen.getByRole("heading", { name: "Resultado de volver a aplicar" })).toBeInTheDocument();
+  expect(screen.queryByText("Hay cambios de Globbie que se han deshecho")).not.toBeInTheDocument();
+});
+
+test("si volver a aplicar acaba en alerta roja no se vuelve a leer el móvil", async () => {
+  vi.mocked(api.applyOta).mockResolvedValue({
+    applied: ["Filtro"],
+    already: [],
+    failed: [],
+    on_phone: [],
+    batches: [2],
+    stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    last_postcheck: { problems: [{ kind: "system_ui_down" }] },
+  });
+  await openUndoneChange();
+  const apply = await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" });
+  vi.mocked(api.otaRecheck).mockClear();
+  fireEvent.click(apply);
+  expect(await screen.findByText("Vuelto a aplicar (1)")).toBeInTheDocument();
+  expect(api.otaRecheck).not.toHaveBeenCalled();
+});
+
 test("con alerta roja la tarjeta no ofrece volver a aplicar", async () => {
   vi.mocked(api.quickBackup).mockResolvedValue({
     summary: { ...summary, writes_allowed: true },

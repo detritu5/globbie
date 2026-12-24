@@ -6,6 +6,8 @@
 //! la interfaz pide la dirección de la pantalla principal de Depuración inalámbrica.
 //! Emparejar y conectar no escriben apps ni ajustes: valen también en Testers.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::adb::{Adb, AdbError, DeviceEntry, DeviceState};
@@ -36,6 +38,8 @@ pub enum WirelessError {
     Unreachable,
     Timeout,
     PairedNotConnected,
+    /// Conectado por Wi-Fi, pero sin poder leer `ro.serialno`: no se sabe qué móvil es.
+    UnknownPhone,
     NoAdb,
 }
 
@@ -58,6 +62,10 @@ impl WirelessError {
             Self::Timeout => "El móvil no ha respondido a tiempo. Vuelve a intentarlo.".into(),
             Self::PairedNotConnected => {
                 "El móvil está emparejado, pero no he podido conectarme. Escribe la dirección IP y el puerto de la pantalla principal de Depuración inalámbrica."
+                    .into()
+            }
+            Self::UnknownPhone => {
+                "El móvil está conectado sin cable, pero no he podido saber cuál es. Conéctalo con el cable."
                     .into()
             }
             Self::NoAdb => "No se encontró adb; vuelve al paso «Preparar el PC».".into(),
@@ -127,6 +135,8 @@ pub fn endpoint(host: &str, port: u16) -> String {
     format!("{host}:{port}")
 }
 
+/// Servicios que anuncia la red. Los manda cualquiera que esté en ella: solo se aceptan los que
+/// llevan un `IPv4:puerto` válido, que es lo único que se pasa a `adb connect`.
 pub fn parse_mdns_services(stdout: &str) -> Vec<MdnsService> {
     let mut out = Vec::new();
     for line in stdout.lines() {
@@ -144,16 +154,16 @@ pub fn parse_mdns_services(stdout: &str) -> Vec<MdnsService> {
         }
         let endpoint = cols[cols.len() - 1];
         let service = cols[cols.len() - 2];
-        if !endpoint.contains(':') {
-            continue;
-        }
         if service != PAIRING_SERVICE && service != CONNECT_SERVICE {
             continue;
         }
+        let Some((host, port)) = parse_address(endpoint) else {
+            continue;
+        };
         out.push(MdnsService {
             name: cols[..cols.len() - 2].join(" "),
             service: service.to_string(),
-            endpoint: endpoint.to_string(),
+            endpoint: self::endpoint(&host, port),
         });
     }
     out
@@ -268,8 +278,8 @@ pub fn pair_and_connect(
     }
     let connect_ep = mdns_connect_endpoint(adb, &host).unwrap_or_else(|| pair_ep.clone());
     let _ = try_connect(adb, &connect_ep);
-    if wait_ready_with(adb).is_ok() {
-        return wait_ready_with(adb);
+    if let Ok(ready) = wait_ready_with(adb) {
+        return Ok(ready);
     }
     if connect_ep != pair_ep {
         let _ = try_connect(adb, &pair_ep);
@@ -302,18 +312,26 @@ pub fn reconnect(adb: &Adb<'_>, address: Option<&str>) -> Result<ConnectionState
         try_connect(adb, raw.trim())?;
         return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
     }
-    // Sin dirección: cualquier servicio de conexión que anuncie mDNS.
-    if let Ok(text) = adb.mdns_services() {
-        if let Some(ep) = parse_mdns_services(&text)
-            .into_iter()
-            .find(|s| s.service == CONNECT_SERVICE)
-            .map(|s| s.endpoint)
-        {
-            try_connect(adb, &ep)?;
-            return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
-        }
+    // Sin dirección: el móvil que anuncie mDNS, si solo hay uno. Con varios no se elige a ciegas:
+    // se pide la dirección.
+    let text = adb
+        .mdns_services()
+        .map_err(|_| WirelessError::Unreachable)?;
+    let services = parse_mdns_services(&text);
+    let hosts: BTreeSet<&str> = services
+        .iter()
+        .filter(|s| s.service == CONNECT_SERVICE)
+        .filter_map(|s| s.endpoint.rsplit_once(':').map(|(host, _)| host))
+        .collect();
+    if hosts.len() > 1 {
+        return Err(WirelessError::PairedNotConnected);
     }
-    Err(WirelessError::Unreachable)
+    let ep = hosts
+        .first()
+        .and_then(|host| connect_endpoint_for_host(&services, host))
+        .ok_or(WirelessError::Unreachable)?;
+    try_connect(adb, &ep)?;
+    wait_ready_with(adb).map_err(|_| WirelessError::Unreachable)
 }
 
 fn wait_ready_with(adb: &Adb<'_>) -> Result<ConnectionState, WirelessError> {
@@ -421,6 +439,52 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
         );
     }
 
+    #[test]
+    fn mdns_only_accepts_ipv4_and_port() {
+        for bad in [
+            "-L:41234",
+            "--help:1",
+            "phone.local:41234",
+            "192.168.1.20:0",
+            "192.168.1.300:41234",
+            "[fe80::1]:41234",
+        ] {
+            let text = format!("x\t_adb-tls-connect._tcp\t{bad}\n");
+            assert!(parse_mdns_services(&text).is_empty(), "{bad}");
+            let r = FakeRunner::new();
+            r.on_ok("adb mdns services", &text);
+            assert_eq!(
+                reconnect(&adb(&r), None).unwrap_err(),
+                WirelessError::Unreachable
+            );
+            assert!(!r.calls().iter().any(|c| c.starts_with("adb connect")));
+        }
+    }
+
+    #[test]
+    fn reconnect_without_address_only_with_one_phone() {
+        let one = "a\t_adb-tls-connect._tcp\t192.168.1.20:41234\n";
+        let r = FakeRunner::new();
+        r.on_ok("adb mdns services", one);
+        r.on_ok(
+            "adb connect 192.168.1.20:41234",
+            "connected to 192.168.1.20:41234\n",
+        );
+        ready_after_connect(&r);
+        assert!(reconnect(&adb(&r), None).is_ok());
+
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb mdns services",
+            &format!("{one}b\t_adb-tls-connect._tcp\t192.168.1.30:40000\n"),
+        );
+        assert_eq!(
+            reconnect(&adb(&r), None).unwrap_err(),
+            WirelessError::PairedNotConnected
+        );
+        assert!(!r.calls().iter().any(|c| c.starts_with("adb connect")));
+    }
+
     fn ready_after_connect(r: &FakeRunner) {
         r.on_ok(
             "adb devices -l",
@@ -464,6 +528,9 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
             }
             other => panic!("{other:?}"),
         }
+        // Se mira una sola vez si ya está listo.
+        let looks = r.calls().iter().filter(|c| *c == "adb devices -l").count();
+        assert_eq!(looks, 1);
     }
 
     #[test]

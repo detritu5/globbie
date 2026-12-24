@@ -94,6 +94,7 @@ export type WirelessErrorKind =
   | "unreachable"
   | "timeout"
   | "paired_not_connected"
+  | "unknown_phone"
   | "no_adb";
 
 export interface WirelessError {
