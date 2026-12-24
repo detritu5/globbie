@@ -50,10 +50,21 @@ test("elegir un tema lo aplica y guarda todas las preferencias", () => {
 test("el tema Recreativa se puede elegir y se guarda", () => {
   render(<Settings />);
   openSection("Tema");
-  expect(screen.getAllByRole("radio")).toHaveLength(4);
+  expect(screen.getAllByRole("radio")).toHaveLength(5);
   fireEvent.click(screen.getByRole("radio", { name: "Recreativa" }));
   expect(useStore.getState().preferences.theme).toBe("recreativa");
   expect(api.setPreferences).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, theme: "recreativa" });
+});
+
+test("el tema Grok se puede elegir y se guarda", () => {
+  render(<Settings />);
+  openSection("Tema");
+  const radios = screen.getAllByRole("radio");
+  expect(radios).toHaveLength(5);
+  expect(radios[4]).toHaveAccessibleName("Grok");
+  fireEvent.click(screen.getByRole("radio", { name: "Grok" }));
+  expect(useStore.getState().preferences.theme).toBe("grok");
+  expect(api.setPreferences).toHaveBeenCalledWith({ ...DEFAULT_PREFERENCES, theme: "grok" });
 });
 
 test("si guardar las preferencias falla, el cambio sigue y se avisa", async () => {

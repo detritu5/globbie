@@ -604,6 +604,8 @@
   "theme.globo_hint": "Claro y redondo, con botones hinchados como la G del logo.",
   "theme.recreativa": "Recreativa",
   "theme.recreativa_hint": "Máquina recreativa de los 80: pantalla de tubo, letra de terminal y botones de mueble.",
+  "theme.grok": "Grok",
+  "theme.grok_hint": "Oscuro y sobrio, al estilo de Grok: casi negro, letras claras y sin adornos.",
   "settings.language.hint": "Idioma de los textos de Globbie.",
   "language.system": "Igual que Windows",
   "language.system_hint": "Ahora: {name}",

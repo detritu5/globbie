@@ -326,6 +326,23 @@ test("el mismo móvil por cable y sin cable avisa y usa el cable", async () => {
   expect(screen.getByText("El móvil está conectado por cable y sin cable. Uso el cable.")).toBeInTheDocument();
 });
 
+test("Continuar olvida el reintento sin cable", async () => {
+  useStore.getState().setResumeWireless(true);
+  vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
+  vi.mocked(api.deviceState).mockResolvedValue({
+    kind: "ready",
+    serial: "192.168.1.20:41234",
+    model: "V2602A",
+    transport: "tcp",
+  });
+  const onDone = vi.fn();
+  render(<ConnectPhone onDone={onDone} />);
+  await tick();
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(useStore.getState().resumeWireless).toBe(false);
+});
+
 test("la edición testers también puede conectar sin cable", async () => {
   useStore.setState({ ...initialState(), edition: "testers" });
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });

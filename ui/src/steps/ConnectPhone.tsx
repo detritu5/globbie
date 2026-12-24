@@ -361,7 +361,15 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
             {t("wireless.reconnect")}
           </button>
         )}
-        <button type="button" className="primary" disabled={!ready} onClick={onDone}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!ready}
+          onClick={() => {
+            useStore.getState().setResumeWireless(false);
+            onDone();
+          }}
+        >
           {t("connect.continue")}
         </button>
         {wireless ? (

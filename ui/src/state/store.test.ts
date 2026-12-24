@@ -288,6 +288,14 @@ test("versión para testers: tras la copia no se abre ningún paso del 4 en adel
   }
 });
 
+test("backToConnect olvida el reintento sin cable", () => {
+  useStore.setState(initialState());
+  useStore.getState().setResumeWireless(true);
+  useStore.getState().backToConnect();
+  expect(useStore.getState().step).toBe("connect");
+  expect(useStore.getState().resumeWireless).toBe(false);
+});
+
 test("la edición sale de initialState como principal y se fija con setEdition", () => {
   useStore.setState(initialState());
   expect(useStore.getState().edition).toBe("principal");
