@@ -3,60 +3,40 @@
   "title": "Connect the phone without a cable",
   "slides": [
     {
-      "illustration": "wifi-comun.svg",
-      "title": "Put the PC and the phone on the same Wi-Fi",
+      "illustration": "wifi-misma.svg",
+      "title": "Connect the phone to the same Wi-Fi",
       "body": [
         "The PC and the phone must be on the same Wi-Fi network.",
-        "You do not need a cable. USB is still more stable if you are going to install many apps.",
-        "If the PC uses a network cable, it must be the same network as the phone's Wi-Fi."
+        "Connecting without a cable needs Android 11 or later. If Developer options aren't on yet, first follow the first three slides of the cable guide."
       ],
-      "highlight": { "x": 6.7, "y": 15.4, "w": 86.7, "h": 33.3 },
       "only_novato": false
     },
     {
       "illustration": "depuracion-inalambrica.svg",
       "title": "Turn on «Depuración inalámbrica»",
       "body": [
-        "On the phone, open «Opciones de desarrollador». Vivo: «Ajustes» › «Gestión del sistema». Samsung: at the end of Settings. Xiaomi, OPPO, OnePlus and Realme: «Ajustes adicionales». Honor: «Sistema y actualizaciones».",
-        "Turn on «Depuración inalámbrica». If the phone asks about the Wi-Fi network, tap «Permitir».",
-        "Samsung: if it's greyed out, turn off «Bloqueador automático» in «Ajustes» › «Seguridad y privacidad»."
+        "Open «Opciones de desarrollador» and turn on «Depuración inalámbrica». Vivo: «Ajustes» › «Gestión del sistema». Samsung: at the end of Settings. Xiaomi, OPPO, OnePlus and Realme: «Ajustes adicionales». Honor: «Sistema y actualizaciones».",
+        "If the phone asks whether to allow wireless debugging on this network, tap «Permitir». If the phone doesn't trust the network, it may turn it off by itself: mark the network as trusted or use the cable."
       ],
-      "highlight": { "x": 4.4, "y": 33.8, "w": 91.1, "h": 11.3 },
       "only_novato": false
     },
     {
-      "illustration": "codigo-emparejar.svg",
-      "title": "Open the pairing code",
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Open «Vincular dispositivo con código»",
       "body": [
-        "Tap «Depuración inalámbrica» and then «Vincular dispositivo con código de emparejamiento».",
-        "The phone shows a 6-digit code and an IP address with a port. That port is the pairing port.",
-        "On the previous «Depuración inalámbrica» screen there is another IP and port: that is the connection port. Write both down.",
-        "Do not use the QR code: in this step Globbie asks for the 6-digit code."
+        "Inside «Depuración inalámbrica», tap «Vincular dispositivo con código».",
+        "The phone shows a 6-digit code and, below it, the IP address and port. Don't close this window until you're done: the code expires when you close it."
       ],
-      "highlight": { "x": 4.4, "y": 38.5, "w": 91.1, "h": 28.2 },
       "only_novato": false
     },
     {
-      "illustration": "globbie-form.svg",
-      "title": "Type the details in Globbie",
+      "illustration": "globbie-datos.svg",
+      "title": "Enter the details in Globbie",
       "body": [
-        "In Globbie, type the IP address, the pairing port, the 6-digit code and the connection port.",
-        "Tap Pair and connect. The code expires quickly: if it fails, generate a new one on the phone.",
-        "The PC and the phone must stay on the same Wi-Fi while Globbie is working."
+        "Copy the IP address and port, and the 6-digit code, into Globbie, then press «Pair and connect».",
+        "When the phone shows as connected, press Continue."
       ],
-      "highlight": { "x": 6.7, "y": 39.7, "w": 86.7, "h": 5.6 },
       "only_novato": false
-    },
-    {
-      "illustration": "red-confianza.svg",
-      "title": "If the network is not trusted",
-      "body": [
-        "On Android 17 the phone may turn «Depuración inalámbrica» off by itself on networks it does not trust.",
-        "If it drops, turn it on again, generate a new code if needed, and tap Reconnect in Globbie.",
-        "On a home Wi-Fi, mark the network as trusted when the phone asks."
-      ],
-      "highlight": { "x": 4.4, "y": 19.2, "w": 91.1, "h": 25.6 },
-      "only_novato": true
     }
   ]
 }

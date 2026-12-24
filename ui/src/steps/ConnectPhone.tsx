@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   deviceState,
   getGuide,
+  wirelessConnect,
   wirelessPair,
   wirelessReconnect,
   type ConnectionState,
@@ -22,29 +23,44 @@ const USB_GUIDE = "connect-usb";
 const WIRELESS_GUIDE = "connect-wireless";
 const POLL_MS = 1500;
 
+/** IPv4:puerto, como pide la especificación. Espacios al borde se quitan. */
+export function isWirelessAddress(raw: string): boolean {
+  const t = raw.trim();
+  if (!t || /[\s;]/.test(t) || /[A-Za-z]/.test(t)) return false;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(t);
+  if (!m) return false;
+  const octets = m.slice(1, 5).map(Number);
+  const port = Number(m[5]);
+  return octets.every((n) => n >= 0 && n <= 255) && port >= 1 && port <= 65535;
+}
+
 function statusText(s: ConnectionState, wireless: boolean): string {
   switch (s.kind) {
     case "no_device":
-      return wireless ? t("connect.wireless_same_wifi") : t("connect.no_device");
+      return t("connect.no_device");
     case "unauthorized":
       return t("connect.unauthorized");
     case "offline":
-      return wireless ? t("connect.wireless_lost") : t("connect.offline");
+      return wireless ? t("wireless.lost") : t("connect.offline");
     case "no_permissions":
       return t("connect.no_permissions");
     case "multiple":
       return t("connect.multiple", { n: s.serials.length });
     case "ready":
+      if (s.also_wireless) return t("connect.ready", { model: s.model ?? s.serial });
+      if (wireless || s.transport === "tcp") return t("wireless.ready", { model: s.model ?? s.serial });
       return t("connect.ready", { model: s.model ?? s.serial });
   }
 }
 
 function wirelessMessage(e: unknown): string {
   if (e && typeof e === "object" && "kind" in e) {
-    const err = e as WirelessError;
-    const key = `wireless.err.${err.kind}`;
-    const text = t(key, { detail: err.detail ?? "" });
-    if (text !== key) return text;
+    const kind = (e as WirelessError).kind;
+    if (kind === "invalid_address") return t("wireless.address_invalid");
+    if (kind === "bad_code" || kind === "invalid_code") return t("wireless.bad_code");
+    if (kind === "timeout") return t("wireless.timeout");
+    if (kind === "paired_not_connected") return t("wireless.paired_not_connected");
+    return t("wireless.unreachable");
   }
   if (typeof e === "string") {
     try {
@@ -73,15 +89,18 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
   const [guideFinished, setGuideFinished] = useState(false);
   const [state, setState] = useState<ConnectionState | undefined>();
   const [pollError, setPollError] = useState<string | undefined>();
-  const [host, setHost] = useState("");
-  const [pairPort, setPairPort] = useState("");
+  const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
-  const [connectPort, setConnectPort] = useState("");
+  const [connectAddress, setConnectAddress] = useState("");
+  const [needConnectAddress, setNeedConnectAddress] = useState(false);
   const [formError, setFormError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"pair" | "connect" | "reconnect" | null>(null);
   const [lostWireless, setLostWireless] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const [usbAlready, setUsbAlready] = useState(false);
   const wasReady = useRef(false);
-  const hostRef = useRef<HTMLInputElement>(null);
+  const addressRef = useRef<HTMLInputElement>(null);
+  const connectRef = useRef<HTMLInputElement>(null);
 
   const guideId = wireless ? WIRELESS_GUIDE : USB_GUIDE;
 
@@ -103,11 +122,13 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
   }, [guideId]);
 
   useEffect(() => {
-    if (wireless) hostRef.current?.focus();
+    if (wireless) addressRef.current?.focus();
   }, [wireless]);
 
-  // Pregunta cada 1,5 s, encadenando setTimeout: nunca hay dos llamadas a la vez.
-  // Sigue preguntando aunque el móvil esté listo, para detectar si se pierde la Wi-Fi.
+  useEffect(() => {
+    if (needConnectAddress) connectRef.current?.focus();
+  }, [needConnectAddress]);
+
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -138,31 +159,65 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
     };
   }, [wireless]);
 
-  const ready = state?.kind === "ready";
+  const ready = state?.kind === "ready" && !lostWireless;
   const tone = ready ? "ok" : state && state.kind !== "no_device" ? "warn" : "";
+  const canPair = isWirelessAddress(address) && /^\d{6}$/.test(code);
+  const canConnect = isWirelessAddress(connectAddress);
+
+  const enterWireless = () => {
+    setWireless(true);
+    setUsbAlready(state?.kind === "ready" && state.transport === "usb");
+    setFormError(undefined);
+  };
+
+  const finishAttempt = () => {
+    setCode("");
+    setBusy(null);
+  };
 
   const submitPair = async (ev: FormEvent) => {
     ev.preventDefault();
     setFormError(undefined);
-    if (!host.trim()) {
-      setFormError(t("wireless.err.invalid_host"));
+    if (!isWirelessAddress(address)) {
+      setFormError(t("wireless.address_invalid"));
       return;
     }
-    if (!/^\d{1,5}$/.test(pairPort.trim()) || Number(pairPort) < 1 || Number(pairPort) > 65535) {
-      setFormError(t("wireless.err.invalid_pair_port"));
+    if (!/^\d{6}$/.test(code)) {
+      setFormError(t("wireless.bad_code"));
       return;
     }
-    if (!/^\d{6}$/.test(code.trim())) {
-      setFormError(t("wireless.err.invalid_code"));
-      return;
-    }
-    if (connectPort.trim() && (!/^\d{1,5}$/.test(connectPort.trim()) || Number(connectPort) < 1 || Number(connectPort) > 65535)) {
-      setFormError(t("wireless.err.invalid_connect_port"));
-      return;
-    }
-    setBusy(true);
+    setBusy("pair");
     try {
-      const s = await wirelessPair(host, pairPort, code, connectPort.trim() ? connectPort : null);
+      const s = await wirelessPair(address.trim(), code);
+      setState(s);
+      setPaired(true);
+      if (s.kind === "ready") {
+        wasReady.current = true;
+        setLostWireless(false);
+        rememberDevice(s);
+      }
+    } catch (e) {
+      const kind = e && typeof e === "object" && "kind" in e ? (e as WirelessError).kind : undefined;
+      if (kind === "paired_not_connected") {
+        setPaired(true);
+        setNeedConnectAddress(true);
+      }
+      setFormError(wirelessMessage(e));
+    } finally {
+      finishAttempt();
+    }
+  };
+
+  const submitConnect = async (ev: FormEvent) => {
+    ev.preventDefault();
+    setFormError(undefined);
+    if (!isWirelessAddress(connectAddress)) {
+      setFormError(t("wireless.address_invalid"));
+      return;
+    }
+    setBusy("connect");
+    try {
+      const s = await wirelessConnect(connectAddress.trim());
       setState(s);
       if (s.kind === "ready") {
         wasReady.current = true;
@@ -172,15 +227,15 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
     } catch (e) {
       setFormError(wirelessMessage(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const submitReconnect = async () => {
     setFormError(undefined);
-    setBusy(true);
+    setBusy("reconnect");
     try {
-      const s = await wirelessReconnect(host.trim() ? host : null, connectPort.trim() ? connectPort : null);
+      const s = await wirelessReconnect(connectAddress.trim() || address.trim() || null);
       setState(s);
       if (s.kind === "ready") {
         wasReady.current = true;
@@ -190,9 +245,19 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
     } catch (e) {
       setFormError(wirelessMessage(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
+
+  const liveStatus = busy === "pair"
+    ? t("wireless.pairing")
+    : busy === "connect" || busy === "reconnect"
+      ? t("wireless.connecting")
+      : lostWireless
+        ? t("wireless.lost")
+        : state
+          ? statusText(state, wireless)
+          : t("connect.waiting");
 
   return (
     <div className="connect">
@@ -207,97 +272,103 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
       </div>
       <section className="connect-status" aria-label={t("connect.status")}>
         <p className={`status-line ${tone}`} aria-live="polite">
-          {lostWireless ? t("connect.wireless_lost") : state ? statusText(state, wireless) : t("connect.waiting")}
+          {liveStatus}
         </p>
+        {ready && state?.kind === "ready" && state.also_wireless && (
+          <p className="muted">{t("wireless.both")}</p>
+        )}
         {ready && <p className="muted">{t("connect.auto_profile")}</p>}
         {pollError && <p className="muted">{t("connect.poll_failed", { detail: pollError })}</p>}
         {!ready && !wireless && (
           <p className="muted">{guideFinished ? t("connect.guide_finished") : t("connect.auto_detect")}</p>
         )}
-        {wireless && !ready && <p className="muted">{t("connect.wireless_intro")}</p>}
+        {wireless && usbAlready && (
+          <p role="alert">{t("wireless.usb_already")}</p>
+        )}
         {wireless && (
           <form className="wireless-form" onSubmit={(e) => void submitPair(e)} noValidate>
-            <label htmlFor="wireless-host">
-              {t("connect.wireless_host")}
+            <label htmlFor="wireless-address">
+              {t("wireless.address")}
               <input
-                ref={hostRef}
-                id="wireless-host"
-                name="host"
+                ref={addressRef}
+                id="wireless-address"
+                name="address"
                 autoComplete="off"
-                inputMode="decimal"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                aria-invalid={formError === t("wireless.err.invalid_host")}
-                aria-describedby={formError ? "wireless-error" : undefined}
+                placeholder="192.168.1.20:37123"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                aria-invalid={formError === t("wireless.address_invalid")}
+                aria-describedby="wireless-address-hint"
               />
             </label>
-            <label htmlFor="wireless-pair-port">
-              {t("connect.wireless_pair_port")}
-              <input
-                id="wireless-pair-port"
-                name="pairPort"
-                autoComplete="off"
-                inputMode="numeric"
-                value={pairPort}
-                onChange={(e) => setPairPort(e.target.value)}
-                aria-invalid={formError === t("wireless.err.invalid_pair_port")}
-              />
-            </label>
+            <p id="wireless-address-hint" className="muted">
+              {t("wireless.address_hint")}
+            </p>
             <label htmlFor="wireless-code">
-              {t("connect.wireless_code")}
+              {t("wireless.code")}
               <input
                 id="wireless-code"
+                className="wireless-code"
                 name="code"
-                autoComplete="one-time-code"
+                autoComplete="off"
                 inputMode="numeric"
                 maxLength={6}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                aria-invalid={formError === t("wireless.err.invalid_code")}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               />
             </label>
-            <label htmlFor="wireless-connect-port">
-              {t("connect.wireless_connect_port")}
-              <input
-                id="wireless-connect-port"
-                name="connectPort"
-                autoComplete="off"
-                inputMode="numeric"
-                value={connectPort}
-                onChange={(e) => setConnectPort(e.target.value)}
-                aria-describedby="wireless-connect-hint"
-                aria-invalid={formError === t("wireless.err.invalid_connect_port")}
-              />
-            </label>
-            <p id="wireless-connect-hint" className="muted">
-              {t("connect.wireless_connect_hint")}
-            </p>
-            {formError && (
+            {formError && !needConnectAddress && (
               <p id="wireless-error" role="alert">
                 {formError}
               </p>
             )}
-            <div className="wireless-actions">
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? t("connect.wireless_working") : t("connect.wireless_submit")}
-              </button>
-              {(lostWireless || !ready) && (
-                <button type="button" disabled={busy} onClick={() => void submitReconnect()}>
-                  {t("connect.wireless_reconnect")}
-                </button>
-              )}
-            </div>
+            <button type="submit" className="primary" disabled={!canPair || busy !== null}>
+              {t("wireless.pair")}
+            </button>
           </form>
+        )}
+        {wireless && needConnectAddress && (
+          <form className="wireless-form" onSubmit={(e) => void submitConnect(e)} noValidate>
+            <label htmlFor="wireless-connect-address">
+              {t("wireless.connect_address")}
+              <input
+                ref={connectRef}
+                id="wireless-connect-address"
+                name="connectAddress"
+                autoComplete="off"
+                placeholder="192.168.1.20:41234"
+                value={connectAddress}
+                onChange={(e) => setConnectAddress(e.target.value)}
+                aria-describedby="wireless-connect-hint"
+              />
+            </label>
+            <p id="wireless-connect-hint" className="muted">
+              {t("wireless.connect_hint")}
+            </p>
+            {formError && (
+              <p id="wireless-connect-error" role="alert">
+                {formError}
+              </p>
+            )}
+            <button type="submit" className="primary" disabled={!canConnect || busy !== null}>
+              {t("wireless.connect")}
+            </button>
+          </form>
+        )}
+        {wireless && (lostWireless || paired) && !ready && (
+          <button type="button" disabled={busy !== null} onClick={() => void submitReconnect()}>
+            {t("wireless.reconnect")}
+          </button>
         )}
         <button type="button" className="primary" disabled={!ready} onClick={onDone}>
           {t("connect.continue")}
         </button>
         {wireless ? (
-          <button type="button" className="wireless" onClick={() => setWireless(false)}>
-            {t("connect.usb_mode")}
+          <button type="button" className="wireless-back" onClick={() => setWireless(false)}>
+            {t("wireless.back_usb")}
           </button>
         ) : (
-          <button type="button" className="wireless" onClick={() => setWireless(true)}>
+          <button type="button" className="wireless" onClick={enterWireless}>
             {t("connect.wireless")}
           </button>
         )}

@@ -3,60 +3,40 @@
   "title": "Conectar el móvil sin cable",
   "slides": [
     {
-      "illustration": "wifi-comun.svg",
-      "title": "Pon el PC y el móvil en la misma Wi-Fi",
+      "illustration": "wifi-misma.svg",
+      "title": "Conecta el móvil a la misma Wi-Fi",
       "body": [
-        "El PC y el móvil tienen que estar conectados a la misma red Wi-Fi.",
-        "No hace falta cable. El USB sigue siendo más estable si vas a instalar muchas apps.",
-        "Si el PC va por cable de red, tiene que ser la misma red que la Wi-Fi del móvil."
+        "El PC y el móvil tienen que estar en la misma red Wi-Fi.",
+        "La conexión sin cable necesita Android 11 o posterior. Si las Opciones de desarrollador no están activadas, sigue primero las tres primeras diapositivas de la guía del cable."
       ],
-      "highlight": { "x": 6.7, "y": 15.4, "w": 86.7, "h": 33.3 },
       "only_novato": false
     },
     {
       "illustration": "depuracion-inalambrica.svg",
-      "title": "Activa Depuración inalámbrica",
+      "title": "Activa la Depuración inalámbrica",
       "body": [
-        "En el móvil entra en Opciones de desarrollador. Vivo: Ajustes › Gestión del sistema. Samsung: al final de Ajustes. Xiaomi, OPPO, OnePlus y Realme: Ajustes adicionales. Honor: Sistema y actualizaciones.",
-        "Activa Depuración inalámbrica. Si el móvil pregunta por la red Wi-Fi, pulsa Permitir.",
-        "Samsung: si sale en gris, desactiva el Bloqueador automático en Ajustes › Seguridad y privacidad."
+        "Entra en Opciones de desarrollador y activa Depuración inalámbrica. Vivo: Ajustes › Gestión del sistema. Samsung: al final de Ajustes. Xiaomi, OPPO, OnePlus y Realme: Ajustes adicionales. Honor: Sistema y actualizaciones.",
+        "Si el móvil pregunta si quieres permitir la depuración inalámbrica en esta red, pulsa Permitir. Si la red no es de confianza para el móvil, puede apagarla sola: márcala como red de confianza o usa el cable."
       ],
-      "highlight": { "x": 4.4, "y": 33.8, "w": 91.1, "h": 11.3 },
       "only_novato": false
     },
     {
-      "illustration": "codigo-emparejar.svg",
-      "title": "Abre el código de emparejamiento",
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Abre Vincular dispositivo con código",
       "body": [
-        "Pulsa Depuración inalámbrica y luego Vincular dispositivo con código de emparejamiento.",
-        "El móvil enseña un código de 6 números y una IP con puerto. Ese puerto es el de emparejamiento.",
-        "En la pantalla anterior de Depuración inalámbrica sale otra IP con otro puerto: ese es el de conexión. Anota los dos.",
-        "No uses el código QR: en este paso Globbie pide el código de 6 números."
+        "Dentro de Depuración inalámbrica, toca Vincular dispositivo con código.",
+        "El móvil muestra un código de 6 dígitos y, debajo, la dirección IP y el puerto. No cierres esta ventana hasta terminar: el código caduca al cerrarla."
       ],
-      "highlight": { "x": 4.4, "y": 38.5, "w": 91.1, "h": 28.2 },
       "only_novato": false
     },
     {
-      "illustration": "globbie-form.svg",
+      "illustration": "globbie-datos.svg",
       "title": "Escribe los datos en Globbie",
       "body": [
-        "En Globbie escribe la IP, el puerto de emparejamiento, el código de 6 números y el puerto de conexión.",
-        "Pulsa Emparejar y conectar. El código caduca enseguida: si falla, genera uno nuevo en el móvil.",
-        "El PC y el móvil tienen que seguir en la misma Wi-Fi mientras Globbie trabaja."
+        "Copia en Globbie la dirección IP y el puerto, y el código de 6 dígitos, y pulsa Emparejar y conectar.",
+        "Cuando el móvil aparezca como conectado, pulsa Continuar."
       ],
-      "highlight": { "x": 6.7, "y": 39.7, "w": 86.7, "h": 5.6 },
       "only_novato": false
-    },
-    {
-      "illustration": "red-confianza.svg",
-      "title": "Si la red no es de confianza",
-      "body": [
-        "Con Android 17 el móvil puede apagar solo la Depuración inalámbrica en redes que no considera de confianza.",
-        "Si se corta, vuelve a activarla, genera un código nuevo si hace falta y pulsa Volver a conectar en Globbie.",
-        "En una Wi-Fi de casa, marca la red como de confianza cuando el móvil lo pregunte."
-      ],
-      "highlight": { "x": 4.4, "y": 19.2, "w": 91.1, "h": 25.6 },
-      "only_novato": true
     }
   ]
 }

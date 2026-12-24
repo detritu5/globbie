@@ -62,6 +62,7 @@ pub fn run() {
             commands::install_platform_tools,
             commands::device_state,
             commands::wireless_pair,
+            commands::wireless_connect,
             commands::wireless_reconnect,
             commands::battery_status,
             commands::capture_backup,

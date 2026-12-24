@@ -128,7 +128,7 @@ export default function App() {
           current.transport === "tcp"
         ) {
           useStore.getState().backToConnect();
-          useStore.getState().setError(t("device.lost_wireless"));
+          useStore.getState().setError(t("wireless.lost"));
         }
       } catch {
         // Error pasajero de ADB: el paso actual ya lo manejará si hace falta.

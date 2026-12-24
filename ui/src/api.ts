@@ -84,21 +84,17 @@ export type ConnectionState =
       model: string | null;
       transport: "usb" | "tcp";
       hardware_serial?: string | null;
+      also_wireless?: boolean;
     };
 
 export type WirelessErrorKind =
-  | "invalid_host"
-  | "invalid_pair_port"
-  | "invalid_connect_port"
+  | "invalid_address"
   | "invalid_code"
-  | "pair_rejected"
-  | "pair_failed"
-  | "connect_failed"
-  | "mdns_not_found"
-  | "need_connect_port"
+  | "bad_code"
+  | "unreachable"
   | "timeout"
-  | "no_adb"
-  | "not_ready";
+  | "paired_not_connected"
+  | "no_adb";
 
 export interface WirelessError {
   kind: WirelessErrorKind;
@@ -567,14 +563,11 @@ export const toolchainStatus = () => invoke<ToolchainStatusDto>("toolchain_statu
 export const acceptSdkLicense = (sha256: string) => invoke<void>("accept_sdk_license", { sha256 });
 export const installPlatformTools = () => invoke<CandidateDto>("install_platform_tools");
 export const deviceState = () => invoke<ConnectionState>("device_state");
-export const wirelessPair = (
-  host: string,
-  pairPort: string,
-  code: string,
-  connectPort: string | null,
-) => invoke<ConnectionState>("wireless_pair", { host, pairPort, code, connectPort });
-export const wirelessReconnect = (host: string | null, connectPort: string | null) =>
-  invoke<ConnectionState>("wireless_reconnect", { host, connectPort });
+export const wirelessPair = (address: string, code: string) =>
+  invoke<ConnectionState>("wireless_pair", { address, code });
+export const wirelessConnect = (address: string) => invoke<ConnectionState>("wireless_connect", { address });
+export const wirelessReconnect = (address: string | null) =>
+  invoke<ConnectionState>("wireless_reconnect", { address });
 /**
  * Mensajes de `capture_backup` que significan «el móvil ya no está»
  * (src-tauri/src/commands.rs: `snapshot_error_es` y el «Conecta el móvil…» de `capture_backup`).

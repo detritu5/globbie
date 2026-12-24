@@ -119,9 +119,9 @@ const wirelessGuide: GuideDto = {
   title: "Conectar el móvil sin cable",
   slides: [
     {
-      illustration: "wifi-comun.svg",
-      title: "Pon el PC y el móvil en la misma Wi-Fi",
-      body: ["Misma red."],
+      illustration: "wifi-misma.svg",
+      title: "Conecta el móvil a la misma Wi-Fi",
+      body: ["El PC y el móvil tienen que estar en la misma red Wi-Fi."],
       highlight: null,
       only_novato: false,
       open: null,
@@ -132,6 +132,11 @@ const wirelessGuide: GuideDto = {
   ],
 };
 
+async function openWireless() {
+  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
+  await tick();
+}
+
 test("conectar sin cable abre la guía y el formulario de emparejamiento", async () => {
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
   vi.mocked(api.getGuide).mockImplementation(async (_profile, id) =>
@@ -139,33 +144,34 @@ test("conectar sin cable abre la guía y el formulario de emparejamiento", async
   );
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
-  await tick();
+  await openWireless();
   expect(api.getGuide).toHaveBeenCalledWith("_common", "connect-wireless");
-  expect(screen.getByRole("heading", { name: "Pon el PC y el móvil en la misma Wi-Fi" })).toBeInTheDocument();
-  expect(screen.getByLabelText("Dirección IP")).toBeInTheDocument();
-  expect(screen.getByLabelText("Puerto de emparejamiento")).toBeInTheDocument();
-  expect(screen.getByLabelText("Código de 6 números")).toBeInTheDocument();
-  expect(screen.getByLabelText("Puerto de conexión")).toBeInTheDocument();
-  expect(screen.getByText(/código QR no se usa/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Conecta el móvil a la misma Wi-Fi" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Dirección IP y puerto")).toBeInTheDocument();
+  expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Dirección IP y puerto de conexión")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Emparejar y conectar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Volver a conectar con cable" })).toBeInTheDocument();
 });
 
-test("un código que no tiene 6 números no llama a emparejar", async () => {
+test("una dirección con letras o un código corto no llama a emparejar", async () => {
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
   vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
-  await tick();
-  fireEvent.change(screen.getByLabelText("Dirección IP"), { target: { value: "192.168.1.20" } });
-  fireEvent.change(screen.getByLabelText("Puerto de emparejamiento"), { target: { value: "37123" } });
-  fireEvent.change(screen.getByLabelText("Código de 6 números"), { target: { value: "12" } });
-  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("El código de emparejamiento son 6 números.");
+  await openWireless();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), { target: { value: "abc:37123" } });
+  fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "123456" } });
+  expect(screen.getByRole("button", { name: "Emparejar y conectar" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), {
+    target: { value: "192.168.1.20:37123" },
+  });
+  fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "12" } });
+  expect(screen.getByRole("button", { name: "Emparejar y conectar" })).toBeDisabled();
   expect(api.wirelessPair).not.toHaveBeenCalled();
 });
 
-test("emparejar y conectar deja el móvil listo", async () => {
+test("emparejar y conectar deja el móvil listo y borra el código", async () => {
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
   vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
   vi.mocked(api.wirelessPair).mockResolvedValue({
@@ -177,70 +183,147 @@ test("emparejar y conectar deja el móvil listo", async () => {
   });
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
-  await tick();
-  fireEvent.change(screen.getByLabelText("Dirección IP"), { target: { value: "192.168.1.20" } });
-  fireEvent.change(screen.getByLabelText("Puerto de emparejamiento"), { target: { value: "37123" } });
-  fireEvent.change(screen.getByLabelText("Código de 6 números"), { target: { value: "123456" } });
-  fireEvent.change(screen.getByLabelText("Puerto de conexión"), { target: { value: "41234" } });
+  await openWireless();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), {
+    target: { value: "192.168.1.20:37123" },
+  });
+  fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "123456" } });
   fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
   await tick();
-  expect(api.wirelessPair).toHaveBeenCalledWith("192.168.1.20", "37123", "123456", "41234");
-  expect(screen.getByText("Conectado: V2602A")).toBeInTheDocument();
-  expect(useStore.getState().device).toMatchObject({
-    serial: "192.168.1.20:41234",
-    hardwareSerial: "R5CT9XK2QA",
-    transport: "tcp",
-  });
+  expect(api.wirelessPair).toHaveBeenCalledWith("192.168.1.20:37123", "123456");
+  expect(screen.getByText("Conectado sin cable: V2602A")).toBeInTheDocument();
+  expect(screen.getByLabelText("Código de 6 dígitos")).toHaveValue("");
 });
 
-test("si el código es incorrecto se explica y no se sigue", async () => {
+test("código incorrecto, tiempo agotado e inalcanzable dan su mensaje", async () => {
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
   vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
-  vi.mocked(api.wirelessPair).mockRejectedValue({ kind: "pair_rejected" });
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
-  await tick();
-  fireEvent.change(screen.getByLabelText("Dirección IP"), { target: { value: "192.168.1.20" } });
-  fireEvent.change(screen.getByLabelText("Puerto de emparejamiento"), { target: { value: "37123" } });
-  fireEvent.change(screen.getByLabelText("Código de 6 números"), { target: { value: "000000" } });
+  await openWireless();
+  const fill = () => {
+    fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), {
+      target: { value: "192.168.1.20:37123" },
+    });
+    fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "000000" } });
+  };
+  vi.mocked(api.wirelessPair).mockRejectedValueOnce({ kind: "bad_code" });
+  fill();
   fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
   await tick();
-  expect(screen.getByRole("alert")).toHaveTextContent(/código no es correcto/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/código no es correcto o ha caducado/);
+
+  vi.mocked(api.wirelessPair).mockRejectedValueOnce({ kind: "timeout" });
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
+  await tick();
+  expect(screen.getByRole("alert")).toHaveTextContent(/no ha respondido a tiempo/);
+
+  vi.mocked(api.wirelessPair).mockRejectedValueOnce({ kind: "unreachable" });
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
+  await tick();
+  expect(screen.getByRole("alert")).toHaveTextContent(/No llego al móvil/);
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
 });
 
-test("si se pierde la Wi-Fi se ofrece volver a conectar", async () => {
+test("si empareja pero no conecta aparece la dirección de conexión", async () => {
+  vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
+  vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
+  vi.mocked(api.wirelessPair).mockRejectedValue({ kind: "paired_not_connected" });
+  vi.mocked(api.wirelessConnect).mockResolvedValue({
+    kind: "ready",
+    serial: "192.168.1.20:41234",
+    model: "V2602A",
+    transport: "tcp",
+  });
+  render(<ConnectPhone onDone={vi.fn()} />);
+  await tick();
+  await openWireless();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), {
+    target: { value: "192.168.1.20:37123" },
+  });
+  fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
+  await tick();
+  expect(screen.getByLabelText("Dirección IP y puerto de conexión")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto de conexión"), {
+    target: { value: "192.168.1.20:41234" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+  await tick();
+  expect(api.wirelessConnect).toHaveBeenCalledWith("192.168.1.20:41234");
+  expect(screen.getByText("Conectado sin cable: V2602A")).toBeInTheDocument();
+});
+
+test("si se pierde la Wi-Fi se ofrece volver a conectar sin el código", async () => {
   vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
+  vi.mocked(api.wirelessPair).mockResolvedValue({
+    kind: "ready",
+    serial: "192.168.1.20:41234",
+    model: "V2602A",
+    transport: "tcp",
+  });
   vi.mocked(api.wirelessReconnect).mockResolvedValue({
     kind: "ready",
     serial: "192.168.1.20:41234",
     model: "V2602A",
     transport: "tcp",
-    hardware_serial: "R5CT9XK2QA",
   });
   render(<ConnectPhone onDone={vi.fn()} />);
   await tick();
-  fireEvent.click(screen.getByRole("button", { name: "Conectar sin cable" }));
+  await openWireless();
+  fireEvent.change(screen.getByLabelText("Dirección IP y puerto"), {
+    target: { value: "192.168.1.20:37123" },
+  });
+  fireEvent.change(screen.getByLabelText("Código de 6 dígitos"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
   await tick();
   vi.mocked(api.deviceState).mockResolvedValue({
     kind: "ready",
     serial: "192.168.1.20:41234",
     model: "V2602A",
     transport: "tcp",
-    hardware_serial: "R5CT9XK2QA",
   });
   await tick(1500);
-  expect(screen.getByText("Conectado: V2602A")).toBeInTheDocument();
   vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
   await tick(1500);
-  expect(screen.getByText(/Se perdió la conexión inalámbrica/)).toBeInTheDocument();
+  expect(screen.getByText(/Se ha perdido la conexión sin cable/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Volver a conectar" }));
   await tick();
   expect(api.wirelessReconnect).toHaveBeenCalled();
+  expect(screen.getByText("Conectado sin cable: V2602A")).toBeInTheDocument();
+});
+
+test("si ya hay USB, al entrar sin cable se avisa", async () => {
+  vi.mocked(api.deviceState).mockResolvedValue({
+    kind: "ready",
+    serial: "ABC",
+    model: "V2602A",
+    transport: "usb",
+  });
+  vi.mocked(api.getGuide).mockResolvedValue(wirelessGuide);
+  render(<ConnectPhone onDone={vi.fn()} />);
+  await tick();
+  await openWireless();
+  expect(screen.getByRole("alert")).toHaveTextContent(/Ya hay un móvil conectado por cable/);
+});
+
+test("el mismo móvil por cable y sin cable avisa y usa el cable", async () => {
+  vi.mocked(api.deviceState).mockResolvedValue({
+    kind: "ready",
+    serial: "ABC",
+    model: "V2602A",
+    transport: "usb",
+    hardware_serial: "R5CT9XK2QA",
+    also_wireless: true,
+  });
+  render(<ConnectPhone onDone={vi.fn()} />);
+  await tick();
   expect(screen.getByText("Conectado: V2602A")).toBeInTheDocument();
+  expect(screen.getByText("El móvil está conectado por cable y sin cable. Uso el cable.")).toBeInTheDocument();
 });
 
 test("la edición testers también puede conectar sin cable", async () => {

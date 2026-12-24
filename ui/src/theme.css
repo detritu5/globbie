@@ -378,6 +378,8 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .wireless-form { display: flex; flex-direction: column; gap: 10px; }
 .wireless-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.92rem; }
 .wireless-form input { padding: 8px 10px; border-radius: var(--radius-s); border: var(--line) solid var(--btn-border); background: var(--bg); color: var(--text); }
+.wireless-form input.wireless-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.2em; }
+.wireless-back { background: none; border: 0; color: var(--ok); padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .wireless-form input[aria-invalid="true"] { border-color: var(--danger); }
 .wireless-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 

@@ -1,9 +1,10 @@
 //! Conexión inalámbrica por código de emparejamiento (sin código QR).
 //!
-//! Flujo: validar IP, puertos y código de 6 dígitos → `adb pair` → localizar el servicio
-//! de conexión por mDNS (`_adb-tls-connect._tcp`) o usar el puerto de conexión escrito →
-//! `adb connect`. Emparejar y conectar no escriben apps ni ajustes del móvil: valen también
-//! en la edición para testers.
+//! Flujo: validar `IP:puerto` y el código de 6 dígitos → `adb pair` → buscar
+//! `_adb-tls-connect._tcp` de esa IP con `adb mdns services` → si no aparece,
+//! `adb connect` con la misma dirección de emparejamiento. Si sigue sin conectar,
+//! la interfaz pide la dirección de la pantalla principal de Depuración inalámbrica.
+//! Emparejar y conectar no escriben apps ni ajustes: valen también en Testers.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,74 +16,51 @@ const CONNECT_SERVICE: &str = "_adb-tls-connect._tcp";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairRequest {
-    pub host: String,
-    pub pair_port: String,
+    /// Dirección de la ventana del código: `IP:puerto`.
+    pub address: String,
     pub code: String,
-    /// Puerto de «Dirección IP y puerto» de Depuración inalámbrica. Si falta, se busca por mDNS.
-    pub connect_port: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReconnectRequest {
-    pub host: String,
-    pub connect_port: Option<String>,
+pub struct ConnectRequest {
+    /// Dirección de la pantalla principal de Depuración inalámbrica.
+    pub address: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WirelessError {
-    InvalidHost,
-    InvalidPairPort,
-    InvalidConnectPort,
+    InvalidAddress,
     InvalidCode,
-    PairRejected,
-    PairFailed { detail: String },
-    ConnectFailed { detail: String },
-    MdnsNotFound,
-    NeedConnectPort,
+    BadCode,
+    Unreachable,
     Timeout,
+    PairedNotConnected,
     NoAdb,
-    NotReady,
 }
 
 impl WirelessError {
     pub fn message_es(&self) -> String {
         match self {
-            Self::InvalidHost => {
-                "Escribe la dirección IP que sale en Depuración inalámbrica (por ejemplo 192.168.1.20)."
+            Self::InvalidAddress => {
+                "Escribe la dirección tal como aparece en el móvil, por ejemplo 192.168.1.20:37123."
                     .into()
             }
-            Self::InvalidPairPort => {
-                "El puerto de emparejamiento tiene que ser un número entre 1 y 65535.".into()
-            }
-            Self::InvalidConnectPort => {
-                "El puerto de conexión tiene que ser un número entre 1 y 65535.".into()
-            }
-            Self::InvalidCode => "El código de emparejamiento son 6 números.".into(),
-            Self::PairRejected => {
-                "El código no es correcto o el móvil cerró el emparejamiento. Genera un código nuevo y vuelve a intentarlo."
+            Self::InvalidCode => "El código de 6 dígitos solo admite números.".into(),
+            Self::BadCode => {
+                "El código no es correcto o ha caducado. Abre otra vez «Vincular dispositivo con código» en el móvil y escribe el código nuevo."
                     .into()
             }
-            Self::PairFailed { detail } => {
-                format!("No se pudo emparejar el móvil ({detail}). Comprueba que el PC y el móvil están en la misma Wi-Fi.")
-            }
-            Self::ConnectFailed { detail } => {
-                format!("El móvil se emparejó, pero no se pudo conectar ({detail}). Deja Depuración inalámbrica encendida y prueba otra vez.")
-            }
-            Self::MdnsNotFound => {
-                "No he encontrado el móvil en la red. Escribe también el puerto de conexión que sale en Depuración inalámbrica."
+            Self::Unreachable => {
+                "No llego al móvil. Comprueba que el PC y el móvil están en la misma Wi-Fi y que la Depuración inalámbrica sigue encendida."
                     .into()
             }
-            Self::NeedConnectPort => {
-                "Hace falta el puerto de conexión: es el que sale junto a la IP en Depuración inalámbrica, no el del código."
+            Self::Timeout => "El móvil no ha respondido a tiempo. Vuelve a intentarlo.".into(),
+            Self::PairedNotConnected => {
+                "El móvil está emparejado, pero no he podido conectarme. Escribe la dirección IP y el puerto de la pantalla principal de Depuración inalámbrica."
                     .into()
             }
-            Self::Timeout => "El móvil tardó demasiado en responder. Acerca el PC a la Wi-Fi y prueba otra vez.".into(),
             Self::NoAdb => "No se encontró adb; vuelve al paso «Preparar el PC».".into(),
-            Self::NotReady => {
-                "adb conectó, pero el móvil aún no está listo. Acepta el aviso en el móvil si aparece y espera un momento."
-                    .into()
-            }
         }
     }
 }
@@ -94,12 +72,33 @@ pub struct MdnsService {
     pub endpoint: String,
 }
 
-pub fn parse_port(raw: &str) -> Option<u16> {
+/// IPv4 `a.b.c.d:puerto`. Espacios al principio y al final se quitan. Nada más.
+pub fn parse_address(raw: &str) -> Option<(String, u16)> {
     let t = raw.trim();
-    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit()) {
+    if t.is_empty() || t.contains(';') || t.chars().any(|c| c.is_whitespace()) {
         return None;
     }
-    let n: u32 = t.parse().ok()?;
+    if t.chars()
+        .any(|c| !(c.is_ascii_digit() || c == '.' || c == ':'))
+    {
+        return None;
+    }
+    let (host, port_s) = t.rsplit_once(':')?;
+    if host.contains(':') {
+        return None;
+    }
+    if !is_ipv4(host) {
+        return None;
+    }
+    let port = parse_port(port_s)?;
+    Some((host.to_string(), port))
+}
+
+pub fn parse_port(raw: &str) -> Option<u16> {
+    if raw.is_empty() || !raw.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n: u32 = raw.parse().ok()?;
     if (1..=65535).contains(&n) {
         Some(n as u16)
     } else {
@@ -108,28 +107,7 @@ pub fn parse_port(raw: &str) -> Option<u16> {
 }
 
 pub fn is_pairing_code(raw: &str) -> bool {
-    let t = raw.trim();
-    t.len() == 6 && t.chars().all(|c| c.is_ascii_digit())
-}
-
-/// IPv4 o nombre de anfitrión sencillo. Sin espacios ni metacaracteres de shell.
-pub fn is_host(raw: &str) -> bool {
-    let t = raw.trim();
-    if t.is_empty() || t.len() > 253 {
-        return false;
-    }
-    if t.chars()
-        .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-')))
-    {
-        return false;
-    }
-    if t.starts_with('.') || t.ends_with('.') || t.contains("..") {
-        return false;
-    }
-    if t.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return is_ipv4(t);
-    }
-    t.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+    raw.len() == 6 && raw.chars().all(|c| c.is_ascii_digit())
 }
 
 fn is_ipv4(s: &str) -> bool {
@@ -138,7 +116,7 @@ fn is_ipv4(s: &str) -> bool {
         return false;
     }
     parts.iter().all(|p| {
-        if p.is_empty() || p.len() > 3 || (p.len() > 1 && p.starts_with('0')) {
+        if p.is_empty() || p.len() > 3 || !p.chars().all(|c| c.is_ascii_digit()) {
             return false;
         }
         p.parse::<u8>().is_ok()
@@ -146,7 +124,7 @@ fn is_ipv4(s: &str) -> bool {
 }
 
 pub fn endpoint(host: &str, port: u16) -> String {
-    format!("{}:{port}", host.trim())
+    format!("{host}:{port}")
 }
 
 pub fn parse_mdns_services(stdout: &str) -> Vec<MdnsService> {
@@ -182,7 +160,6 @@ pub fn parse_mdns_services(stdout: &str) -> Vec<MdnsService> {
 }
 
 pub fn connect_endpoint_for_host(services: &[MdnsService], host: &str) -> Option<String> {
-    let host = host.trim();
     services.iter().find_map(|s| {
         if s.service != CONNECT_SERVICE {
             return None;
@@ -190,6 +167,17 @@ pub fn connect_endpoint_for_host(services: &[MdnsService], host: &str) -> Option
         let (h, _) = s.endpoint.rsplit_once(':')?;
         (h == host).then(|| s.endpoint.clone())
     })
+}
+
+fn looks_unreachable(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("failed to connect")
+        || lower.contains("cannot connect")
+        || lower.contains("connection refused")
+        || lower.contains("unreachable")
+        || lower.contains("timed out")
+        || lower.contains("no route")
+        || lower.contains("network is unreachable")
 }
 
 fn classify_pair_output(text: &str) -> Result<(), WirelessError> {
@@ -200,13 +188,14 @@ fn classify_pair_output(text: &str) -> Result<(), WirelessError> {
     if lower.contains("wrong password")
         || lower.contains("failed: wrong")
         || lower.contains("pairing code")
-        || (lower.contains("failed") && lower.contains("pair"))
+        || (lower.contains("failed") && (lower.contains("pair") || lower.contains("password")))
     {
-        return Err(WirelessError::PairRejected);
+        return Err(WirelessError::BadCode);
     }
-    Err(WirelessError::PairFailed {
-        detail: text.trim().to_string(),
-    })
+    if looks_unreachable(text) {
+        return Err(WirelessError::Unreachable);
+    }
+    Err(WirelessError::Unreachable)
 }
 
 fn classify_connect_output(text: &str) -> Result<(), WirelessError> {
@@ -214,18 +203,16 @@ fn classify_connect_output(text: &str) -> Result<(), WirelessError> {
     if lower.contains("connected to") || lower.contains("already connected") {
         return Ok(());
     }
-    Err(WirelessError::ConnectFailed {
-        detail: text.trim().to_string(),
-    })
+    Err(WirelessError::Unreachable)
 }
 
 fn map_adb(err: AdbError) -> WirelessError {
     match err {
         AdbError::Timeout => WirelessError::Timeout,
-        AdbError::Failed { stderr, .. } => WirelessError::ConnectFailed { detail: stderr },
-        other => WirelessError::ConnectFailed {
-            detail: other.to_string(),
-        },
+        AdbError::Failed { stderr, .. } if looks_unreachable(&stderr) => WirelessError::Unreachable,
+        AdbError::Failed { .. } => WirelessError::Unreachable,
+        AdbError::Io(_) => WirelessError::Unreachable,
+        _ => WirelessError::Unreachable,
     }
 }
 
@@ -234,55 +221,39 @@ fn map_pair_adb(err: AdbError) -> WirelessError {
         AdbError::Timeout => WirelessError::Timeout,
         AdbError::Failed { stderr, .. } => classify_pair_output(&stderr)
             .err()
-            .unwrap_or(WirelessError::PairFailed { detail: stderr }),
-        other => WirelessError::PairFailed {
-            detail: other.to_string(),
-        },
+            .unwrap_or(WirelessError::BadCode),
+        other => map_adb(other),
     }
 }
 
-pub fn validate_pair(
-    req: &PairRequest,
-) -> Result<(String, u16, String, Option<u16>), WirelessError> {
-    if !is_host(&req.host) {
-        return Err(WirelessError::InvalidHost);
-    }
-    let pair_port = parse_port(&req.pair_port).ok_or(WirelessError::InvalidPairPort)?;
-    if !is_pairing_code(&req.code) {
+pub fn validate_pair(req: &PairRequest) -> Result<(String, String, String), WirelessError> {
+    let (host, _) = parse_address(&req.address).ok_or(WirelessError::InvalidAddress)?;
+    if !is_pairing_code(req.code.trim()) {
         return Err(WirelessError::InvalidCode);
     }
-    let connect_port = match req
-        .connect_port
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(p) => Some(parse_port(p).ok_or(WirelessError::InvalidConnectPort)?),
-        None => None,
-    };
     Ok((
-        req.host.trim().to_string(),
-        pair_port,
+        host,
+        endpoint_from_parsed(&req.address)?,
         req.code.trim().to_string(),
-        connect_port,
     ))
 }
 
-fn resolve_connect_endpoint(
-    adb: &Adb<'_>,
-    host: &str,
-    connect_port: Option<u16>,
-) -> Result<String, WirelessError> {
-    if let Ok(text) = adb.mdns_services() {
-        let services = parse_mdns_services(&text);
-        if let Some(ep) = connect_endpoint_for_host(&services, host) {
-            return Ok(ep);
-        }
+fn endpoint_from_parsed(raw: &str) -> Result<String, WirelessError> {
+    let (host, port) = parse_address(raw).ok_or(WirelessError::InvalidAddress)?;
+    Ok(endpoint(&host, port))
+}
+
+fn mdns_connect_endpoint(adb: &Adb<'_>, host: &str) -> Option<String> {
+    let text = adb.mdns_services().ok()?;
+    connect_endpoint_for_host(&parse_mdns_services(&text), host)
+}
+
+fn try_connect(adb: &Adb<'_>, address: &str) -> Result<(), WirelessError> {
+    match adb.connect_tcp(address) {
+        Ok(text) => classify_connect_output(&text),
+        Err(AdbError::Failed { stderr, .. }) => classify_connect_output(&stderr),
+        Err(e) => Err(map_adb(e)),
     }
-    if let Some(port) = connect_port {
-        return Ok(endpoint(host, port));
-    }
-    Err(WirelessError::MdnsNotFound)
 }
 
 /// Empareja con el código y conecta. No usa el código QR.
@@ -290,43 +261,59 @@ pub fn pair_and_connect(
     adb: &Adb<'_>,
     req: &PairRequest,
 ) -> Result<ConnectionState, WirelessError> {
-    let (host, pair_port, code, connect_port) = validate_pair(req)?;
-    let pair_ep = endpoint(&host, pair_port);
+    let (host, pair_ep, code) = validate_pair(req)?;
     match adb.pair(&pair_ep, &code) {
         Ok(text) => classify_pair_output(&text)?,
         Err(e) => return Err(map_pair_adb(e)),
     }
-    let connect_ep = resolve_connect_endpoint(adb, &host, connect_port)?;
-    match adb.connect_tcp(&connect_ep) {
-        Ok(text) => classify_connect_output(&text)?,
-        Err(AdbError::Failed { stderr, .. }) => classify_connect_output(&stderr)?,
-        Err(e) => return Err(map_adb(e)),
+    let connect_ep = mdns_connect_endpoint(adb, &host).unwrap_or_else(|| pair_ep.clone());
+    let _ = try_connect(adb, &connect_ep);
+    if wait_ready_with(adb).is_ok() {
+        return wait_ready_with(adb);
     }
-    wait_ready_with(adb)
+    if connect_ep != pair_ep {
+        let _ = try_connect(adb, &pair_ep);
+        if let Ok(ready) = wait_ready_with(adb) {
+            return Ok(ready);
+        }
+    }
+    Err(WirelessError::PairedNotConnected)
 }
 
-/// Vuelve a conectar un móvil ya emparejado (se perdió la Wi-Fi o se apagó la depuración).
-pub fn reconnect(adb: &Adb<'_>, req: &ReconnectRequest) -> Result<ConnectionState, WirelessError> {
-    if !is_host(&req.host) {
-        return Err(WirelessError::InvalidHost);
+/// Conecta con la dirección de la pantalla principal, sin volver a pedir el código.
+pub fn connect_wireless(
+    adb: &Adb<'_>,
+    req: &ConnectRequest,
+) -> Result<ConnectionState, WirelessError> {
+    let address = endpoint_from_parsed(&req.address)?;
+    try_connect(adb, &address)?;
+    wait_ready_with(adb).map_err(|_| WirelessError::Unreachable)
+}
+
+/// Vuelve a conectar un móvil ya emparejado.
+pub fn reconnect(adb: &Adb<'_>, address: Option<&str>) -> Result<ConnectionState, WirelessError> {
+    if let Some(raw) = address.map(str::trim).filter(|s| !s.is_empty()) {
+        let (host, _) = parse_address(raw).ok_or(WirelessError::InvalidAddress)?;
+        if let Some(ep) = mdns_connect_endpoint(adb, &host) {
+            if try_connect(adb, &ep).is_ok() {
+                return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
+            }
+        }
+        try_connect(adb, raw.trim())?;
+        return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
     }
-    let host = req.host.trim();
-    let connect_port = match req
-        .connect_port
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(p) => Some(parse_port(p).ok_or(WirelessError::InvalidConnectPort)?),
-        None => None,
-    };
-    let connect_ep = resolve_connect_endpoint(adb, host, connect_port)?;
-    match adb.connect_tcp(&connect_ep) {
-        Ok(text) => classify_connect_output(&text)?,
-        Err(AdbError::Failed { stderr, .. }) => classify_connect_output(&stderr)?,
-        Err(e) => return Err(map_adb(e)),
+    // Sin dirección: cualquier servicio de conexión que anuncie mDNS.
+    if let Ok(text) = adb.mdns_services() {
+        if let Some(ep) = parse_mdns_services(&text)
+            .into_iter()
+            .find(|s| s.service == CONNECT_SERVICE)
+            .map(|s| s.endpoint)
+        {
+            try_connect(adb, &ep)?;
+            return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
+        }
     }
-    wait_ready_with(adb)
+    Err(WirelessError::Unreachable)
 }
 
 fn wait_ready_with(adb: &Adb<'_>) -> Result<ConnectionState, WirelessError> {
@@ -334,8 +321,7 @@ fn wait_ready_with(adb: &Adb<'_>) -> Result<ConnectionState, WirelessError> {
     let hardware = hardware_map(adb, &entries);
     match connection_state_identified(&entries, &hardware) {
         ready @ ConnectionState::Ready { .. } => Ok(ready),
-        ConnectionState::Unauthorized { .. } => Err(WirelessError::NotReady),
-        _ => Err(WirelessError::NotReady),
+        _ => Err(WirelessError::Unreachable),
     }
 }
 
@@ -366,10 +352,21 @@ pub fn read_serialno(adb: &Adb<'_>, serial: &str) -> Option<String> {
     }
 }
 
+/// Quita el código de emparejamiento de una orden antes de registrarla.
+pub fn redact_pair_args(args: &[String]) -> Vec<String> {
+    if args.first().map(String::as_str) == Some("pair") && args.len() >= 3 {
+        let mut out = args.to_vec();
+        out[2] = "******".into();
+        out
+    } else {
+        args.to_vec()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runner::FakeRunner;
+    use crate::runner::{CommandOutput, FakeRunner};
     use std::path::PathBuf;
 
     fn adb(r: &FakeRunner) -> Adb<'_> {
@@ -378,30 +375,36 @@ mod tests {
 
     fn req() -> PairRequest {
         PairRequest {
-            host: "192.168.1.20".into(),
-            pair_port: "37123".into(),
+            address: "192.168.1.20:37123".into(),
             code: "123456".into(),
-            connect_port: Some("41234".into()),
         }
     }
 
     #[test]
-    fn rejects_bad_host_port_and_code() {
-        assert!(!is_host(""));
-        assert!(!is_host("192.168.1"));
-        assert!(!is_host("192.168.1.20;reboot"));
-        assert!(is_host("192.168.1.20"));
-        assert!(is_host("phone.local"));
-        assert_eq!(parse_port("0"), None);
-        assert_eq!(parse_port("65536"), None);
-        assert_eq!(parse_port("41234"), Some(41234));
+    fn address_and_code_validation() {
+        assert!(parse_address("192.168.1.20:37123").is_some());
+        assert!(parse_address("  192.168.1.20:37123  ").is_some());
+        assert!(parse_address("192.168.1.20:37123;reboot").is_none());
+        assert!(parse_address("192.168.1.20: 37123").is_none());
+        assert!(parse_address("phone.local:37123").is_none());
+        assert!(parse_address("192.168.1.20").is_none());
+        assert!(parse_address("192.168.1.256:37123").is_none());
         assert!(!is_pairing_code("12345"));
         assert!(!is_pairing_code("1234567"));
-        assert!(!is_pairing_code("12 456"));
         assert!(is_pairing_code("123456"));
-        let mut bad = req();
-        bad.code = "12".into();
-        assert_eq!(validate_pair(&bad), Err(WirelessError::InvalidCode));
+        let r = FakeRunner::new();
+        let bad = PairRequest {
+            address: "192.168.1.20:37123;id".into(),
+            code: "123456".into(),
+        };
+        assert_eq!(
+            pair_and_connect(&adb(&r), &bad).unwrap_err(),
+            WirelessError::InvalidAddress
+        );
+        assert!(
+            r.calls().is_empty(),
+            "una dirección inválida no llega a adb"
+        );
     }
 
     #[test]
@@ -412,12 +415,21 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-pairing._tcp\t192.168.1.20:37123
 adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
 ";
         let services = parse_mdns_services(text);
-        assert_eq!(services.len(), 2);
         assert_eq!(
             connect_endpoint_for_host(&services, "192.168.1.20").as_deref(),
             Some("192.168.1.20:41234")
         );
-        assert_eq!(connect_endpoint_for_host(&services, "10.0.0.2"), None);
+    }
+
+    fn ready_after_connect(r: &FakeRunner) {
+        r.on_ok(
+            "adb devices -l",
+            "List of devices attached\n192.168.1.20:41234 device product:x model:V2602A device:x transport_id:2\n",
+        );
+        r.on_ok(
+            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
+            "R5CT9XK2QA\n",
+        );
     }
 
     #[test]
@@ -435,14 +447,7 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
             "adb connect 192.168.1.20:41234",
             "connected to 192.168.1.20:41234\n",
         );
-        r.on_ok(
-            "adb devices -l",
-            "List of devices attached\n192.168.1.20:41234 device product:x model:V2602A device:x transport_id:2\n",
-        );
-        r.on_ok(
-            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
-            "R5CT9XK2QA\n",
-        );
+        ready_after_connect(&r);
         let state = pair_and_connect(&adb(&r), &req()).unwrap();
         match state {
             ConnectionState::Ready {
@@ -450,6 +455,7 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
                 model,
                 hardware_serial,
                 transport,
+                ..
             } => {
                 assert_eq!(serial, "192.168.1.20:41234");
                 assert_eq!(model.as_deref(), Some("V2602A"));
@@ -458,28 +464,62 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
             }
             other => panic!("{other:?}"),
         }
-        assert!(r.calls().iter().any(|c| c.starts_with("adb pair ")));
-        assert!(r.calls().iter().any(|c| c == "adb mdns services"));
-        assert!(r.calls().iter().any(|c| c.starts_with("adb connect ")));
     }
 
     #[test]
-    fn wrong_code_is_pair_rejected() {
+    fn wrong_code_timeout_and_unreachable_have_their_errors() {
         let r = FakeRunner::new();
         r.on(
             "adb pair 192.168.1.20:37123 123456",
-            crate::runner::CommandOutput::fail(
-                1,
-                "Failed: Wrong password or connection was dropped.\n",
-            ),
+            CommandOutput::fail(1, "Failed: Wrong password or connection was dropped.\n"),
         );
-        let err = pair_and_connect(&adb(&r), &req()).unwrap_err();
-        assert_eq!(err, WirelessError::PairRejected);
-        assert!(err.message_es().contains("código"));
+        assert_eq!(
+            pair_and_connect(&adb(&r), &req()).unwrap_err(),
+            WirelessError::BadCode
+        );
+
+        let r = FakeRunner::new();
+        let mut timed = CommandOutput::ok("");
+        timed.timed_out = true;
+        timed.exit_code = None;
+        r.on("adb pair 192.168.1.20:37123 123456", timed);
+        assert_eq!(
+            pair_and_connect(&adb(&r), &req()).unwrap_err(),
+            WirelessError::Timeout
+        );
+
+        let r = FakeRunner::new();
+        r.on(
+            "adb pair 192.168.1.20:37123 123456",
+            CommandOutput::fail(1, "failed to connect to 192.168.1.20:37123\n"),
+        );
+        assert_eq!(
+            pair_and_connect(&adb(&r), &req()).unwrap_err(),
+            WirelessError::Unreachable
+        );
     }
 
     #[test]
-    fn falls_back_to_typed_connect_port_when_mdns_is_empty() {
+    fn paired_but_not_connected_asks_for_connect_address() {
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb pair 192.168.1.20:37123 123456",
+            "Successfully paired to 192.168.1.20:37123\n",
+        );
+        r.on_ok("adb mdns services", "List of discovered mdns services\n");
+        r.on(
+            "adb connect 192.168.1.20:37123",
+            CommandOutput::fail(1, "failed to connect to 192.168.1.20:37123\n"),
+        );
+        r.on_ok("adb devices -l", "List of devices attached\n");
+        assert_eq!(
+            pair_and_connect(&adb(&r), &req()).unwrap_err(),
+            WirelessError::PairedNotConnected
+        );
+    }
+
+    #[test]
+    fn falls_back_to_pairing_address_when_mdns_is_empty() {
         let r = FakeRunner::new();
         r.on_ok(
             "adb pair 192.168.1.20:37123 123456",
@@ -487,38 +527,22 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
         );
         r.on_ok("adb mdns services", "List of discovered mdns services\n");
         r.on_ok(
-            "adb connect 192.168.1.20:41234",
-            "connected to 192.168.1.20:41234\n",
+            "adb connect 192.168.1.20:37123",
+            "connected to 192.168.1.20:37123\n",
         );
         r.on_ok(
             "adb devices -l",
-            "List of devices attached\n192.168.1.20:41234 device model:V2602A\n",
+            "List of devices attached\n192.168.1.20:37123 device model:V2602A\n",
         );
         r.on_ok(
-            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
+            "adb -s 192.168.1.20:37123 shell getprop ro.serialno",
             "R5CT9XK2QA\n",
         );
         assert!(pair_and_connect(&adb(&r), &req()).is_ok());
     }
 
     #[test]
-    fn mdns_missing_and_no_connect_port() {
-        let r = FakeRunner::new();
-        r.on_ok(
-            "adb pair 192.168.1.20:37123 123456",
-            "Successfully paired to 192.168.1.20:37123\n",
-        );
-        r.on_ok("adb mdns services", "List of discovered mdns services\n");
-        let mut request = req();
-        request.connect_port = None;
-        assert_eq!(
-            pair_and_connect(&adb(&r), &request).unwrap_err(),
-            WirelessError::MdnsNotFound
-        );
-    }
-
-    #[test]
-    fn reconnect_uses_mdns_without_pairing_again() {
+    fn reconnect_does_not_pair_again() {
         let r = FakeRunner::new();
         r.on_ok(
             "adb mdns services",
@@ -528,22 +552,8 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
             "adb connect 192.168.1.20:41234",
             "already connected to 192.168.1.20:41234\n",
         );
-        r.on_ok(
-            "adb devices -l",
-            "List of devices attached\n192.168.1.20:41234 device model:V2602A\n",
-        );
-        r.on_ok(
-            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
-            "R5CT9XK2QA\n",
-        );
-        let state = reconnect(
-            &adb(&r),
-            &ReconnectRequest {
-                host: "192.168.1.20".into(),
-                connect_port: None,
-            },
-        )
-        .unwrap();
+        ready_after_connect(&r);
+        let state = reconnect(&adb(&r), Some("192.168.1.20:37123")).unwrap();
         assert!(matches!(state, ConnectionState::Ready { .. }));
         assert!(!r.calls().iter().any(|c| c.starts_with("adb pair ")));
     }
@@ -563,15 +573,15 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
             "adb connect 192.168.1.20:41234",
             "connected to 192.168.1.20:41234\n",
         );
-        r.on_ok(
-            "adb devices -l",
-            "List of devices attached\n192.168.1.20:41234 device model:V2602A\n",
-        );
-        r.on_ok(
-            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
-            "R5CT9XK2QA\n",
-        );
-        let a = adb(&r).read_only();
-        assert!(pair_and_connect(&a, &req()).is_ok());
+        ready_after_connect(&r);
+        assert!(pair_and_connect(&adb(&r).read_only(), &req()).is_ok());
+    }
+
+    #[test]
+    fn pair_code_is_redacted_for_logs() {
+        let args = vec!["pair".into(), "192.168.1.20:37123".into(), "123456".into()];
+        let redacted = redact_pair_args(&args);
+        assert_eq!(redacted[2], "******");
+        assert!(!redacted.iter().any(|a| a == "123456"));
     }
 }

@@ -29,6 +29,8 @@ pub enum ConnectionState {
         /// `ro.serialno` del aparato. El mismo móvil por USB y por Wi-Fi comparte este valor
         /// aunque el serial de adb sea distinto (`192.168.1.20:41234`).
         hardware_serial: Option<String>,
+        /// El mismo móvil también aparece por Wi-Fi; se usa el cable.
+        also_wireless: bool,
     },
 }
 
@@ -57,6 +59,7 @@ fn single_state(entry: &DeviceEntry) -> ConnectionState {
             model: entry.model.clone(),
             transport: entry.transport,
             hardware_serial: None,
+            also_wireless: false,
         },
         DeviceState::Unauthorized => ConnectionState::Unauthorized { serial },
         DeviceState::NoPermissions => ConnectionState::NoPermissions { serial },
@@ -83,7 +86,21 @@ pub fn connection_state_identified(
         };
     }
     let preferred = preferred_entry(entries);
-    attach_hardware(single_state(preferred), hardware)
+    let also_wireless = entries
+        .iter()
+        .any(|e| e.transport == Transport::Usb && e.state == DeviceState::Device)
+        && entries
+            .iter()
+            .any(|e| e.transport == Transport::Tcp && e.state == DeviceState::Device);
+    let mut state = attach_hardware(single_state(preferred), hardware);
+    if let ConnectionState::Ready {
+        also_wireless: flag,
+        ..
+    } = &mut state
+    {
+        *flag = also_wireless;
+    }
+    state
 }
 
 fn identity_of(entry: &DeviceEntry, hardware: &BTreeMap<String, String>) -> String {
@@ -108,12 +125,14 @@ fn attach_hardware(state: ConnectionState, hardware: &BTreeMap<String, String>) 
             serial,
             model,
             transport,
+            also_wireless,
             ..
         } => ConnectionState::Ready {
             hardware_serial: hardware.get(&serial).cloned().filter(|s| !s.is_empty()),
             serial,
             model,
             transport,
+            also_wireless,
         },
         other => other,
     }
@@ -150,6 +169,7 @@ mod tests {
                 model: Some("Pixel_7".to_string()),
                 transport: Transport::Usb,
                 hardware_serial: None,
+                also_wireless: false,
             }
         );
         assert!(state.gate_open());
@@ -205,6 +225,7 @@ mod tests {
             model: None,
             transport: Transport::Usb,
             hardware_serial: None,
+            also_wireless: false,
         };
         let json = serde_json::to_string(&state).unwrap();
         assert!(json.contains(r#""kind":"ready""#), "{json}");
@@ -228,6 +249,7 @@ mod tests {
                 model: Some("Pixel_7".to_string()),
                 transport: Transport::Usb,
                 hardware_serial: Some("R5CT9XK2QA".to_string()),
+                also_wireless: true,
             }
         );
         assert!(state.gate_open());

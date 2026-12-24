@@ -71,11 +71,11 @@ pub struct AppState {
     pub last_wireless: Mutex<Option<LastWireless>>,
 }
 
-/// IP y puerto de conexión de la última sesión inalámbrica.
+/// Última dirección inalámbrica, para reconectar sin pedir el código otra vez.
 #[derive(Debug, Clone)]
 pub struct LastWireless {
-    pub host: String,
-    pub connect_port: Option<String>,
+    pub pair_address: String,
+    pub connect_address: Option<String>,
 }
 
 impl AppState {
