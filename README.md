@@ -137,4 +137,4 @@ De momento Globbie está solo en español (los textos de la interfaz viven apart
 
 ## Licencia
 
-Todavía sin licencia: todos los derechos reservados. Se decidirá al publicar la primera versión.
+Este proyecto se distribuye bajo la GNU GPL v3.0. El texto completo está en [LICENSE](LICENSE).
