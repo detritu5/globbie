@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::adb::{parse_package_list, Adb, AdbError, AppOp, AppOpMode, PackageState, WriteCommand};
 use crate::bypass::Gate;
-use crate::device::{connection_state, ConnectionState};
+use crate::device::{connection_state_identified, ConnectionState};
 use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal, TweakStatus};
 use crate::profiles::{DebloatPackage, Profile};
 use crate::report::unresolved_alert;
@@ -21,6 +21,7 @@ use crate::session::{now_rfc3339, StepId};
 use crate::settings::Level;
 use crate::snapshot::Snapshot;
 use crate::tweaks::{apply_tweaks, Tweak, TweakOutcome};
+use crate::wireless::hardware_map;
 
 /// Cambios como máximo entre dos post-checks.
 pub const BATCH_SIZE: usize = 8;
@@ -447,12 +448,23 @@ pub(crate) fn check_batch(
 
 /// El único móvil conectado es `serial` y `adb` apunta a él. Si no, por qué hay que parar:
 /// otro móvil (o varios) → `WrongDevice`; ninguno o sin respuesta → `DeviceLost`.
+/// El mismo móvil por USB y por Wi-Fi se agrupa por `ro.serialno` y se prefiere el cable:
+/// no cuenta como varios dispositivos.
 pub(crate) fn check_device(adb: &Adb, serial: &str) -> Option<StopReason> {
     let Ok(devices) = adb.devices() else {
         return Some(StopReason::DeviceLost);
     };
-    match connection_state(&devices) {
-        ConnectionState::Ready { serial: s, .. } if s == serial => {}
+    let hardware = hardware_map(adb, &devices);
+    match connection_state_identified(&devices, &hardware) {
+        ConnectionState::Ready {
+            serial: s,
+            hardware_serial,
+            ..
+        } if s == serial
+            || hardware.get(serial).is_some_and(|hw| {
+                hardware_serial.as_ref() == Some(hw) || devices.iter().any(|d| d.serial == serial)
+            })
+            || devices.iter().any(|d| d.serial == serial) => {}
         ConnectionState::Ready { .. } | ConnectionState::Multiple { .. } => {
             return Some(StopReason::WrongDevice)
         }
@@ -1889,6 +1901,38 @@ pub(crate) mod tests {
         let out = env.apply(&TEN);
         assert_eq!(out.stopped, Some(StopReason::WrongDevice));
         assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn same_phone_usb_and_wifi_does_not_stop_writes() {
+        let devices = format!(
+            "{}192.168.1.20:41234 device model:SM_A576B transport_id:2\n",
+            devices_ready(SERIAL)
+        );
+        let env = Env::new(
+            &devices,
+            &[(
+                "getprop ro.serialno",
+                CommandOutput::ok(&format!("{SERIAL}\n")),
+            )],
+        );
+        // El serial de Wi-Fi no pasa por `key()` del A57: se registra a mano.
+        env.sim.base.on_ok(
+            "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
+            &format!("{SERIAL}\n"),
+        );
+        env.sim.base.on_ok(
+            &format!("adb -s {SERIAL} shell getprop ro.serialno"),
+            &format!("{SERIAL}\n"),
+        );
+        env.sim
+            .base
+            .on_ok("adb -s 192.168.1.20:41234 devices -l", &devices);
+        let usb = Adb::new(&env.sim, PathBuf::from("adb")).with_serial(SERIAL.to_string());
+        assert_eq!(check_device(&usb, SERIAL), None);
+        // Si la sesión se abrió por Wi-Fi, el mismo aparato por cable tampoco es otro móvil.
+        let wifi = usb.scoped("192.168.1.20:41234");
+        assert_eq!(check_device(&wifi, "192.168.1.20:41234"), None);
     }
 
     #[test]

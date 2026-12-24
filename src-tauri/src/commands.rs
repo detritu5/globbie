@@ -413,12 +413,37 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Connect);
         let state = current_state(&st)?;
-        if let ConnectionState::Ready { serial, .. } = &state {
+        if let ConnectionState::Ready {
+            serial, transport, ..
+        } = &state
+        {
             st.ensure_session(serial)?;
+            // La especificación pide guardar en la sesión que la conexión es inalámbrica.
+            // Queda en `sessions/<serial>/<sesión>/connection.json`.
+            save_connection_kind(&st, *transport);
         }
         Ok(state)
     })
     .await
+}
+
+fn save_connection_kind(st: &AppState, transport: globbie_core::adb::Transport) {
+    let slot = st.session.lock().unwrap();
+    if let Some(dir) = slot.dir.as_ref() {
+        let wireless = matches!(transport, globbie_core::adb::Transport::Tcp);
+        #[derive(serde::Serialize)]
+        struct ConnectionKind {
+            wireless: bool,
+            transport: &'static str,
+        }
+        let _ = dir.write_json(
+            "connection.json",
+            &ConnectionKind {
+                wireless,
+                transport: if wireless { "tcp" } else { "usb" },
+            },
+        );
+    }
 }
 
 /// Empareja por código de Depuración inalámbrica y conecta. No usa código QR.
@@ -440,9 +465,13 @@ pub async fn wireless_pair(
         match pair_and_connect(&adb, &req) {
             Ok(state) => {
                 remember_wireless(&st, &address, None);
-                if let ConnectionState::Ready { serial, .. } = &state {
+                if let ConnectionState::Ready {
+                    serial, transport, ..
+                } = &state
+                {
                     st.ensure_session(serial)
                         .map_err(|_| WirelessError::Unreachable)?;
+                    save_connection_kind(&st, *transport);
                 }
                 Ok(state)
             }
@@ -480,9 +509,13 @@ pub async fn wireless_connect(
             .map(|s| s.pair_address.clone())
             .unwrap_or_else(|| address.clone());
         remember_wireless(&st, &pair, Some(address));
-        if let ConnectionState::Ready { serial, .. } = &state {
+        if let ConnectionState::Ready {
+            serial, transport, ..
+        } = &state
+        {
             st.ensure_session(serial)
                 .map_err(|_| WirelessError::Unreachable)?;
+            save_connection_kind(&st, *transport);
         }
         Ok(state)
     })
@@ -508,9 +541,13 @@ pub async fn wireless_reconnect(
             })
         });
         let state = reconnect(&adb, address.as_deref())?;
-        if let ConnectionState::Ready { serial, .. } = &state {
+        if let ConnectionState::Ready {
+            serial, transport, ..
+        } = &state
+        {
             st.ensure_session(serial)
                 .map_err(|_| WirelessError::Unreachable)?;
+            save_connection_kind(&st, *transport);
         }
         Ok(state)
     })

@@ -127,6 +127,7 @@ export default function App() {
           "transport" in current &&
           current.transport === "tcp"
         ) {
+          useStore.getState().setResumeWireless(true);
           useStore.getState().backToConnect();
           useStore.getState().setError(t("wireless.lost"));
         }

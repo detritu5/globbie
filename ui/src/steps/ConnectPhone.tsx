@@ -83,7 +83,8 @@ function rememberDevice(s: Extract<ConnectionState, { kind: "ready" }>) {
 
 export default function ConnectPhone({ onDone }: { onDone: () => void }) {
   const level = useStore((s) => s.level);
-  const [wireless, setWireless] = useState(false);
+  const resumeWireless = useStore((s) => s.resumeWireless);
+  const [wireless, setWireless] = useState(resumeWireless);
   const [guide, setGuide] = useState<GuideDto | undefined>();
   const [guideError, setGuideError] = useState<string | undefined>();
   const [guideFinished, setGuideFinished] = useState(false);
@@ -95,8 +96,8 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
   const [needConnectAddress, setNeedConnectAddress] = useState(false);
   const [formError, setFormError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"pair" | "connect" | "reconnect" | null>(null);
-  const [lostWireless, setLostWireless] = useState(false);
-  const [paired, setPaired] = useState(false);
+  const [lostWireless, setLostWireless] = useState(resumeWireless);
+  const [paired, setPaired] = useState(resumeWireless);
   const [usbAlready, setUsbAlready] = useState(false);
   const wasReady = useRef(false);
   const addressRef = useRef<HTMLInputElement>(null);
@@ -364,7 +365,14 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
           {t("connect.continue")}
         </button>
         {wireless ? (
-          <button type="button" className="wireless-back" onClick={() => setWireless(false)}>
+          <button
+            type="button"
+            className="wireless-back"
+            onClick={() => {
+              useStore.getState().setResumeWireless(false);
+              setWireless(false);
+            }}
+          >
             {t("wireless.back_usb")}
           </button>
         ) : (
