@@ -1,0 +1,88 @@
+{
+  "id": "connect-usb",
+  "title": "Connect the phone with a USB cable",
+  "slides": [
+    {
+      "illustration": "ajustes-acerca.svg",
+      "title": "Open the phone information",
+      "body": [
+        "On the phone, open Settings and look for the phone information. It depends on the brand:",
+        "Vivo: «Gestión del sistema» › «Acerca del teléfono» › «Información de software».",
+        "Samsung: «Acerca del teléfono» › «Información de software».",
+        "Xiaomi: «Sobre el teléfono».",
+        "OPPO, OnePlus and Realme: «Acerca del dispositivo» › «Versión».",
+        "Honor: «Acerca del teléfono»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 70.8,
+        "w": 91.1,
+        "h": 6.7
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "numero-compilacion.svg",
+      "title": "Tap «Número de compilación» 7 times",
+      "body": [
+        "Tap «Número de compilación» 7 times in a row (on Xiaomi, «Versión de HyperOS» or «Versión de MIUI»).",
+        "If the phone asks for the PIN, pattern or password, enter it.",
+        "When you finish, you'll see a message saying that developer options are now on."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 42.3,
+        "w": 91.1,
+        "h": 7.9
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "opciones-desarrollador.svg",
+      "title": "Turn on USB debugging",
+      "body": [
+        "Open «Opciones de desarrollador». Vivo: «Ajustes» › «Gestión del sistema». Samsung: at the end of Settings. Xiaomi, OPPO, OnePlus and Realme: «Ajustes adicionales». Honor: «Sistema y actualizaciones».",
+        "Turn on «Depuración USB». That's all you need to connect.",
+        "Samsung: if it's greyed out, turn off «Bloqueador automático» in «Ajustes» › «Seguridad y privacidad». Xiaomi: for the steps that change things, you'll also need «Depuración USB (ajustes de seguridad)»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 31.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "cable.svg",
+      "title": "Connect the data cable",
+      "body": [
+        "Connect the phone to the PC with a data cable.",
+        "Some cables only charge: if the phone doesn't show up, try another cable or the one that came with the phone."
+      ],
+      "highlight": {
+        "x": 40.6,
+        "y": 67.9,
+        "w": 18.9,
+        "h": 7.7
+      },
+      "only_novato": true
+    },
+    {
+      "illustration": "aviso-rsa.svg",
+      "title": "Accept the prompt on the phone",
+      "body": [
+        "The phone shows «¿Permitir depuración USB?».",
+        "Tick «Permitir siempre desde este ordenador» and tap «Permitir».",
+        "If you don't see the prompt, unlock the phone and plug the cable in again."
+      ],
+      "highlight": {
+        "x": 7.8,
+        "y": 70.8,
+        "w": 86.7,
+        "h": 6.7
+      },
+      "only_novato": false
+    }
+  ]
+}

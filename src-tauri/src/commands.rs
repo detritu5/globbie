@@ -2076,22 +2076,31 @@ pub async fn manual_rules(app: AppHandle) -> Result<Vec<ManualRules>, String> {
     .await
 }
 
-fn guide_titles(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<(String, String)> {
+fn guide_titles(
+    st: &AppState,
+    profile: &Profile,
+    ids: &[String],
+) -> Vec<(String, String, Option<String>)> {
     ids.iter()
         .map(|id| {
-            let title = load_guide(&st.profiles_dir, &profile.id, id)
-                .map(|g| g.title)
+            let loaded = load_guide(&st.profiles_dir, &profile.id, id);
+            let title = loaded
+                .as_ref()
+                .map(|g| g.title.clone())
                 .unwrap_or_else(|_| id.clone());
-            (id.clone(), title)
+            let title_en = loaded.ok().and_then(|g| g.en.map(|en| en.title));
+            (id.clone(), title, title_en)
         })
         .collect()
 }
 
-/// Una guía del paso 8: su id y su título.
+/// Una guía del paso 8: su id y su título. `title_en` solo si hay inglés.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GuideRef {
     pub id: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
 }
 
 /// Guías del paso 8 «Ajustes en el móvil» del perfil de este móvil, en su orden.
@@ -2111,7 +2120,19 @@ pub async fn phone_settings_guides(app: AppHandle) -> Result<Vec<GuideRef>, Stri
 fn guide_refs(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<GuideRef> {
     guide_titles(st, profile, ids)
         .into_iter()
-        .map(|(id, title)| GuideRef { id, title })
+        .map(|(id, title, title_en)| GuideRef {
+            id,
+            title,
+            title_en,
+        })
+        .collect()
+}
+
+/// Pares (id, título) para la puerta del paso: el título en español, como hasta ahora.
+fn guide_pairs(st: &AppState, profile: &Profile, ids: &[String]) -> Vec<(String, String)> {
+    guide_titles(st, profile, ids)
+        .into_iter()
+        .map(|(id, title, _)| (id, title))
         .collect()
 }
 
@@ -2146,7 +2167,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
         });
     }
     if step == StepId::PhoneSettings {
-        let guides = guide_titles(st, profile, &profile.phone_settings_guides);
+        let guides = guide_pairs(st, profile, &profile.phone_settings_guides);
         return Ok(StepState {
             gate: phone_settings_gate(&guides, &progress.guides_done),
             not_needed: guides.is_empty(),
@@ -2197,7 +2218,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                 original: Some(&original),
             };
             let mut gate = bypass_gate(&adb, profile, &original).map_err(adb_error_es)?;
-            let guides = guide_titles(st, profile, &profile.installer_bypass_guides);
+            let guides = guide_pairs(st, profile, &profile.installer_bypass_guides);
             gate.reasons
                 .extend(phone_settings_gate(&guides, &progress.guides_done).reasons);
             gate.open = gate.reasons.is_empty();

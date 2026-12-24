@@ -3,6 +3,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import SlideViewer from "./SlideViewer";
 import type { GuideDto, SlideDto } from "./types";
 import * as api from "../api";
+import { setLanguage } from "../i18n/t";
 
 vi.mock("../api");
 
@@ -173,4 +174,46 @@ describe("cuenta atrás", () => {
     expect(clear).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+const bilingual: GuideDto = {
+  ...guide,
+  title: "Guía de prueba",
+  slides: [slide("Uno")],
+  en: {
+    title: "Test guide",
+    slides: [{ title: "One", body: ["English text"], svg: `<svg xmlns="http://www.w3.org/2000/svg"><text>One</text></svg>` }],
+  },
+};
+
+test("con inglés y la interfaz en inglés se enseña el inglés", () => {
+  setLanguage("en");
+  render(<SlideViewer guide={bilingual} level="novato" onFinish={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument();
+  expect(screen.getByText("English text")).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "One" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Uno" })).not.toBeInTheDocument();
+});
+
+test("sin inglés se enseña el español aunque la interfaz esté en inglés", () => {
+  setLanguage("en");
+  render(<SlideViewer guide={guide} level="novato" onFinish={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Uno" })).toBeInTheDocument();
+  expect(screen.getByText("Texto de Uno")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument();
+});
+
+test("al cambiar el idioma de la interfaz cambia el de la guía", () => {
+  const { rerender } = render(<SlideViewer guide={bilingual} level="novato" onFinish={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Uno" })).toBeInTheDocument();
+  expect(screen.getByText("Texto de Uno")).toBeInTheDocument();
+  setLanguage("en");
+  rerender(<SlideViewer guide={bilingual} level="novato" onFinish={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument();
+  expect(screen.getByText("English text")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  setLanguage("es");
+  rerender(<SlideViewer guide={bilingual} level="novato" onFinish={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Uno" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Hecho" })).toBeInTheDocument();
 });

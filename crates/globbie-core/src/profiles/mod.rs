@@ -621,11 +621,46 @@ pub struct SlideDto {
     pub svg: String,
 }
 
+/// Textos de una diapositiva en otro idioma. El SVG solo viene si hay ilustración propia.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlideLocaleDto {
+    pub title: String,
+    pub body: Vec<String>,
+    pub svg: Option<String>,
+}
+
+/// Título y diapositivas de una guía en otro idioma, ya con el español de respaldo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GuideLocaleDto {
+    pub title: String,
+    pub slides: Vec<SlideLocaleDto>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuideDto {
     pub id: String,
     pub title: String,
     pub slides: Vec<SlideDto>,
+    /// Inglés, si hay `guides/en/<id>.json`. Si falta, la interfaz enseña el español.
+    #[serde(default)]
+    pub en: Option<GuideLocaleDto>,
+}
+
+/// Archivo opcional `guides/en/<id>.json`: solo título y textos, en el mismo orden.
+#[derive(Debug, Default, Deserialize)]
+struct GuideEnglishFile {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    slides: Vec<SlideEnglishFile>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SlideEnglishFile {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    body: Vec<String>,
 }
 
 /// Nombre de un solo tramo, sin `..`, barras ni mayúsculas: `^[a-z0-9][a-z0-9-]*$`,
@@ -664,6 +699,10 @@ pub const COMMON_PROFILE: &str = "_common";
 /// Lee `<profiles_dir>/<profile_id>/guides/<guide_id>.json` y añade a cada diapositiva
 /// el SVG de `<profiles_dir>/<profile_id>/illustrations/<illustration>`. `profile_id` puede ser
 /// [`COMMON_PROFILE`].
+///
+/// El JSON actual es el español. Si existe `guides/en/<guide_id>.json`, se carga también
+/// el inglés; un texto o una ilustración que falte se rellena con el español. Un archivo
+/// inglés ilegible no tumba la guía: se queda el español.
 pub fn load_guide(
     profiles_dir: &Path,
     profile_id: &str,
@@ -727,11 +766,76 @@ pub fn load_guide(
             svg,
         });
     }
+    let en = load_english_locale(&folder, guide_id, &guide.title, &slides);
     Ok(GuideDto {
         id: guide.id,
         title: guide.title,
         slides,
+        en,
     })
+}
+
+/// Inglés opcional. No exige el archivo: sin él, o si no se puede leer, no hay inglés.
+fn load_english_locale(
+    folder: &Path,
+    guide_id: &str,
+    spanish_title: &str,
+    slides: &[SlideDto],
+) -> Option<GuideLocaleDto> {
+    let path = folder
+        .join("guides")
+        .join("en")
+        .join(format!("{guide_id}.json"));
+    if !path.is_file() {
+        return None;
+    }
+    let english: GuideEnglishFile = read_json(&path).ok()?;
+    let title = nonempty(&english.title)
+        .unwrap_or(spanish_title)
+        .to_string();
+    let slides = slides
+        .iter()
+        .enumerate()
+        .map(|(i, slide)| {
+            let overlay = english.slides.get(i);
+            let title = overlay
+                .and_then(|s| nonempty(&s.title))
+                .unwrap_or(slide.title.as_str())
+                .to_string();
+            let body = overlay
+                .map(|s| {
+                    s.body
+                        .iter()
+                        .filter(|line| !line.trim().is_empty())
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+                .filter(|body| !body.is_empty())
+                .unwrap_or_else(|| slide.body.clone());
+            SlideLocaleDto {
+                title,
+                body,
+                svg: load_english_svg(folder, &slide.illustration),
+            }
+        })
+        .collect();
+    Some(GuideLocaleDto { title, slides })
+}
+
+fn nonempty(text: &str) -> Option<&str> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// SVG inglés opcional: `illustrations/en/<mismo nombre>`. Si falta o no es SVG, `None`.
+fn load_english_svg(folder: &Path, illustration: &str) -> Option<String> {
+    let path = folder.join("illustrations").join("en").join(illustration);
+    let svg = std::fs::read_to_string(path).ok()?;
+    svg.starts_with("<svg").then_some(svg)
 }
 
 #[cfg(test)]
@@ -1592,6 +1696,152 @@ mod tests {
                 assert!(s.open.is_none() && s.check.is_none() && s.wait_minutes.is_none());
             }
         }
+    }
+
+    fn write_english(root: &Path, json: &str) {
+        let dir = root.join("p").join("guides").join("en");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("g.json"), json).unwrap();
+    }
+
+    fn bundled_guide_ids() -> Vec<(String, String)> {
+        let mut all = vec![(COMMON_PROFILE.into(), "connect-usb".into())];
+        for profile in [
+            "vivo-originos7",
+            "samsung-oneui",
+            "honor-magicos",
+            "oppo-coloros",
+        ] {
+            let dir = Path::new(PROFILES_DIR).join(profile).join("guides");
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let name = entry.unwrap().file_name();
+                let name = name.to_string_lossy();
+                if let Some(id) = name.strip_suffix(".json") {
+                    all.push((profile.into(), id.into()));
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn bundled_english_guides_load() {
+        let all = bundled_guide_ids();
+        assert_eq!(all.len(), 18);
+        for (profile, id) in &all {
+            let g = load_guide(Path::new(PROFILES_DIR), profile, id)
+                .unwrap_or_else(|e| panic!("la guía {id} de {profile} no carga: {e}"));
+            let en =
+                g.en.unwrap_or_else(|| panic!("la guía {id} de {profile} no tiene inglés"));
+            assert_eq!(en.slides.len(), g.slides.len(), "{profile}/{id}");
+            assert!(!en.title.is_empty(), "{profile}/{id}");
+            assert_ne!(en.title, g.title, "{profile}/{id}");
+            for (spanish, english) in g.slides.iter().zip(&en.slides) {
+                assert!(
+                    !english.title.is_empty() && !english.body.is_empty(),
+                    "{id}"
+                );
+                let svg = english
+                    .svg
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{profile}/{id}: falta el SVG en inglés"));
+                assert!(svg.starts_with("<svg"), "{}", spanish.illustration);
+                assert_ne!(svg, &spanish.svg, "{profile}/{}", spanish.illustration);
+            }
+        }
+        let common = load_guide(Path::new(PROFILES_DIR), COMMON_PROFILE, "connect-usb").unwrap();
+        assert_eq!(common.title, "Conectar el móvil por cable USB");
+        assert_eq!(
+            common.en.unwrap().title,
+            "Connect the phone with a USB cable"
+        );
+    }
+
+    #[test]
+    fn bundled_english_illustrations_are_used() {
+        let g = load_guide(Path::new(PROFILES_DIR), COMMON_PROFILE, "connect-usb").unwrap();
+        assert!(g.slides[0]
+            .svg
+            .contains("Ajustes de Samsung: Acerca del teléfono"));
+        let en_svg = g.en.unwrap().slides[0].svg.clone().expect("SVG en inglés");
+        assert!(en_svg.contains("Samsung Settings: «Acerca del teléfono»"));
+        assert!(
+            en_svg.contains(">Ajustes<"),
+            "la pantalla dibujada sigue en español"
+        );
+    }
+
+    #[test]
+    fn guide_with_english_loads_english_texts() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_guide(tmp.path(), "ok.svg");
+        write_english(
+            tmp.path(),
+            r#"{ "title": "English guide", "slides": [{ "title": "English slide", "body": ["English body"] }] }"#,
+        );
+        let g = load_guide(tmp.path(), "p", "g").unwrap();
+        assert_eq!(g.title, "Guía");
+        assert_eq!(g.slides[0].title, "T");
+        let en = g.en.expect("la guía de prueba tiene inglés");
+        assert_eq!(en.title, "English guide");
+        assert_eq!(en.slides[0].title, "English slide");
+        assert_eq!(en.slides[0].body, ["English body"]);
+        assert!(en.slides[0].svg.is_none());
+    }
+
+    #[test]
+    fn guide_without_english_falls_back_to_spanish() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_guide(tmp.path(), "ok.svg");
+        let g = load_guide(tmp.path(), "p", "g").unwrap();
+        assert!(g.en.is_none());
+        assert_eq!(g.title, "Guía");
+        assert_eq!(g.slides[0].title, "T");
+        assert_eq!(g.slides[0].body, ["b"]);
+    }
+
+    #[test]
+    fn partial_or_broken_english_falls_back_to_spanish() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_guide(tmp.path(), "ok.svg");
+        write_english(tmp.path(), "{ esto no es json");
+        let broken = load_guide(tmp.path(), "p", "g").unwrap();
+        assert!(broken.en.is_none());
+        assert_eq!(broken.slides[0].title, "T");
+
+        write_english(
+            tmp.path(),
+            r#"{ "title": "  ", "slides": [{ "title": "", "body": [] }] }"#,
+        );
+        let empty = load_guide(tmp.path(), "p", "g").unwrap();
+        let en = empty.en.expect("el archivo existe");
+        assert_eq!(en.title, "Guía");
+        assert_eq!(en.slides[0].title, "T");
+        assert_eq!(en.slides[0].body, ["b"]);
+    }
+
+    #[test]
+    fn english_illustration_is_used_when_present() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_guide(tmp.path(), "ok.svg");
+        write_english(
+            tmp.path(),
+            r#"{ "title": "English guide", "slides": [{ "title": "English slide", "body": ["English body"] }] }"#,
+        );
+        let en_dir = tmp.path().join("p").join("illustrations").join("en");
+        std::fs::create_dir_all(&en_dir).unwrap();
+        std::fs::write(
+            en_dir.join("ok.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><text>EN</text></svg>"#,
+        )
+        .unwrap();
+        let g = load_guide(tmp.path(), "p", "g").unwrap();
+        let svg = g.en.unwrap().slides[0]
+            .svg
+            .clone()
+            .expect("hay SVG en inglés");
+        assert!(svg.contains("EN"));
+        assert!(!g.slides[0].svg.contains("EN"));
     }
 
     #[test]

@@ -1,0 +1,68 @@
+{
+  "id": "cortar-red-instalador",
+  "title": "Cut the installer's internet access with ShizuWall",
+  "slides": [
+    {
+      "illustration": "shizuwall-modo.svg",
+      "title": "Open ShizuWall with Shevery running",
+      "body": [
+        "OriginOS 7 won't let you remove or freeze its installer without root. What does work is cutting off its internet access: that way it doesn't run the deep scan or ask for your fingerprint. Globbie has already cut it off over the cable, but Android undoes that when the phone restarts. With ShizuWall you can cut it off again from the phone, without the PC.",
+        "With Shevery running, open ShizuWall and choose Shizuku mode. If Shevery asks, tap «Permitir siempre»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-sistema.svg",
+      "title": "Show the system apps",
+      "body": [
+        "In ShizuWall's settings, turn on Show system apps («Mostrar apps del sistema»).",
+        "Without this, the package installer doesn't appear in the list."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-instalador.svg",
+      "title": "Tick «Instalador de paquetes»",
+      "body": [
+        "Search for «instalador» and tick «Instalador de paquetes». If two apps have that name, tick both.",
+        "Don't tick i Manager, Google Play or any other system app.",
+        "If it doesn't appear, your version of ShizuWall can't block it: that's fine, confirm the guide and continue."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 20.5,
+        "w": 91.1,
+        "h": 19.0
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "shizuwall-activar.svg",
+      "title": "Turn on the firewall",
+      "body": [
+        "Tap the big button to turn on the firewall.",
+        "Android clears the rule when the phone restarts: after each restart, open Shevery and turn it on again in ShizuWall (or connect the phone and repeat this step in Globbie).",
+        "From now on, open .apk files with InstallerX Revived, as in the previous guide."
+      ],
+      "highlight": {
+        "x": 30.0,
+        "y": 17.9,
+        "w": 40.0,
+        "h": 18.0
+      },
+      "only_novato": false
+    }
+  ]
+}

@@ -589,7 +589,7 @@
   "language.system_hint": "Now: {name}",
   "language.es": "Español",
   "language.en": "English",
-  "settings.language.note": "The phone guides, the app descriptions and some messages from the PC are still only in Spanish for now.",
+  "settings.language.note": "The app descriptions and some messages from the PC are still only in Spanish for now. The phone should stay in Spanish so the guides match the screen.",
   "settings.font": "Typeface",
   "font.theme": "The theme's own",
   "font.theme_hint": "Each theme brings its own.",

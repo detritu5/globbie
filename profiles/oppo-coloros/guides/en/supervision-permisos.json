@@ -1,0 +1,40 @@
+{
+  "id": "supervision-permisos",
+  "title": "Prepare ColorOS to install apps",
+  "slides": [
+    {
+      "illustration": "coloros-desarrollador.svg",
+      "title": "Turn off «Verificar aplicaciones por USB»",
+      "body": [
+        "Go to «Ajustes» › «Ajustes adicionales» › «Opciones de desarrollador».",
+        "Turn off «Verificar aplicaciones por USB»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 41.0,
+        "w": 91.1,
+        "h": 10.3
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
+      }
+    },
+    {
+      "illustration": "coloros-supervision.svg",
+      "title": "Turn on «Desactivar supervisión de permisos»",
+      "body": [
+        "Scroll almost to the end of «Opciones de desarrollador».",
+        "Turn on «Desactivar supervisión de permisos». Without it, ColorOS won't let Shevery or InstallerX install apps.",
+        "If ColorOS turns it off again after a restart, turn it back on."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 31.8,
+        "w": 91.1,
+        "h": 10.3
+      },
+      "only_novato": false
+    }
+  ]
+}

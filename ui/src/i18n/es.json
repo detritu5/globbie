@@ -589,7 +589,7 @@
   "language.system_hint": "Ahora: {name}",
   "language.es": "Español",
   "language.en": "English",
-  "settings.language.note": "Las guías del móvil, las descripciones de las apps y algunos avisos del PC siguen solo en español por ahora.",
+  "settings.language.note": "Las descripciones de las apps y algunos avisos del PC siguen solo en español por ahora. El móvil debe estar en español para que las guías coincidan con la pantalla.",
   "settings.font": "Tipo de letra",
   "font.theme": "La del tema",
   "font.theme_hint": "Cada tema trae la suya.",

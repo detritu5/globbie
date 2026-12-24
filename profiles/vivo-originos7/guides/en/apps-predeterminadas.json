@@ -1,0 +1,69 @@
+{
+  "id": "apps-predeterminadas",
+  "title": "Choose the default apps",
+  "slides": [
+    {
+      "illustration": "ajustes-aplicaciones.svg",
+      "title": "Open «Aplicaciones predeterminadas»",
+      "body": [
+        "Go to «Ajustes» › «Aplicaciones y permisos» › «Aplicaciones predeterminadas».",
+        "From here you choose which app opens for each task."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 21,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.MANAGE_DEFAULT_APPS_SETTINGS"
+      }
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Choose your browser",
+      "body": [
+        "Tap «Navegador» and choose the one you have installed: Google Chrome or, if your phone doesn't have it, Iceraven.",
+        "If you're not sure which one to use, the one already selected is usually fine."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Set Google or Gemini as the assistant",
+      "body": [
+        "Tap «App de asistencia digital» and choose Google or Gemini.",
+        "For mail, calendar and SMS you can choose the Google apps."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 22.6,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Watch out for dual SIM",
+      "body": [
+        "If you use two SIMs every day, before you stop using Vivo's Phone and Messages apps, check that the Google apps let you choose the SIM.",
+        "If they don't, keep Vivo's apps for calls and SMS."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 22.6,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}
