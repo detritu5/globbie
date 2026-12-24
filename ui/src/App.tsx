@@ -110,9 +110,26 @@ export default function App() {
       try {
         const conn = await deviceState();
         if (cancelled || useStore.getState().writing) return;
-        if (conn?.kind === "ready" && conn.serial !== activeSerial) {
+        const current = useStore.getState().device;
+        const sameHardware =
+          conn?.kind === "ready" &&
+          !!conn.hardware_serial &&
+          !!current &&
+          "hardwareSerial" in current &&
+          current.hardwareSerial === conn.hardware_serial;
+        if (conn?.kind === "ready" && conn.serial !== activeSerial && !sameHardware) {
           useStore.getState().backToConnect();
           useStore.getState().setError(t("device.swapped", { model: conn.model ?? conn.serial }));
+        } else if (
+          conn &&
+          conn.kind !== "ready" &&
+          current &&
+          "transport" in current &&
+          current.transport === "tcp"
+        ) {
+          useStore.getState().setResumeWireless(true);
+          useStore.getState().backToConnect();
+          useStore.getState().setError(t("wireless.lost"));
         }
       } catch {
         // Error pasajero de ADB: el paso actual ya lo manejará si hace falta.

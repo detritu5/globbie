@@ -10,8 +10,8 @@ En inglés se traducen las explicaciones; los menús del móvil se dejan como ap
 en español y entre «». En las ilustraciones solo cambian los rótulos de Globbie.
 
 Cada subcarpeta con `profile.json` es un perfil (salvo `_common`, que guarda los
-intocables genéricos de Android y Google y se suma a todos, y la guía `connect-usb` que se
-enseña antes de saber qué móvil es: explica la ruta de cada marca). El perfil no lo elige el
+intocables genéricos de Android y Google y se suma a todos, y las guías `connect-usb` y
+`connect-wireless` que se enseñan antes de saber qué móvil es: explican la ruta de cada marca). El perfil no lo elige el
 usuario: la copia lee marca, modelo y ROM y elige el que encaja. `profile.json` indica
 cómo reconocer el móvil (`match`) y qué cuatro JSON de listas cargar (`files`).
 Un perfil sin `models` confirmados no puede habilitar escrituras.

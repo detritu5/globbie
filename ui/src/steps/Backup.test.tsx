@@ -58,6 +58,24 @@ test("muestra el resumen y el estado del perfil en pruebas", async () => {
   expect(useStore.getState().device).toEqual(summary);
 });
 
+test("la copia conserva el transporte y el serial de hardware del móvil", async () => {
+  useStore.getState().setDevice({
+    serial: "10AD5Z2",
+    model: "V2507A",
+    transport: "tcp",
+    hardwareSerial: "R5CT9XK2QA",
+  });
+  vi.mocked(api.captureBackup).mockResolvedValue(summary);
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(useStore.getState().device).toMatchObject({
+    serial: "10AD5Z2",
+    transport: "tcp",
+    hardwareSerial: "R5CT9XK2QA",
+  });
+});
+
 test("si se pierde el móvil no da la copia por buena y vuelve al paso 2", async () => {
   useStore.setState({ stepStatus: { ...initialState().stepStatus, connect: "done", backup: "active" } });
   vi.mocked(api.captureBackup).mockRejectedValue(

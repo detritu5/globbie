@@ -209,7 +209,7 @@ impl<R: CommandRunner> CommandRunner for LoggingRunner<R> {
             ts: crate::session::now_rfc3339(),
             step: *self.step.lock().unwrap(),
             program: program.display().to_string(),
-            args: args.to_vec(),
+            args: crate::wireless::redact_pair_args(args),
             exit_code: None,
             stdout: String::new(),
             stderr: String::new(),
@@ -308,6 +308,33 @@ mod tests {
         assert_eq!(recs[0].stdout, "v1");
         assert_eq!(recs[1].exit_code, None);
         assert!(recs[1].stderr.contains("adb otro"));
+    }
+
+    #[test]
+    fn pairing_code_is_not_written_to_the_log() {
+        let f = FakeRunner::new();
+        f.on_ok(
+            "adb pair 192.168.1.20:37123 123456",
+            "Successfully paired\n",
+        );
+        let sink = Arc::new(VecSink::default());
+        let r = LoggingRunner::new(f, sink.clone());
+        r.set_step(StepId::Connect);
+        assert!(r
+            .run(
+                Path::new("adb"),
+                &[
+                    "pair".to_string(),
+                    "192.168.1.20:37123".to_string(),
+                    "123456".to_string()
+                ],
+                Duration::from_secs(1)
+            )
+            .is_ok());
+        let recs = sink.0.lock().unwrap();
+        assert_eq!(recs[0].args, vec!["pair", "192.168.1.20:37123", "******"]);
+        assert!(!recs[0].args.iter().any(|a| a == "123456"));
+        assert!(!format!("{recs:?}").contains("123456"));
     }
 
     #[test]

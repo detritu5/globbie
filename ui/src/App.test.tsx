@@ -141,6 +141,53 @@ test("si se conecta otro móvil distinto con la app abierta, avisa y vuelve a Co
   }
 });
 
+test("si se pierde la Wi-Fi después de Continuar, vuelve al modo sin cable", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    useStore.setState({
+      ...initialState(),
+      step: "backup",
+      device: {
+        serial: "192.168.1.20:41234",
+        model: "V2602A",
+        transport: "tcp",
+        hardwareSerial: "R5CT9XK2QA",
+      },
+    });
+    vi.mocked(api.deviceState).mockResolvedValue({ kind: "no_device" });
+    vi.mocked(api.getGuide).mockResolvedValue({
+      id: "connect-wireless",
+      title: "Conectar el móvil sin cable",
+      slides: [
+        {
+          illustration: "wifi-misma.svg",
+          title: "Conecta el móvil a la misma Wi-Fi",
+          body: ["Misma red."],
+          highlight: null,
+          only_novato: false,
+          open: null,
+          check: null,
+          wait_minutes: null,
+          svg: "<svg/>",
+        },
+      ],
+    });
+    vi.mocked(api.previousBackup).mockResolvedValue(null);
+
+    render(<App />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(useStore.getState().step).toBe("connect");
+    expect(useStore.getState().resumeWireless).toBe(true);
+    expect(await screen.findByRole("button", { name: "Volver a conectar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a conectar con cable" })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("versión para testers: lo dice arriba y en el nombre", async () => {
   vi.mocked(api.appEdition).mockResolvedValue("testers");
   render(<App />);

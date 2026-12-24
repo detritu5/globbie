@@ -189,7 +189,12 @@ export default function Backup() {
         summary = await captureBackup();
       }
       const st = useStore.getState();
-      st.setDevice(summary);
+      const prev = st.device;
+      st.setDevice({
+        ...summary,
+        ...(prev?.transport ? { transport: prev.transport } : {}),
+        ...(prev?.hardwareSerial != null ? { hardwareSerial: prev.hardwareSerial } : {}),
+      });
       st.completeBackup();
       // Un móvil que ya pasó por los pasos 4 a 8 se reanuda donde lo dejó. Si no se puede
       // leer, se empieza por el paso 4 y se avisa: el progreso guardado no se pierde.

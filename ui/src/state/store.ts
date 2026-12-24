@@ -46,7 +46,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
 /** Pasos que se pueden dar por hechos y reanudar: del 4 al 8. */
 const RESUMABLE: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
 
-export type DeviceInfo = SnapshotSummary | { serial: string; model: string };
+export type DeviceInfo = (SnapshotSummary | { serial: string; model: string }) & {
+  hardwareSerial?: string | null;
+  transport?: "usb" | "tcp";
+};
 
 /** Paradas que dejan el móvil a medias: hasta restaurar bien no se vuelve a ofrecer «Aplicar». */
 export type AlertStop = Extract<StopReason, { kind: "red_alert" | "journal_failed" }>;
@@ -99,6 +102,8 @@ interface State {
   levelSaved: number;
   /** Lo que el PC guardó de este móvil la última vez que se reanudó (guías y teclado incluidos). */
   progress: DeviceProgress | null;
+  /** Tras perder la Wi-Fi, el paso 2 abre el modo sin cable con «Volver a conectar». */
+  resumeWireless: boolean;
 }
 
 interface Actions {
@@ -169,6 +174,7 @@ interface Actions {
   startOver: () => void;
   /** Vuelve a «Conectar el móvil» (se perdió el móvil), olvida el móvil y cierra el historial. */
   backToConnect: () => void;
+  setResumeWireless: (resumeWireless: boolean) => void;
 }
 
 export function initialState(): State {
@@ -198,6 +204,7 @@ export function initialState(): State {
     writing: false,
     levelSaved: 0,
     progress: null,
+    resumeWireless: false,
   };
 }
 
@@ -353,6 +360,7 @@ export const useStore = create<State & Actions>((set) => ({
       status.report = "todo";
       return { step: "install_apps", stepStatus: status, progress: null };
     }),
+  setResumeWireless: (resumeWireless) => set({ resumeWireless }),
   backToConnect: () =>
     set((s) => {
       // Lo que va después de la copia se vuelve a abrir al repetirla.

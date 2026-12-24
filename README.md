@@ -73,7 +73,7 @@ Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globb
 ## Cómo se usa
 
 1. **Preparar el PC:** Globbie busca adb, descarga o actualiza las platform-tools oficiales de Google (tras aceptar su licencia y comprobar la suma SHA-256) y no toca el adb de Android Studio.
-2. **Conectar el móvil:** activa la depuración USB siguiendo las diapositivas y acepta el aviso del PC en el móvil. Globbie lo detecta sola.
+2. **Conectar el móvil:** activa la depuración USB siguiendo las diapositivas y acepta el aviso del PC en el móvil. Globbie lo detecta sola. Si no hay cable, pulsa **Conectar sin cable**, activa la depuración inalámbrica y escribe el código de emparejamiento (el código QR no se usa).
 3. **Copia de seguridad:** guarda el estado original del móvil (paquetes, ajustes, teclado, registros) en el PC. Sin copia no se toca nada.
 4. **Instalar apps:** las herramientas libres se descargan de sus GitHub oficiales (cada archivo se comprueba antes de instalarlo) y las apps de Google se abren en Play Store en el móvil. Gboard pasa a ser el teclado solo si está instalado y activo.
 5. **Quitar el bloqueo del instalador** *(solo en ROM china)*: ajustes de Android 17 y `com.vivo.appfilter` congelado, sin tocar el instalador del sistema.
@@ -126,7 +126,7 @@ El diseño completo está en [docs/superpowers/specs/2026-12-13-globbie-windows-
 
 ## Traducciones
 
-La interfaz y las guías ilustradas están en español y en inglés (los textos de la interfaz viven en `ui/src/i18n/`; los de las guías, en `profiles/*/guides/` y `guides/en/`). El móvil debe estar en español para que las guías coincidan con lo que ves en pantalla: en inglés se traducen las explicaciones y los menús del móvil se dejan como aparecen.
+La interfaz y las guías ilustradas están en español y en inglés (los textos de la interfaz viven en `ui/src/i18n/`; los de las guías, en `profiles/*/guides/` y `profiles/*/guides/en/`). El móvil debe estar en español para que las guías coincidan con lo que ves en pantalla: en inglés se traducen las explicaciones y los menús del móvil se dejan como aparecen.
 
 ## Agradecimientos
 

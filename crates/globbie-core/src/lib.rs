@@ -27,6 +27,7 @@ pub mod settings;
 pub mod snapshot;
 pub mod toolchain;
 pub mod tweaks;
+pub mod wireless;
 
 #[cfg(test)]
 mod test_support;

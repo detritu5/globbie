@@ -373,8 +373,15 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .status-line { font-weight: 600; font-size: 1.15rem; }
 .status-line.ok { color: var(--ok); }
 .status-line.warn { color: var(--amber); }
-.connect-status .wireless { background: none; border: var(--line) dashed var(--btn-border); border-radius: var(--radius-btn); padding: 10px 18px; }
+.connect-status .wireless { background: none; border: var(--line) solid var(--btn-border); border-radius: var(--radius-btn); padding: 10px 18px; }
 .connect-status .soon { font-size: 0.79rem; color: var(--amber); margin-left: 6px; }
+.wireless-form { display: flex; flex-direction: column; gap: 10px; }
+.wireless-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.92rem; }
+.wireless-form input { padding: 8px 10px; border-radius: var(--radius-s); border: var(--line) solid var(--btn-border); background: var(--bg); color: var(--text); }
+.wireless-form input.wireless-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.2em; }
+.wireless-back { background: none; border: 0; color: var(--ok); padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
+.wireless-form input[aria-invalid="true"] { border-color: var(--danger); }
+.wireless-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .backup .summary { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
 .backup .summary dt { color: var(--muted); }
