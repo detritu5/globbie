@@ -30,7 +30,7 @@ cada una.
 
 - Zip limpio: 32 órdenes, todas de lectura; serial, 121 apps de la persona y usuario de Windows ocultos.
   Detalle para mejorar: en el registro de cuelgues (`logcat -d -b crash`) la traza de una app renombrada
-  conserva sus clases Java, que dejan adivinar qué app es.
+  conserva sus clases Java, que dejan adivinar qué app es. Corregido en la PR 35.
 - Globbie no tiene perfil de Xiaomi y lo dijo así («sin perfil»), sin confundirlo con otra marca.
 - Propiedades para un futuro perfil HyperOS: `ro.mi.os.version.name` = `OS4.0`,
   `ro.mi.os.version.incremental` = `OS4.0.7.0.XEOEUXM`, `ro.miui.build.region` = `eea`,

@@ -34,6 +34,8 @@ leerlo para trabajar.
 | #30 | `cursor/guide-language-support-f08b` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic) | Guías ilustradas en inglés; si falta una traducción, se muestra el español |
 | #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic); sin probar con un móvil real | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR) |
 | #32 | `cursor/grok-theme-7ec1` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 05:47 hora de Madrid, `eb88753`) | Quinto tema oscuro Grok y `resumeWireless` se borra al volver a Conectar o al Continuar en el paso 2 |
+| #33 | `cursor/handoff-traspaso` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, dentro de la PR 34) | Traspaso del 24 dic en `HANDOFF.md`, sin cambios de código |
+| #34 | `claude/project-thread-qac89l` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 12:07 hora de Madrid, `664d949`); sin probar con un móvil real | Mismo historial y misma copia por cable y por Wi-Fi |
 
 ## Notas de las fusiones
 
@@ -66,6 +68,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Fusionada en la PR 32 (`eb88753`). Queda el fondo de los campos (`#0f0f0f`). La variante clara de Grok no se hace salvo que Detri la pida |
 | 2026-12-24 | Cursor | `cursor/wireless-pairing-code-81d8` | Paso 2 según la especificación de Lucía. Tras la revisión: `check_device` agrupa USB+Wi-Fi por `ro.serialno`; si se pierde la Wi-Fi después de Continuar se abre el modo sin cable; la copia conserva transporte y serial de hardware; la sesión guarda `connection.json`. README: `profiles/*/guides/en/` | Fusionada en la PR 31. Falta probarla con un móvil real |
 | 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial. Revisada y fusionada la PR 23 (con el OK de Detri) y, en la PR 24, refuerzo del paso 7: intocables y capas de recursos se quitan antes de repartir las apps en las dos listas (prueba `untouchable_is_never_offered_even_if_not_listed_as_system`) | Revisión de Detri; decidir si se hace perfil de Xiaomi |
 | 2026-12-22 | Claude | `claude/paso7-elegir-apps` | PR 23, a petición de Detri: el paso 7 ya no pide escribir el paquete. «Añadir más apps» tiene dos listas desplegables (usuario y sistema) con buscador; las prepara el núcleo (`user_apps` y `system_apps` en `NotifPlan`) con lo que hay ahora en el móvil y solo acepta lo que sale en ellas. Ahora se pueden añadir apps del sistema, menos los intocables. Decisión de Detri: en Novato, solo apps del usuario. Nombres de apps conocidas en `ui/src/state/appNames.ts` | Revisión de Detri y prueba en el Vivo. |
