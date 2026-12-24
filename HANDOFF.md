@@ -82,7 +82,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y, al exportar, ocultar
    también las clases Java de las trazas de `logcat -d -b crash` de las apps renombradas (delatan qué
    app es; visto en la copia del Xiaomi).
-5. Sin decidir: licencia (hoy todos los derechos reservados) y la siguiente marca (Xiaomi/HyperOS
+5. Licencia: GNU GPL v3.0 (el repositorio es público). Sin decidir: la siguiente marca (Xiaomi/HyperOS
    o realme).
 
 ## 4. Protocolo de turnos
