@@ -1,5 +1,14 @@
 Perfiles de marca y ROM que la app lleva dentro; ver docs/superpowers/specs.
 
+## Guías en inglés
+
+El JSON de `guides/<id>.json` es el español. El inglés va en `guides/en/<id>.json`
+(mismo `id` y el mismo orden de diapositivas; de cada una solo se leen `title` y `body`).
+Las ilustraciones en inglés van en `illustrations/en/` con el mismo nombre de archivo
+que las españolas. Si falta el JSON, un texto o un SVG en inglés, la app enseña el español.
+En inglés se traducen las explicaciones; los menús del móvil se dejan como aparecen,
+en español y entre «». En las ilustraciones solo cambian los rótulos de Globbie.
+
 Cada subcarpeta con `profile.json` es un perfil (salvo `_common`, que guarda los
 intocables genéricos de Android y Google y se suma a todos, y la guía `connect-usb` que se
 enseña antes de saber qué móvil es: explica la ruta de cada marca). El perfil no lo elige el

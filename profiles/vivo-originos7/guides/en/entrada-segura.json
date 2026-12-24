@@ -1,0 +1,39 @@
+{
+  "id": "entrada-segura",
+  "title": "Turn off Vivo's secure keyboard",
+  "slides": [
+    {
+      "illustration": "idioma-texto-menu.svg",
+      "title": "Open «Idioma e introducción de texto»",
+      "body": [
+        "Go to «Ajustes» › «Gestión del sistema» › «Idioma e introducción de texto».",
+        "«Entrada segura» is at the end of the list."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 41.8,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.INPUT_METHOD_SETTINGS"
+      }
+    },
+    {
+      "illustration": "entrada-segura.svg",
+      "title": "Turn off «Entrada segura»",
+      "body": [
+        "Turn off the «Entrada segura» (Security Input) switch.",
+        "That way the Chinese keyboard won't pop up when you type passwords, and you can use your own."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 40.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

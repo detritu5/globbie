@@ -1,0 +1,51 @@
+{
+  "id": "gestos-globales",
+  "title": "Global gestures: Circle to Search and Gemini",
+  "slides": [
+    {
+      "illustration": "solcube-inicio.svg",
+      "title": "Turn on Circle to Search with SolCube",
+      "body": [
+        "Open SolCube and follow its 1-minute setup with wireless debugging.",
+        "Turn on Circle to Search: you can start it by holding the navigation bar, with 2 fingers on the screen or with the power button."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.9,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "solcube-inicio.svg",
+      "title": "Choose the cards you want",
+      "body": [
+        "SolCube sets Google as the assistant and turns on screen context for you.",
+        "Turn on the cards you like, such as double-pressing the power button to open Gemini or the camera."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 43.8,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "vivid-gestos.svg",
+      "title": "Alternative: Vivid Gestures",
+      "body": [
+        "Install Vivid Navigation Gestures from the Play Store, give it the Accessibility permission and apply the 4 battery rules to it.",
+        "Holding the bottom bar starts MiCTS; the side edge starts VISTrigger or Gemini; the left edge of the home screen opens Google News."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 23.1,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

@@ -37,8 +37,23 @@ export interface SlideDto {
   svg: string;
 }
 
+/** Textos de una diapositiva en inglés. `svg` solo si hay ilustración propia. */
+export interface SlideLocaleDto {
+  title: string;
+  body: string[];
+  svg: string | null;
+}
+
+/** Título y diapositivas en inglés, ya con el español de respaldo. */
+export interface GuideLocaleDto {
+  title: string;
+  slides: SlideLocaleDto[];
+}
+
 export interface GuideDto {
   id: string;
   title: string;
   slides: SlideDto[];
+  /** Inglés, si el perfil trae `guides/en/<id>.json`. Si falta, se enseña el español. */
+  en?: GuideLocaleDto | null;
 }

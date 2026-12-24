@@ -126,7 +126,7 @@ El diseño completo está en [docs/superpowers/specs/2026-12-13-globbie-windows-
 
 ## Traducciones
 
-De momento Globbie está solo en español (los textos de la interfaz viven aparte, en `ui/src/i18n/`, para poder traducirlos más adelante). El móvil debe estar en español para que las guías coincidan con lo que ves en pantalla.
+La interfaz y las guías ilustradas están en español y en inglés (los textos de la interfaz viven en `ui/src/i18n/`; los de las guías, en `profiles/*/guides/` y `guides/en/`). El móvil debe estar en español para que las guías coincidan con lo que ves en pantalla: en inglés se traducen las explicaciones y los menús del móvil se dejan como aparecen.
 
 ## Agradecimientos
 

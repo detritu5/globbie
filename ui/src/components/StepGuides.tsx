@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { confirmGuide, getGuide, getProgress, type GuideDto, type GuideRef, type Level } from "../api";
 import SlideViewer from "../guides/SlideViewer";
+import { guideListTitle } from "../guides/localize";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 
@@ -115,7 +116,7 @@ export default function StepGuides({
             return (
               <li key={g.id} className="plan-row">
                 <div className="plan-main">
-                  <strong>{g.title}</strong>
+                  <strong>{guideListTitle(g)}</strong>
                 </div>
                 <span className="tag">{isDone ? t("ps.done") : t("ps.pending")}</span>
                 <button type="button" disabled={opening !== undefined} onClick={() => void open(g.id)}>

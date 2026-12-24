@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { openSlide, runSlideCheck, type Level } from "../api";
 import { t } from "../i18n/t";
 import { detail } from "../state/errors";
+import { localizeGuide } from "./localize";
 import type { GuideDto, SlideDto } from "./types";
 
 interface Props {
@@ -90,10 +91,11 @@ function clock(seconds: number): string {
 
 /** Diapositivas de una guía: ilustración con la zona a tocar marcada, texto y navegación. */
 export default function SlideViewer({ guide, level, onFinish, pkg }: Props) {
+  const shown = localizeGuide(guide);
   // En Intermedio y Avanzado se omiten las diapositivas solo para novatos. `at` guarda el
   // número que cada una tiene en el archivo: el PC la busca por ese número.
-  const slides = level === "novato" ? guide.slides : guide.slides.filter((s) => !s.only_novato);
-  const at = (s: SlideDto) => guide.slides.indexOf(s);
+  const slides = level === "novato" ? shown.slides : shown.slides.filter((s) => !s.only_novato);
+  const at = (s: SlideDto) => shown.slides.indexOf(s);
   const [index, setIndex] = useState(0);
   /** Segundos que le quedan a la espera de cada diapositiva (por su número en el archivo). */
   const [left, setLeft] = useState<Record<number, number>>({});
@@ -129,7 +131,7 @@ export default function SlideViewer({ guide, level, onFinish, pkg }: Props) {
   const reachable = (i: number) => blocking === -1 || i <= blocking;
 
   return (
-    <section className="slides" aria-label={guide.title}>
+    <section className="slides" aria-label={shown.title}>
       <div className="slide-frame" aria-label={t("guide.illustration_frame")} role="group">
         <img src={"data:image/svg+xml;utf8," + encodeURIComponent(slide.svg)} alt={slide.title} />
         {h && (

@@ -130,6 +130,7 @@ describe("en la app", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
     expect(screen.getByText(/still only in Spanish/i)).toBeInTheDocument();
+    expect(screen.getByText(/phone should stay in Spanish/i)).toBeInTheDocument();
     // «Igual que Windows» vuelve al español (el Windows de las pruebas está en español).
     fireEvent.click(screen.getByRole("radio", { name: "Same as Windows" }));
     expect(screen.getByRole("heading", { level: 2, name: "Ajustes" })).toBeInTheDocument();

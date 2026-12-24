@@ -713,6 +713,8 @@ export const autostartStates = (packages: string[]) =>
 export interface GuideRef {
   id: string;
   title: string;
+  /** Título en inglés, si la guía lo tiene. */
+  title_en?: string | null;
 }
 export const phoneSettingsGuides = () => invoke<GuideRef[]>("phone_settings_guides");
 /** Guías del paso 5: lo que el móvil no deja hacer por ADB se hace a mano con ellas. */

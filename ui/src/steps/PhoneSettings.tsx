@@ -18,6 +18,7 @@ import ExportLogsButton from "../components/ExportLogsButton";
 import ForceContinue from "../components/ForceContinue";
 import LostPanel from "../components/LostPanel";
 import SlideViewer from "../guides/SlideViewer";
+import { guideListTitle } from "../guides/localize";
 import type { GuideDto } from "../guides/types";
 import { plural, t } from "../i18n/t";
 import { detail } from "../state/errors";
@@ -253,7 +254,7 @@ export default function PhoneSettings() {
               return (
                 <li key={g.id} className="plan-row">
                   <div className="plan-main">
-                    <strong>{g.title}</strong>
+                    <strong>{guideListTitle(g)}</strong>
                     {isRules && noApps && <p className="muted">{t("ps.rules_none")}</p>}
                     {isRules && !noApps && rules.apps.length > 0 && (
                       <p className="muted">{plural("ps.rules_count", rules.apps.length)}</p>
