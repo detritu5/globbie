@@ -35,9 +35,17 @@ leerlo para trabajar.
 | #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic); sin probar con un móvil real | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR) |
 | #32 | `cursor/grok-theme-7ec1` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 05:47 hora de Madrid, `eb88753`) | Quinto tema oscuro Grok y `resumeWireless` se borra al volver a Conectar o al Continuar en el paso 2 |
 | #33 | `cursor/handoff-traspaso` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, dentro de la PR 34) | Traspaso del 24 dic en `HANDOFF.md`, sin cambios de código |
-| #34 | `claude/project-thread-qac89l` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 12:07 hora de Madrid, `664d949`); sin probar con un móvil real | Mismo historial y misma copia por cable y por Wi-Fi |
+| #34 | `claude/project-thread-qac89l` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 12:07 hora de Madrid, `664d949`); probada en el Vivo el 24 dic | Mismo historial y misma copia por cable y por Wi-Fi |
+| #35 | `claude/privacidad-trazas` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, 13:19 hora de Madrid, `44666b9`) | Privacidad de trazas al exportar copias: `redact/trace.rs` oculta las clases que delatan apps de la persona o de dueño desconocido en `logcat_crash.txt`, incluidas apps ya desinstaladas |
+| #36 | `antigravity/revision-wifi-y-guia` | rama de la PR 1 (antes `claude/privacidad-trazas`) | **Fusionada** en la rama de la PR 1 (24 dic, 13:19 hora de Madrid, `a481a34`) | Guía de prueba por Wi-Fi para el Vivo (`docs/pruebas/wifi-vivo.md`) y traspaso tras la revisión de seguridad de las PR 26, 29, 31, 34 y 35 |
+| #37 | `claude/arreglos-revision` | rama de la PR 1 (antes `antigravity/revision-wifi-y-guia`) | **Fusionada** en la rama de la PR 1 (24 dic, 13:20 hora de Madrid, `28bd201`) | Los 7 arreglos de la revisión de seguridad: resumen de «Volver a aplicar» persistente y sin releer con alerta roja, mDNS validado y reconexión solo si hay un único móvil, descargas HTTPS con límite de tamaño, aviso de móvil sin identificar por Wi-Fi (`UnknownPhone`), un solo chequeo al emparejar, ocultación `IP-OCULTA` en exportación y texto del cable corregido |
 
 ## Notas de las fusiones
+
+- 24 dic (13:20): las PR 33 a 37 se fusionaron en la rama de la PR 1. El extremo de esa rama es
+  `28bd201`. La prueba real de Wi-Fi en el Vivo V2602A pasó con resultados idénticos al cable
+  (534 apps, 47 intocables, mismos datos y misma copia/historial). `main` sigue solo con el README.
+  No fusionar a `main` ni publicar nada sin DeividT.
 
 - 24 dic: las PR 25 a 32 se fusionaron en la rama de la PR 1. El extremo de esa rama es `eb88753`.
   `main` sigue solo con el README. No fusionar a `main` ni publicar nada sin DeividT.
@@ -68,6 +76,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Claude | `claude/privacidad-trazas` | PR 35: al exportar, los registros de cierres de las apps de la persona (y los de dueño desconocido) solo enseñan clases de Android, Java y Kotlin (`redact/trace.rs`). También se oculta una app ya desinstalada que siga en el registro. HANDOFF e historial al día con las PR 33 y 34. Plan de equipo aprobado por Detri: Tester revisa las PR 26, 29, 31 y 34 y escribe la guía de prueba del Wi-Fi; Claude Dev corrige lo que salga; Product builder hace el aviso de `otaRecheck`, el botón de desinstalar en el móvil y el color de los campos de Grok | Fusionada en `44666b9` |
 | 2026-12-24 | Claude | `claude/project-thread-qac89l` | El móvil se guarda con el mismo nombre por cable y por Wi-Fi (`ConnectionState::phone_serial`: serial de adb por cable, `ro.serialno` por Wi-Fi). Antes, por Wi-Fi se usaba `IP:puerto` y el historial, la copia original y la alerta roja no aparecían. `SessionSlot.adb_serial` guarda la conexión actual; `adb_for` confirma `ro.serialno` antes de usar una dirección Wi-Fi | Probar con un móvil real |
 | 2026-12-24 | Cursor | `cursor/handoff-traspaso` | Traspaso al día: solo la PR 1 abierta; rama de integración en `eb88753`; PR 24 a 32 al historial; lote del 24 dic resumido; pendientes que no bloquean anotados. Sin cambios de código | Revisión de DeividT. No fusionar a `main` ni publicar nada sin él |
 | 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Fusionada en la PR 32 (`eb88753`). Queda el fondo de los campos (`#0f0f0f`). La variante clara de Grok no se hace salvo que Detri la pida |
