@@ -25,6 +25,7 @@ leerlo para trabajar.
 | #21 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic); Detri probó el instalador de testers con su Vivo | **Globbie Testers**: segundo instalador (artefacto `Globbie-testers-instalador`, feature `testers`) que solo enseña los pasos 1 a 3; el núcleo (`edition.rs`, `Adb::read_only`) no envía ninguna escritura. Se instala aparte y guarda en `%LOCALAPPDATA%\Globbie-testers` |
 | #22 | `claude/project-thread-g0pq75` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (22 dic) | Perfiles: regla de región de la ROM. `oppo-coloros` ya no se aplica a una ROM OPPO europea o global (primera copia de un tester) |
 | #23 | `claude/paso7-elegir-apps` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (23 dic); sin probar en el Vivo | Paso 7: elegir de dos listas (apps del usuario y del sistema, con buscador) las apps que se quieren blindar. Refuerzo de los intocables en la PR 24 |
+| #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic); sin probar con un móvil real | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR) |
 
 ## Notas de las fusiones
 
@@ -53,6 +54,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-22 | Claude | `claude/paso7-elegir-apps` | PR 23, a petición de Detri: el paso 7 ya no pide escribir el paquete. «Añadir más apps» tiene dos listas desplegables (usuario y sistema) con buscador; las prepara el núcleo (`user_apps` y `system_apps` en `NotifPlan`) con lo que hay ahora en el móvil y solo acepta lo que sale en ellas. Ahora se pueden añadir apps del sistema, menos los intocables. Decisión de Detri: en Novato, solo apps del usuario. Nombres de apps conocidas en `ui/src/state/appNames.ts` | Revisión de Detri y prueba en el Vivo. |
 | 2026-12-22 | Claude | `claude/project-thread-iuc0cy` | Fusionada la PR 20 en la rama de la PR 1, a petición de Detri. Solo chocaba este archivo; sin cambios de código propios | Pruebas de Detri con los dos instaladores; `main`, cuando Detri lo pida |
 | 2026-12-22 | Claude | `claude/project-thread-g0pq75` | PR 21, a petición de Detri: instalador aparte **Globbie Testers** (feature `testers`). `Adb` no envía ninguna escritura (21 tipos de orden, prueba exhaustiva), la copia no ofrece el paso 4, la interfaz solo tiene los pasos 1 a 3 con aviso fijo, se instala aparte (`app.globbie.testers`) y guarda en `%LOCALAPPDATA%\Globbie-testers`. CI con dos artefactos. Guía de testers, README y AGENTS.md (regla 12) al día | Revisión de Detri, probar el instalador de testers y repartirlo |
 | 2026-12-22 | Claude | `claude/auditoria-opus-5-6` | Auditoría de las instrucciones para Opus 5.6 y Claude Code 2.1.354: lectura inicial más corta, historial aparte, planes ejecutados marcados como archivo y permisos de `adb` en `.claude/settings.json`. La CI pasa `fmt` y `clippy` del núcleo y Claude también puede fusionar (decisiones de Detri). Sin cambios de código ni en las secciones 3, 4 y 5 de `AGENTS.md` | Revisión de Detri; decidir si el repositorio vuelve a ser privado |

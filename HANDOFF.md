@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Cursor, rama `cursor/wireless-pairing-code-81d8` (conexión inalámbrica por código de emparejamiento).
+- Última actualización: **24 dic 2026**, Cursor, rama `cursor/grok-theme-7ec1` (tema Grok y reintento sin cable).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -27,9 +27,9 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
 | #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | Abierta; se fusiona con el OK de Detri en cuanto la CI esté en verde | Copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` y refuerzo del paso 7: los intocables nunca salen en las listas para añadir apps |
-| #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | Abierta | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR), según la especificación de Lucía |
+| #32 | `cursor/grok-theme-7ec1` | rama de la PR 1 | Abierta, en borrador | Quinto tema oscuro Grok y `resumeWireless` se borra al volver a Conectar o al Continuar en el paso 2 |
 
-- Las PR 2 a 23 están fusionadas en la rama de la PR 1.
+- Las PR 2 a 23 y la 31 están fusionadas en la rama de la PR 1.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` solo tiene el README inicial.
@@ -158,6 +158,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-24 | Cursor | `cursor/wireless-pairing-code-81d8` | Paso 2 según la especificación de Lucía. Tras la revisión: `check_device` agrupa USB+Wi-Fi por `ro.serialno`; si se pierde la Wi-Fi después de Continuar se abre el modo sin cable; la copia conserva transporte y serial de hardware; la sesión guarda `connection.json`. README: `profiles/*/guides/en/` | Prueba con un móvil real. El código QR sigue fuera |
+| 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Revisión de Detri. No fusionar sin su OK. La variante clara de Grok no está hecha |
+| 2026-12-24 | Cursor | `cursor/wireless-pairing-code-81d8` | Paso 2 según la especificación de Lucía. Tras la revisión: `check_device` agrupa USB+Wi-Fi por `ro.serialno`; si se pierde la Wi-Fi después de Continuar se abre el modo sin cable; la copia conserva transporte y serial de hardware; la sesión guarda `connection.json`. README: `profiles/*/guides/en/` | Fusionada en la PR 31 |
 | 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial. Revisada y fusionada la PR 23 (con el OK de Detri) y, en la PR 24, refuerzo del paso 7: intocables y capas de recursos se quitan antes de repartir las apps en las dos listas (prueba `untouchable_is_never_offered_even_if_not_listed_as_system`) | Revisión de Detri; decidir si se hace perfil de Xiaomi |
-| 2026-12-22 | Claude | `claude/paso7-elegir-apps` | PR 23, a petición de Detri: el paso 7 ya no pide escribir el paquete. «Añadir más apps» tiene dos listas desplegables (usuario y sistema) con buscador; las prepara el núcleo (`user_apps` y `system_apps` en `NotifPlan`) con lo que hay ahora en el móvil y solo acepta lo que sale en ellas. Ahora se pueden añadir apps del sistema, menos los intocables. Decisión de Detri: en Novato, solo apps del usuario. Nombres de apps conocidas en `ui/src/state/appNames.ts` | Revisión de Detri y prueba en el Vivo. |
