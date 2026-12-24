@@ -495,6 +495,39 @@ pub fn apply_debloat(
     selection: &[String],
     progress: &mut dyn FnMut(&Progress),
 ) -> io::Result<ApplyOutcome> {
+    let mut unique = BTreeSet::new();
+    let requests: Vec<ChangeRequest> = selection
+        .iter()
+        .filter(|p| unique.insert(p.as_str()))
+        .map(|p| ChangeRequest {
+            package: p.clone(),
+            // Sin acción en el perfil, el verificador lo rechaza por sí mismo. El filtro de
+            // instalación de Vivo (paso 5) no está en ningún nivel y solo se congela.
+            action: policy_action(ctx.profile, p).map_or_else(
+                || {
+                    if ctx.profile.verifier_freeze(p).is_some() {
+                        Action::Disable
+                    } else {
+                        Action::Uninstall
+                    }
+                },
+                |(_, a)| a,
+            ),
+        })
+        .collect();
+    apply_debloat_requests(adb, ctx, journal, session, &requests, progress)
+}
+
+/// Como `apply_debloat`, con la acción ya decidida (la del historial al volver a aplicar
+/// tras una actualización). El verificador, el historial y el post-check son los mismos.
+pub fn apply_debloat_requests(
+    adb: &Adb,
+    ctx: &WriteContext,
+    journal: &mut Journal,
+    session: &str,
+    requests: &[ChangeRequest],
+    progress: &mut dyn FnMut(&Progress),
+) -> io::Result<ApplyOutcome> {
     let serial = ctx.current.serial.as_str();
 
     // 1. El móvil conectado es el de la copia, y nadie más.
@@ -522,24 +555,10 @@ pub fn apply_debloat(
 
     // 3. Verificador con la selección entera como plan.
     let mut unique = BTreeSet::new();
-    let requests: Vec<ChangeRequest> = selection
+    let requests: Vec<ChangeRequest> = requests
         .iter()
-        .filter(|p| unique.insert(p.as_str()))
-        .map(|p| ChangeRequest {
-            package: p.clone(),
-            // Sin acción en el perfil, el verificador lo rechaza por sí mismo. El filtro de
-            // instalación de Vivo (paso 5) no está en ningún nivel y solo se congela.
-            action: policy_action(ctx.profile, p).map_or_else(
-                || {
-                    if ctx.profile.verifier_freeze(p).is_some() {
-                        Action::Disable
-                    } else {
-                        Action::Uninstall
-                    }
-                },
-                |(_, a)| a,
-            ),
-        })
+        .filter(|r| unique.insert(r.package.as_str()))
+        .cloned()
         .collect();
     let checks: Vec<(&ChangeRequest, Result<(), Rejection>)> = requests
         .iter()

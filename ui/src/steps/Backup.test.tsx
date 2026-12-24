@@ -315,8 +315,24 @@ test("en móviles de solo lectura muestra el modo tester y copia una ficha sin n
   expect(copied).not.toContain("SECRETO-SERIAL-999");
 });
 
-test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece ir directo a Limpieza", async () => {
+const recheckBase: api.OtaRecheck = {
+  build_changed: null,
+  apps: [],
+  tweaks: [],
+  reboot: [],
+  unchecked: [],
+  alert: null,
+};
+
+async function openQuickBackup() {
   vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
+  vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
+  render(<Backup />);
+  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
+}
+
+test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece ir directo a Limpieza", async () => {
   vi.mocked(api.quickBackup).mockResolvedValue({
     summary: { ...summary, writes_allowed: true },
     diff: {
@@ -328,18 +344,24 @@ test("si la lectura rápida detecta actualización OTA o apps reactivadas ofrece
       enabled: ["com.vivo.appstore", "com.vivo.browser"],
     },
   });
-  vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
-  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
-  render(<Backup />);
-  fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
-  expect(await screen.findByText("Actualización del sistema detectada (OTA)")).toBeInTheDocument();
-  expect(screen.getByText("El sistema cambió de versión y se reactivaron 2 apps.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza tras OTA" }));
+  vi.mocked(api.otaRecheck).mockResolvedValue({
+    ...recheckBase,
+    build_changed: ["PD2602_A_17.0.1", "PD2602_A_17.0.2"],
+    apps: [
+      { id: 1, package: "com.vivo.appfilter", name: "Filtro de instalaciones", action: "disable" },
+      { id: 2, package: "com.vivo.browser", name: null, action: "uninstall" },
+    ],
+  });
+  await openQuickBackup();
+  expect(await screen.findByText("Actualización del sistema detectada")).toBeInTheDocument();
+  expect(screen.getAllByText("El sistema se ha actualizado: PD2602_A_17.0.1 → PD2602_A_17.0.2.").length).toBeGreaterThan(0);
+  expect(screen.getByText("Apps que han vuelto (2)")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /Filtro de instalaciones/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar en Limpieza" }));
   expect(useStore.getState().step).toBe("debloat");
 });
 
 test("si solo se reactivaron apps no dice que hubo una actualización del sistema", async () => {
-  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
   vi.mocked(api.quickBackup).mockResolvedValue({
     summary: { ...summary, writes_allowed: true },
     diff: {
@@ -351,14 +373,130 @@ test("si solo se reactivaron apps no dice que hubo una actualización del sistem
       enabled: ["com.vivo.appstore", "com.vivo.browser"],
     },
   });
+  vi.mocked(api.otaRecheck).mockResolvedValue({
+    ...recheckBase,
+    apps: [{ id: 1, package: "com.vivo.appstore", name: "App Store", action: "disable" }],
+  });
+  await openQuickBackup();
+  expect(await screen.findByText("Hay cambios de Globbie que se han deshecho")).toBeInTheDocument();
+  expect(screen.queryByText("Actualización del sistema detectada")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar en Limpieza" }));
+  expect(useStore.getState().step).toBe("debloat");
+});
+
+test("la tarjeta muestra ajustes, el grupo del reinicio y lo que no se pudo comprobar", async () => {
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: null,
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: [],
+    },
+  });
+  vi.mocked(api.otaRecheck).mockResolvedValue({
+    ...recheckBase,
+    tweaks: [
+      {
+        id: 9,
+        tweak: { kind: "setting", detail: { namespace: "global", key: "package_verifier_enable", value: "0" } },
+        label: "Ajuste global/package_verifier_enable = 0",
+        now: "1",
+        target: "0",
+      },
+    ],
+    reboot: [
+      {
+        id: 10,
+        tweak: { kind: "firewall" },
+        label: "Encender el cortafuegos de Android (cadena 3)",
+        now: "apagado",
+        target: "encendido",
+      },
+    ],
+    unchecked: [{ label: "com.example.x", reason: "tiempo agotado" }],
+  });
+  await openQuickBackup();
+  expect(await screen.findByText("Ajustes que han vuelto (1)")).toBeInTheDocument();
+  expect(screen.getByText("Ahora: 1 · Globbie lo dejó en: 0")).toBeInTheDocument();
+  expect(screen.getByText("Se deshace al reiniciar (1)")).toBeInTheDocument();
+  expect(screen.getByText("No se ha podido comprobar (1)")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /package_verifier_enable/ })).toBeChecked();
+});
+
+test("volver a aplicar lo seleccionado llama al PC y enseña el resumen", async () => {
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: ["A", "B"],
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: [],
+    },
+  });
+  vi.mocked(api.otaRecheck)
+    .mockResolvedValueOnce({
+      ...recheckBase,
+      build_changed: ["A", "B"],
+      apps: [{ id: 1, package: "com.vivo.appfilter", name: "Filtro", action: "disable" }],
+    })
+    .mockResolvedValueOnce({ ...recheckBase, build_changed: ["A", "B"] });
+  vi.mocked(api.applyOta).mockResolvedValue({
+    applied: ["Filtro"],
+    already: [],
+    failed: [],
+    on_phone: [],
+    batches: [2],
+    stopped: null,
+    last_postcheck: { problems: [] },
+  });
+  await openQuickBackup();
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" }));
+  expect(await screen.findByText("Vuelto a aplicar (1)")).toBeInTheDocument();
+  expect(screen.getByText("Ya estaba bien (0)")).toBeInTheDocument();
+  expect(screen.getByText("No se ha podido (0)")).toBeInTheDocument();
+  expect(api.applyOta).toHaveBeenCalledWith(["com.vivo.appfilter"], []);
+});
+
+test("con alerta roja la tarjeta no ofrece volver a aplicar", async () => {
+  vi.mocked(api.quickBackup).mockResolvedValue({
+    summary: { ...summary, writes_allowed: true },
+    diff: {
+      since: "2026-12-19T10:00:00Z",
+      build_changed: ["A", "B"],
+      installed: [],
+      removed: [],
+      disabled: [],
+      enabled: [],
+    },
+  });
+  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: 3 });
+  vi.mocked(api.otaRecheck).mockResolvedValue({
+    ...recheckBase,
+    build_changed: ["A", "B"],
+    apps: [{ id: 1, package: "com.vivo.appfilter", name: "Filtro", action: "disable" }],
+    alert: 3,
+  });
+  vi.mocked(api.previousBackup).mockResolvedValue({ captured_at: "2026-12-19T10:00:00Z" });
   vi.mocked(api.getProgress).mockResolvedValue({ steps: {} } as api.DeviceProgress);
-  vi.mocked(api.history).mockResolvedValue({ items: [], tweaks: [], skipped_lines: 0, alert: null });
   render(<Backup />);
   fireEvent.click(await screen.findByRole("button", { name: "Seguir con lectura rápida" }));
-  expect(await screen.findByText("Hay apps que se han vuelto a activar")).toBeInTheDocument();
-  expect(screen.queryByText(/OTA/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Revisar limpieza" }));
-  expect(useStore.getState().step).toBe("debloat");
+  expect(await screen.findByText("Hay una alerta roja sin resolver. Restaura antes de volver a aplicar nada.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
+  expect(api.applyOta).not.toHaveBeenCalled();
+});
+
+test("sin writes_allowed no se comprueba ni se ofrece volver a aplicar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue(summary);
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(api.otaRecheck).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
 });
 
 test("versión para testers: al terminar la copia pide exportar y enviar, sin Continuar", async () => {
@@ -372,4 +510,7 @@ test("versión para testers: al terminar la copia pide exportar y enviar, sin Co
   expect(screen.getByRole("button", { name: "Exportar para revisar" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copiar ficha para enviar" })).toBeInTheDocument();
   expect(screen.queryByText("Modo tester · Solo lectura")).not.toBeInTheDocument();
+  expect(api.otaRecheck).not.toHaveBeenCalled();
+  expect(api.applyOta).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
 });

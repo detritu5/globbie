@@ -64,6 +64,8 @@ pub fn run() {
             commands::capture_backup,
             commands::previous_backup,
             commands::quick_backup,
+            commands::ota_recheck_cmd,
+            commands::apply_ota_cmd,
             commands::phone_info,
             commands::export_session,
             commands::get_guide,

@@ -589,6 +589,51 @@ export interface InfoSection {
 
 export const previousBackup = () => invoke<PreviousBackup | null>("previous_backup");
 export const quickBackup = () => invoke<QuickBackup>("quick_backup");
+
+export interface ReturnedApp {
+  id: number;
+  package: string;
+  name: string | null;
+  action: Action;
+}
+
+export interface ReturnedTweak {
+  id: number;
+  tweak: Tweak;
+  label: string;
+  now: string;
+  target: string;
+}
+
+export interface UncheckedItem {
+  label: string;
+  reason: string;
+}
+
+export interface OtaRecheck {
+  build_changed: [string, string] | null;
+  apps: ReturnedApp[];
+  tweaks: ReturnedTweak[];
+  reboot: ReturnedTweak[];
+  unchecked: UncheckedItem[];
+  alert: number | null;
+}
+
+export interface OtaApplyOutcome {
+  applied: string[];
+  already: string[];
+  failed: [string, string][];
+  on_phone: string[];
+  batches: number[];
+  stopped: StopReason | null;
+  last_postcheck: PostCheck | null;
+}
+
+/** Solo lectura: qué cambios de Globbie ha deshecho la actualización. */
+export const otaRecheck = () => invoke<OtaRecheck>("ota_recheck_cmd");
+/** Vuelve a aplicar lo seleccionado; el PC pasa por el verificador. */
+export const applyOta = (packages: string[], tweakIds: number[]) =>
+  invoke<OtaApplyOutcome>("apply_ota_cmd", { packages, tweakIds });
 export const phoneInfo = () => invoke<InfoSection[]>("phone_info");
 export const exportSession = (dest: string) => invoke<void>("export_session", { dest });
 export const getGuide = (profileId: string, guideId: string) =>
