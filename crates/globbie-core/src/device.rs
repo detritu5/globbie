@@ -39,6 +39,30 @@ impl ConnectionState {
     pub fn gate_open(&self) -> bool {
         matches!(self, ConnectionState::Ready { .. })
     }
+
+    /// Con qué nombre se guarda este móvil en el PC (copias, historial, progreso, alertas): el
+    /// mismo por cable y por Wi-Fi. Por cable es el serial de adb. Por Wi-Fi ese serial es
+    /// `IP:puerto` y cambia en cada conexión, así que se usa `ro.serialno`; si no se pudo
+    /// leer, `None`: no se sabe qué móvil es y no se abre un historial con la dirección.
+    pub fn phone_serial(&self) -> Option<&str> {
+        match self {
+            ConnectionState::Ready {
+                serial,
+                transport: Transport::Usb,
+                ..
+            } => Some(serial),
+            ConnectionState::Ready {
+                hardware_serial, ..
+            } => hardware_serial.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// ¿El móvil listo es el que se guardó como `phone`?
+    pub fn is_phone(&self, phone: &str) -> bool {
+        self.phone_serial() == Some(phone)
+            || matches!(self, ConnectionState::Ready { hardware_serial: Some(hw), .. } if hw == phone)
+    }
 }
 
 pub fn connection_state(entries: &[DeviceEntry]) -> ConnectionState {
@@ -253,6 +277,34 @@ mod tests {
             }
         );
         assert!(state.gate_open());
+    }
+
+    #[test]
+    fn phone_serial_is_the_same_by_cable_and_by_wifi_on_any_port() {
+        let state = |serial: &str, transport, hw: Option<&str>| {
+            let hardware = hw
+                .map(|h| BTreeMap::from([(serial.to_string(), h.to_string())]))
+                .unwrap_or_default();
+            connection_state_identified(&[entry(serial, DeviceState::Device, transport)], &hardware)
+        };
+        let usb = state("R5CT9XK2QA", Transport::Usb, Some("R5CT9XK2QA"));
+        let wifi = state("192.168.1.20:41234", Transport::Tcp, Some("R5CT9XK2QA"));
+        let other_port = state("192.168.1.20:39999", Transport::Tcp, Some("R5CT9XK2QA"));
+        for s in [&usb, &wifi, &other_port] {
+            assert_eq!(s.phone_serial(), Some("R5CT9XK2QA"));
+            assert!(s.is_phone("R5CT9XK2QA"));
+        }
+        // La misma dirección con otro móvil detrás no es el mismo móvil.
+        let reused = state("192.168.1.20:41234", Transport::Tcp, Some("OTRO1234"));
+        assert!(!reused.is_phone("R5CT9XK2QA"));
+        // Sin `ro.serialno`: por cable basta el serial de adb; por Wi-Fi no se sabe cuál es.
+        assert_eq!(
+            state("ABC123", Transport::Usb, None).phone_serial(),
+            Some("ABC123")
+        );
+        let unknown = state("192.168.1.20:41234", Transport::Tcp, None);
+        assert_eq!(unknown.phone_serial(), None);
+        assert!(!unknown.is_phone("192.168.1.20:41234"));
     }
 
     #[test]

@@ -56,14 +56,14 @@ use globbie_core::toolchain::{
 };
 use globbie_core::tweaks::TweakOutcome;
 use globbie_core::wireless::{
-    connect_wireless, hardware_map, pair_and_connect, reconnect, ConnectRequest, PairRequest,
-    WirelessError,
+    connect_wireless, hardware_map, pair_and_connect, read_serialno, reconnect, ConnectRequest,
+    PairRequest, WirelessError,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
 
-use crate::state::{AppState, LastWireless};
+use crate::state::{AppState, LastWireless, SessionSlot};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateDto {
@@ -413,11 +413,8 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Connect);
         let state = current_state(&st)?;
-        if let ConnectionState::Ready {
-            serial, transport, ..
-        } = &state
-        {
-            st.ensure_session(serial)?;
+        if let ConnectionState::Ready { transport, .. } = &state {
+            st.ensure_session(&state)?;
             // La especificación pide guardar en la sesión que la conexión es inalámbrica.
             // Queda en `sessions/<serial>/<sesión>/connection.json`.
             save_connection_kind(&st, *transport);
@@ -465,11 +462,8 @@ pub async fn wireless_pair(
         match pair_and_connect(&adb, &req) {
             Ok(state) => {
                 remember_wireless(&st, &address, None);
-                if let ConnectionState::Ready {
-                    serial, transport, ..
-                } = &state
-                {
-                    st.ensure_session(serial)
+                if let ConnectionState::Ready { transport, .. } = &state {
+                    st.ensure_session(&state)
                         .map_err(|_| WirelessError::Unreachable)?;
                     save_connection_kind(&st, *transport);
                 }
@@ -509,11 +503,8 @@ pub async fn wireless_connect(
             .map(|s| s.pair_address.clone())
             .unwrap_or_else(|| address.clone());
         remember_wireless(&st, &pair, Some(address));
-        if let ConnectionState::Ready {
-            serial, transport, ..
-        } = &state
-        {
-            st.ensure_session(serial)
+        if let ConnectionState::Ready { transport, .. } = &state {
+            st.ensure_session(&state)
                 .map_err(|_| WirelessError::Unreachable)?;
             save_connection_kind(&st, *transport);
         }
@@ -541,11 +532,8 @@ pub async fn wireless_reconnect(
             })
         });
         let state = reconnect(&adb, address.as_deref())?;
-        if let ConnectionState::Ready {
-            serial, transport, ..
-        } = &state
-        {
-            st.ensure_session(serial)
+        if let ConnectionState::Ready { transport, .. } = &state {
+            st.ensure_session(&state)
                 .map_err(|_| WirelessError::Unreachable)?;
             save_connection_kind(&st, *transport);
         }
@@ -640,12 +628,13 @@ fn backup_blocking(
 ) -> Result<(SnapshotSummary, Option<SnapshotDiff>), String> {
     let st = app.state::<AppState>();
     st.runner.set_step(StepId::Backup);
-    let ConnectionState::Ready { serial, .. } = current_state(&st)? else {
+    let state = current_state(&st)?;
+    if !state.gate_open() {
         return Err(NOT_READY_ERROR.into());
-    };
-    let exe = st.adb_exe.lock().unwrap().clone().ok_or(NOT_READY_ERROR)?;
-    st.ensure_session(&serial)?;
-    let adb = Adb::new(&*st.runner, exe).with_serial(serial.clone());
+    }
+    st.ensure_session(&state)?;
+    let serial = phone_serial(&st)?;
+    let adb = adb_for(&st, &serial)?;
     let now = OffsetDateTime::now_utc();
     let emit_progress = |p: BackupProgress| {
         let _ = app.emit("backup-progress", p);
@@ -973,9 +962,35 @@ pub fn journal_for_writing(store: &SessionStore, serial: &str) -> Result<Journal
     Ok(journal)
 }
 
+/// adb apuntando al móvil guardado como `serial`, por la conexión que tenga ahora.
 fn adb_for<'a>(st: &'a AppState, serial: &str) -> Result<Adb<'a>, String> {
     let exe = st.adb_exe.lock().unwrap().clone().ok_or(NO_ADB_ERROR)?;
-    Ok(Adb::new(&*st.runner, exe).with_serial(serial.to_string()))
+    let target = {
+        let slot = st.session.lock().unwrap();
+        adb_target(&slot, serial)
+    };
+    let adb = Adb::new(&*st.runner, exe).with_serial(target.clone());
+    confirm_phone(&adb, &target, serial)?;
+    Ok(adb)
+}
+
+/// Serial de adb del móvil `serial`: el de la conexión de la sesión si es suya.
+fn adb_target(slot: &SessionSlot, serial: &str) -> String {
+    match &slot.adb_serial {
+        Some(adb) if slot.serial.as_deref() == Some(serial) => adb.clone(),
+        _ => serial.to_string(),
+    }
+}
+
+/// Una dirección Wi-Fi no dice qué móvil hay detrás: antes de usarla se confirma con
+/// `ro.serialno`. Por cable el serial de adb ya es el del móvil y no se pregunta nada.
+fn confirm_phone(adb: &Adb, target: &str, serial: &str) -> Result<(), String> {
+    if target == serial || read_serialno(adb, target).as_deref() == Some(serial) {
+        return Ok(());
+    }
+    Err(format!(
+        "{DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite."
+    ))
 }
 
 /// Lo que hace falta para limpiar: la copia de esta ejecución y la original, las dos del
@@ -2582,6 +2597,35 @@ mod tests {
             exe: PathBuf::from(path),
             source,
             version,
+        }
+    }
+
+    #[test]
+    fn wifi_address_only_serves_the_phone_it_belongs_to() {
+        let slot = SessionSlot {
+            serial: Some("R5CT9XK2QA".into()),
+            adb_serial: Some("192.168.1.20:41234".into()),
+            dir: None,
+        };
+        assert_eq!(adb_target(&slot, "R5CT9XK2QA"), "192.168.1.20:41234");
+        // Copia de otro móvil: nunca por la conexión de este.
+        assert_eq!(adb_target(&slot, "OTRO1234"), "OTRO1234");
+
+        let confirm = |found: Option<&str>| {
+            let r = globbie_core::runner::FakeRunner::new();
+            if let Some(f) = found {
+                r.on_ok(
+                    "adb -s 192.168.1.20:41234 shell getprop ro.serialno",
+                    &format!("{f}\n"),
+                );
+            }
+            let adb =
+                Adb::new(&r, PathBuf::from("adb")).with_serial(adb_target(&slot, "R5CT9XK2QA"));
+            confirm_phone(&adb, "192.168.1.20:41234", "R5CT9XK2QA")
+        };
+        assert_eq!(confirm(Some("R5CT9XK2QA")), Ok(()));
+        for bad in [Some("OTRO1234"), None] {
+            assert!(confirm(bad).unwrap_err().starts_with(DEVICE_LOST_PREFIX));
         }
     }
 

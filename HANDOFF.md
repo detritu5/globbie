@@ -4,7 +4,7 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Cursor, rama `cursor/grok-theme-7ec1` (tema Grok y reintento sin cable).
+- Última actualización: **24 dic 2026**, Claude, rama `claude/project-thread-qac89l` (identidad del móvil por Wi-Fi).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -19,20 +19,56 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 
 Qué documento abrir según la tarea: `AGENTS.md`, sección 1.
 
-## 2. Estado de ramas y PR (23 dic 2026)
+## 2. Estado de ramas y PR (24 dic 2026)
 
 Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
-| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
-| #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | Abierta; se fusiona con el OK de Detri en cuanto la CI esté en verde | Copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` y refuerzo del paso 7: los intocables nunca salen en las listas para añadir apps |
-| #32 | `cursor/grok-theme-7ec1` | rama de la PR 1 | Abierta, en borrador | Quinto tema oscuro Grok y `resumeWireless` se borra al volver a Conectar o al Continuar en el paso 2 |
+| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
 
-- Las PR 2 a 23 y la 31 están fusionadas en la rama de la PR 1.
+- Las PR 2 a 32 están fusionadas en la rama de la PR 1. La PR de `claude/project-thread-qac89l`
+  (arreglo de la conexión sin cable) incluye también este traspaso (PR 33).
+- Extremo comprobado de la rama de integración: `eb88753` (fusión de la PR 32, 24 dic 2026 a las
+  05:47 hora de Madrid). El siguiente trabajo parte de `claude/project-thread-iuc0cy` en
+  `eb88753`, o del extremo que compruebes si la rama ya avanzó.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
-- `main` solo tiene el README inicial.
+- `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
+  sin DeividT.
+- Este traspaso va en la rama `cursor/handoff-traspaso`, en una PR en borrador contra la rama de
+  integración. No cambia código de la aplicación.
+
+### Cómo empezar desde otro entorno
+
+Sigue la sección 4. En resumen:
+
+1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
+2. Lee este archivo y `AGENTS.md`.
+3. Parte de `claude/project-thread-iuc0cy` en `eb88753`, o del extremo actual si ya avanzó.
+   Si hubiera una PR del turno anterior aún sin fusionar, parte de **su rama**.
+4. Crea tu rama desde esa base. Claude usa la rama que le asigna su sesión; Antigravity usa
+   `antigravity/<tema>`.
+
+### Lote fusionado el 24 dic 2026
+
+Todo esto ya está en la rama de integración:
+
+- **PR 25:** licencia GNU GPL v3.0 y repositorio público (`LICENSE`, README y `AGENTS.md`).
+- **PR 26:** integridad de los APK de GitHub: tamaño anunciado y SHA-256 (`digest`). Sin huella
+  no se descarga ni se instala.
+- **PR 27:** texto `backup.intro`, en español e inglés: qué guarda la copia y qué no.
+- **PR 28:** caché de `releases/latest` de GitHub (6 horas, luego `If-None-Match`).
+- **PR 29:** «Comprobar tras actualizar» cruza el historial con el móvil y puede volver a
+  aplicar lo seleccionado pasando por el verificador.
+- **PR 30:** guías ilustradas en inglés (`profiles/*/guides/en/`); si falta una traducción, se
+  muestra el español.
+- **PR 31:** conexión inalámbrica del paso 2 con código de emparejamiento. El QR quedó fuera.
+- **PR 32:** quinto tema oscuro Grok y `resumeWireless` se olvida al volver a Conectar o al
+  Continuar en el paso 2. Fusionada a las 05:47 hora de Madrid (`eb88753`).
+
+La PR 24 (23 dic) también está fusionada: copia del Xiaomi de un tester y refuerzo de los
+intocables en el paso 7.
 
 ### Hitos
 
@@ -72,9 +108,12 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
    lo manda a mano (artefacto `Globbie-testers-instalador`, caduca a los 90 días) con
    `docs/pruebas/guia-testers.md`; nada de Drive ni repos públicos. Detri lo probó con su Vivo y ya
    llegan copias de testers: se apuntan en `docs/pruebas/copias-testers.md`.
-2. **Pruebas de Detri con móviles reales:** PR 10 a 16 y 23 en el Vivo (hito 3 ya probado el 21 dic);
+2. **Pruebas de Detri con móviles reales:** PR 10 a 15 en el Vivo (hito 3 ya probado el 21 dic);
    PR 4 (Ajustes); cambios del 16-18 dic. Sin verificar en el móvil: el formato de `cmd connectivity get-package-networking-enabled`,
    el de `cmd appops get` en OriginOS 7 y si `am start` devuelve código distinto de 0.
+   Falta probar la conexión inalámbrica (PR 31) con un móvil real.
+   DeividT dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
+   no vuelven a esta lista.
 3. **Con copias de testers de Honor u OPPO chinos:** confirmar `models` y `rom_pattern`, si guardan los 3
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
    permitir escrituras. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
@@ -83,8 +122,19 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y, al exportar, ocultar
    también las clases Java de las trazas de `logcat -d -b crash` de las apps renombradas (delatan qué
    app es; visto en la copia del Xiaomi).
-5. Licencia: GNU GPL v3.0 (el repositorio es público). Sin decidir: la siguiente marca (Xiaomi/HyperOS
-   o realme).
+5. Sin decidir: la siguiente marca (Xiaomi/HyperOS o realme). La licencia ya es GNU GPL v3.0 y el
+   repositorio es público (PR 25).
+6. **No bloquean**, para más adelante:
+   - Fondo de los campos del tema Grok: la especificación pide `#0f0f0f`. En el código, los campos de la
+     conexión inalámbrica usan `--bg` (`#0a0a0a`) y el buscador usa `--surface` (`#141414`).
+     `#0f0f0f` es hoy `--surface-2` y el fondo de la barra lateral.
+   - Huecos menores de «Comprobar tras actualizar»: las apps que hay que desinstalar en el móvil
+     no tienen botón propio (solo el aviso «Hay que desinstalarla en el móvil») y, si
+     `otaRecheck` falla entero, la interfaz sigue con el resumen de la copia y no avisa.
+   - Probar la conexión inalámbrica con un móvil real: conectar por cable, pasar a Wi-Fi y ver que
+     el historial y la copia son los mismos. El emparejamiento por QR quedó fuera del
+     alcance. La variante clara del tema Grok no se hace salvo que Detri la pida.
+7. **No fusionar a `main` ni publicar nada** sin que DeividT lo pida.
 
 ## 4. Protocolo de turnos
 
@@ -158,6 +208,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Revisión de Detri. No fusionar sin su OK. La variante clara de Grok no está hecha |
-| 2026-12-24 | Cursor | `cursor/wireless-pairing-code-81d8` | Paso 2 según la especificación de Lucía. Tras la revisión: `check_device` agrupa USB+Wi-Fi por `ro.serialno`; si se pierde la Wi-Fi después de Continuar se abre el modo sin cable; la copia conserva transporte y serial de hardware; la sesión guarda `connection.json`. README: `profiles/*/guides/en/` | Fusionada en la PR 31 |
-| 2026-12-23 | Claude | `claude/project-thread-g0pq75` | Revisada la segunda copia de un tester (Xiaomi 18 Pro Max `2611FPNFAG`, HyperOS 4 europea): limpia, solo lecturas y «sin perfil», como debe. Apuntado en `docs/pruebas/copias-testers.md` lo útil para un perfil HyperOS; PR 22 pasada al historial. Revisada y fusionada la PR 23 (con el OK de Detri) y, en la PR 24, refuerzo del paso 7: intocables y capas de recursos se quitan antes de repartir las apps en las dos listas (prueba `untouchable_is_never_offered_even_if_not_listed_as_system`) | Revisión de Detri; decidir si se hace perfil de Xiaomi |
+| 2026-12-24 | Claude | `claude/project-thread-qac89l` | El móvil se guarda con el mismo nombre por cable y por Wi-Fi (`ConnectionState::phone_serial`: serial de adb por cable, `ro.serialno` por Wi-Fi). Antes, por Wi-Fi se usaba `IP:puerto` y el historial, la copia original y la alerta roja no aparecían. `SessionSlot.adb_serial` guarda la conexión actual; `adb_for` confirma `ro.serialno` antes de usar una dirección Wi-Fi | Probar con un móvil real |
+| 2026-12-24 | Cursor | `cursor/handoff-traspaso` | Traspaso al día: solo la PR 1 abierta; rama de integración en `eb88753`; PR 24 a 32 al historial; lote del 24 dic resumido; pendientes que no bloquean anotados. Sin cambios de código | Revisión de DeividT. No fusionar a `main` ni publicar nada sin él |
+| 2026-12-24 | Cursor | `cursor/grok-theme-7ec1` | Quinto tema oscuro Grok (Ajustes, detrás de Recreativa). `backToConnect` y Continuar del paso 2 olvidan `resumeWireless`; si se pierde la Wi-Fi se vuelve a Conectar y después se marca el reintento | Fusionada en la PR 32 (`eb88753`). Queda el fondo de los campos (`#0f0f0f`). La variante clara de Grok no se hace salvo que Detri la pida |

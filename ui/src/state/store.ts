@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type {
   CommandRecord,
+  ConnectionState,
   DeviceProgress,
   Edition,
   Level,
@@ -45,6 +46,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 /** Pasos que se pueden dar por hechos y reanudar: del 4 al 8. */
 const RESUMABLE: StepId[] = ["install_apps", "installer_bypass", "debloat", "notifications", "phone_settings"];
+
+/** Nombre con el que el PC guarda el móvil: por Wi-Fi `serial` es `IP:puerto` y cambia. */
+export function phoneSerial(s: Extract<ConnectionState, { kind: "ready" }>): string {
+  return s.transport === "tcp" ? (s.hardware_serial ?? s.serial) : s.serial;
+}
 
 export type DeviceInfo = (SnapshotSummary | { serial: string; model: string }) & {
   hardwareSerial?: string | null;

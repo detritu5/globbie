@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use globbie_core::device::ConnectionState;
 use globbie_core::http::ReqwestHttp;
 use globbie_core::install_apps::InstallResult;
 use globbie_core::profiles::Profile;
@@ -15,10 +16,14 @@ use globbie_core::toolchain::SdkIndex;
 use tauri::{AppHandle, Emitter};
 use time::OffsetDateTime;
 
-/// Sesión abierta y el serial al que pertenece (`None` = sesión del PC, `sessions/_pc`).
+/// Sesión abierta y el móvil al que pertenece (`None` = sesión del PC, `sessions/_pc`).
 #[derive(Default)]
 pub struct SessionSlot {
+    /// Nombre con el que se guarda el móvil (`ConnectionState::phone_serial`): el mismo por
+    /// cable y por Wi-Fi.
     pub serial: Option<String>,
+    /// Serial con el que adb llega ahora a ese móvil: por Wi-Fi es `IP:puerto` y cambia.
+    pub adb_serial: Option<String>,
     pub dir: Option<SessionDir>,
 }
 
@@ -78,10 +83,23 @@ pub struct LastWireless {
     pub connect_address: Option<String>,
 }
 
+/// Por Wi-Fi no se pudo leer `ro.serialno`: sin él no se sabe de qué móvil es el historial.
+const UNKNOWN_PHONE_ERROR: &str =
+    "El móvil está conectado sin cable, pero no se ha podido leer cuál es. Conéctalo con el cable.";
+
 impl AppState {
-    /// Abre la sesión del móvil `serial` si la abierta no es la suya.
-    pub fn ensure_session(&self, serial: &str) -> Result<(), String> {
+    /// Abre la sesión del móvil conectado si la abierta no es la suya y anota por dónde se llega
+    /// a él. Pasar de cable a Wi-Fi (o cambiar de puerto) sigue en la misma sesión.
+    pub fn ensure_session(&self, state: &ConnectionState) -> Result<(), String> {
+        let ConnectionState::Ready {
+            serial: adb_serial, ..
+        } = state
+        else {
+            return Ok(());
+        };
+        let serial = state.phone_serial().ok_or(UNKNOWN_PHONE_ERROR)?;
         let mut slot = self.session.lock().unwrap();
+        slot.adb_serial = Some(adb_serial.clone());
         if slot.serial.as_deref() == Some(serial) && slot.dir.is_some() {
             return Ok(());
         }
@@ -97,6 +115,7 @@ impl AppState {
         }
         *slot = SessionSlot {
             serial: Some(serial.to_string()),
+            adb_serial: Some(adb_serial.clone()),
             dir: Some(dir),
         };
         Ok(())
@@ -126,6 +145,8 @@ impl CommandSink for TauriSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use globbie_core::adb::Transport;
+    use globbie_core::journal::Journal;
 
     #[test]
     fn without_any_session_the_pc_session_is_opened() {
@@ -159,9 +180,105 @@ mod tests {
         let expected = phone.path.clone();
         let mut slot = SessionSlot {
             serial: Some("R5CT123".into()),
+            adb_serial: Some("R5CT123".into()),
             dir: Some(phone),
         };
         let dir = slot.dir_or_pc(&store, OffsetDateTime::now_utc()).unwrap();
         assert_eq!(dir.path, expected);
+    }
+
+    struct NoSink;
+    impl CommandSink for NoSink {
+        fn record(&self, _: &CommandRecord) {}
+    }
+
+    fn app_state(root: PathBuf) -> AppState {
+        AppState {
+            store: Arc::new(SessionStore::new(root.clone())),
+            profiles: Vec::new(),
+            profiles_dir: root.clone(),
+            http: ReqwestHttp::new(),
+            runner: Arc::new(LoggingRunner::new(RealRunner, Arc::new(NoSink))),
+            adb_exe: Mutex::new(None),
+            sdk_index: Mutex::new(None),
+            session: Default::default(),
+            data_root: root,
+            snapshot: Mutex::new(None),
+            last_postcheck: Mutex::new(None),
+            phone_baseline: Mutex::new(None),
+            write_lock: Mutex::new(()),
+            last_installs: Mutex::new(Default::default()),
+            progress_lock: Mutex::new(()),
+            last_wireless: Mutex::new(None),
+        }
+    }
+
+    fn ready(serial: &str, transport: Transport, hw: Option<&str>) -> ConnectionState {
+        ConnectionState::Ready {
+            serial: serial.into(),
+            model: None,
+            transport,
+            hardware_serial: hw.map(str::to_string),
+            also_wireless: false,
+        }
+    }
+
+    fn slot(st: &AppState) -> (Option<String>, Option<String>, Option<PathBuf>) {
+        let s = st.session.lock().unwrap();
+        (
+            s.serial.clone(),
+            s.adb_serial.clone(),
+            s.dir.as_ref().map(|d| d.path.clone()),
+        )
+    }
+
+    #[test]
+    fn cable_wifi_and_a_new_port_share_session_and_history() {
+        const HW: &str = "R5CT9XK2QA";
+        let tmp = tempfile::tempdir().unwrap();
+        let st = app_state(tmp.path().to_path_buf());
+        st.ensure_session(&ready(HW, Transport::Usb, Some(HW)))
+            .unwrap();
+        *st.phone_baseline.lock().unwrap() = Some("base".into());
+        let (_, _, dir) = slot(&st);
+        for address in ["192.168.1.20:41234", "192.168.1.20:39999"] {
+            st.ensure_session(&ready(address, Transport::Tcp, Some(HW)))
+                .unwrap();
+            assert_eq!(
+                slot(&st),
+                (Some(HW.into()), Some(address.into()), dir.clone())
+            );
+        }
+        // No se ha tratado como otro móvil: sigue lo que se sabía de él.
+        assert_eq!(st.phone_baseline.lock().unwrap().as_deref(), Some("base"));
+
+        // Al abrir la app otra vez y entrar solo por Wi-Fi, el historial es el mismo archivo.
+        let again = app_state(tmp.path().to_path_buf());
+        again
+            .ensure_session(&ready("192.168.1.20:40001", Transport::Tcp, Some(HW)))
+            .unwrap();
+        let phone = slot(&again).0.unwrap();
+        assert_eq!(again.store.journal_path(&phone), st.store.journal_path(HW));
+        assert!(Journal::open(&again.store, &phone).is_ok());
+
+        // Otro móvil en la misma dirección sí es otro: se olvida lo del anterior.
+        st.ensure_session(&ready(
+            "192.168.1.20:39999",
+            Transport::Tcp,
+            Some("OTRO1234"),
+        ))
+        .unwrap();
+        assert_eq!(slot(&st).0.as_deref(), Some("OTRO1234"));
+        assert!(st.phone_baseline.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn wifi_phone_that_cannot_be_identified_opens_no_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let st = app_state(tmp.path().to_path_buf());
+        assert!(st
+            .ensure_session(&ready("192.168.1.20:41234", Transport::Tcp, None))
+            .is_err());
+        assert_eq!(slot(&st), (None, None, None));
     }
 }

@@ -15,7 +15,7 @@ import History from "./history/History";
 import { setLanguage, systemLanguage, t } from "./i18n/t";
 import Settings, { TEXT_SCALE } from "./settings/Settings";
 import { detail } from "./state/errors";
-import { DEFAULT_PREFERENCES, useStore } from "./state/store";
+import { DEFAULT_PREFERENCES, phoneSerial, useStore } from "./state/store";
 // Letras de los temas y de «Lectura fácil» (solo latín: español e inglés).
 import "@fontsource/rubik/latin-400.css";
 import "@fontsource/rubik/latin-500.css";
@@ -117,7 +117,7 @@ export default function App() {
           !!current &&
           "hardwareSerial" in current &&
           current.hardwareSerial === conn.hardware_serial;
-        if (conn?.kind === "ready" && conn.serial !== activeSerial && !sameHardware) {
+        if (conn?.kind === "ready" && phoneSerial(conn) !== activeSerial && !sameHardware) {
           useStore.getState().backToConnect();
           useStore.getState().setError(t("device.swapped", { model: conn.model ?? conn.serial }));
         } else if (
