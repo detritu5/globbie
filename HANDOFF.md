@@ -27,7 +27,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main`** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3 y los cambios del 16 al 18 dic |
 | #24 | `claude/project-thread-g0pq75` | rama de la PR 1 | Abierta; se fusiona con el OK de Detri en cuanto la CI esté en verde | Copia del Xiaomi 18 Pro Max de un tester en `docs/pruebas/copias-testers.md` y refuerzo del paso 7: los intocables nunca salen en las listas para añadir apps |
-| (nueva) | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | Abierta; CI pendiente | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR). El mismo móvil por USB y Wi-Fi se reconoce por `ro.serialno`. README: ruta `profiles/*/guides/en/` |
+| #31 | `cursor/wireless-pairing-code-81d8` | rama de la PR 1 | Abierta; CI pendiente | Paso 2: «Conectar sin cable» con código de emparejamiento (sin QR). El mismo móvil por USB y Wi-Fi se reconoce por `ro.serialno`. README: ruta `profiles/*/guides/en/` |
 
 - Las PR 2 a 23 están fusionadas en la rama de la PR 1.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
