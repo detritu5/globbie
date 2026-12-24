@@ -224,6 +224,12 @@ test("código incorrecto, tiempo agotado e inalcanzable dan su mensaje", async (
   fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
   await tick();
   expect(screen.getByRole("alert")).toHaveTextContent(/No llego al móvil/);
+
+  vi.mocked(api.wirelessPair).mockRejectedValueOnce({ kind: "unknown_phone" });
+  fill();
+  fireEvent.click(screen.getByRole("button", { name: "Emparejar y conectar" }));
+  await tick();
+  expect(screen.getByRole("alert")).toHaveTextContent(/no he podido saber cuál es.*con el cable/);
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
 });
 

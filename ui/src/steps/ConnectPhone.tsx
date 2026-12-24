@@ -60,6 +60,7 @@ function wirelessMessage(e: unknown): string {
     if (kind === "bad_code" || kind === "invalid_code") return t("wireless.bad_code");
     if (kind === "timeout") return t("wireless.timeout");
     if (kind === "paired_not_connected") return t("wireless.paired_not_connected");
+    if (kind === "unknown_phone") return t("wireless.unknown_phone");
     return t("wireless.unreachable");
   }
   if (typeof e === "string") {
@@ -244,6 +245,8 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
         rememberDevice(s);
       }
     } catch (e) {
+      const kind = e && typeof e === "object" && "kind" in e ? (e as WirelessError).kind : undefined;
+      if (kind === "paired_not_connected") setNeedConnectAddress(true);
       setFormError(wirelessMessage(e));
     } finally {
       setBusy(null);

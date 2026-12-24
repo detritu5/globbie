@@ -204,6 +204,8 @@ static EMAIL: LazyLock<Regex> =
 /// IMEI (15), IMSI (15), ICCID (19-20)...
 static LONG_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"\b\d{14,20}\b"));
 static PHONE: LazyLock<Regex> = LazyLock::new(|| re(r"\+\d{8,15}\b"));
+/// Dirección de la red de casa: la del emparejamiento y las que anuncia mDNS.
+static IP_PORT: LazyLock<Regex> = LazyLock::new(|| re(r"\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b"));
 static APP_PATH: LazyLock<Regex> =
     LazyLock::new(|| re(r"/data/app/~~[^/\s]+/([A-Za-z0-9_.]+)-[^/\s]+/"));
 static RENAMED_COMPONENT: LazyLock<Regex> =
@@ -520,6 +522,7 @@ impl Redactor {
                 t = t.replace(real.as_str(), fake);
             }
         }
+        t = IP_PORT.replace_all(&t, "IP-OCULTA").into_owned();
         t = MAC.replace_all(&t, "${1}02:00:00:00:00:00").into_owned();
         t = EMAIL.replace_all(&t, "correo@oculto").into_owned();
         t = LONG_NUMBER.replace_all(&t, HIDDEN).into_owned();
@@ -701,7 +704,7 @@ fn readme(stats: &RedactStats) -> String {
     format!(
         "Este zip lo ha preparado Globbie {} sin datos personales.\n\
          \n\
-         - El número de serie, el IMEI, las direcciones MAC y otros identificadores del móvil\n  \
+         - El número de serie, el IMEI, las direcciones MAC e IP y otros identificadores del móvil\n  \
            se han quitado o cambiado por SERIAL-OCULTO-N y {HIDDEN}.\n\
          - De getprop solo quedan las propiedades de marca, modelo, compilación, ROM y arranque.\n\
          - De los ajustes del móvil se ven los números, los del instalador y los del teclado;\n  \
@@ -1209,6 +1212,15 @@ mod tests {
         let facts = PhoneFacts::from_session(&s.path);
         let red = Redactor::new(&names(), &facts);
         assert!(!red.text("adb-R5CT9XK2QA-AbCdEf").contains("R5CT9XK2QA"));
+        // El puerto de emparejar no es el de `-s`: su dirección también se quita.
+        assert_eq!(
+            red.text("Successfully paired to 192.168.1.20:37123 [guid=x]"),
+            "Successfully paired to IP-OCULTA [guid=x]"
+        );
+        assert_eq!(
+            red.text("OS4.0.7.0.XEOEUXM 4.0.7.0:user"),
+            "OS4.0.7.0.XEOEUXM 4.0.7.0:user"
+        );
     }
 
     #[test]

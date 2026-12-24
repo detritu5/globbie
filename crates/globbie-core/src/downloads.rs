@@ -44,6 +44,11 @@ pub enum DownloadError {
         expected: u64,
         actual: u64,
     },
+    /// Se cortó la descarga al pasar del tamaño anunciado.
+    TooLarge {
+        name: String,
+        expected: u64,
+    },
     DigestMismatch(String),
     MissingDigest(String),
     UnexpectedDigest(String),
@@ -73,6 +78,9 @@ impl DownloadError {
                 actual,
             } => format!(
                 "El archivo «{name}» no tiene el tamaño que anunció GitHub ({actual} bytes en lugar de {expected}); no se instala."
+            ),
+            Self::TooLarge { name, expected } => format!(
+                "El archivo «{name}» pesa más de lo que anunció GitHub ({expected} bytes); no se instala."
             ),
             Self::DigestMismatch(name) => format!(
                 "El archivo «{name}» no coincide con la huella SHA-256 que publicó GitHub; no se instala."
@@ -463,9 +471,20 @@ pub fn fetch_app(
             continue;
         }
         let part = dest.with_extension("part");
-        if let Err(e) = http.download(&asset.url, &part, progress) {
+        if let Err(e) = http.download(&asset.url, &part, Some(asset.size), progress) {
+            let err = match e {
+                // Lo ya descargado dice si era una página de error en lugar de un APK.
+                HttpError::TooLarge(_) => match verify_apk(&part, &asset) {
+                    Err(e @ DownloadError::NotAnApk(_)) => e,
+                    _ => DownloadError::TooLarge {
+                        name: asset.name.clone(),
+                        expected: asset.size,
+                    },
+                },
+                e => map_http(e),
+            };
             let _ = std::fs::remove_file(&part);
-            return Err(map_http(e));
+            return Err(err);
         }
         if let Err(e) = verify_apk(&part, &asset) {
             let _ = std::fs::remove_file(&part);
@@ -701,6 +720,25 @@ mod tests {
                 name: "a.apk".into(),
                 expected: 150 * 1024 + 1,
                 actual: 150 * 1024,
+            })
+        );
+        assert!(!cached_apk(dir.path(), "a.apk").exists());
+        assert!(!dir.path().join("app").join("v1").join("a.part").exists());
+    }
+
+    #[test]
+    fn bigger_than_announced_is_cut_and_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = apk_bytes();
+        let body = release_json_with("v1", &["a.apk"], &bytes, Some(&sha256_digest(&bytes)));
+        let mut bigger = bytes.clone();
+        bigger.extend_from_slice(&[0; 4096]);
+        let h = FakeHttp::new().text(API, &body).bytes(&dl("a.apk"), bigger);
+        assert_eq!(
+            fetch(&h, dir.path()),
+            Err(DownloadError::TooLarge {
+                name: "a.apk".into(),
+                expected: bytes.len() as u64,
             })
         );
         assert!(!cached_apk(dir.path(), "a.apk").exists());

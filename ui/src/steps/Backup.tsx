@@ -114,8 +114,8 @@ function appActionLabel(action: Action): string {
   return t("ota.app_was_uninstalled");
 }
 
-function offersOtaCard(ota: OtaRecheck | undefined): ota is OtaRecheck {
-  return !!ota && (ota.build_changed !== null || ota.apps.length > 0 || ota.tweaks.length > 0);
+function offersOtaCard(ota: OtaRecheck): boolean {
+  return ota.build_changed !== null || ota.apps.length > 0 || ota.tweaks.length > 0;
 }
 
 function DiffView({ diff }: { diff: SnapshotDiff }) {
@@ -260,10 +260,13 @@ export default function Backup() {
       if (isAlertStop(applied.stopped))
         useStore.getState().raiseStop(applied.stopped, applied.batches.at(-1));
       let ota = current.ota;
-      try {
-        ota = await otaRecheck();
-      } catch {
-        // El resumen de aplicar ya dice qué pasó.
+      // Con alerta roja se para todo: ni siquiera se vuelve a leer el móvil.
+      if (!isAlertStop(applied.stopped)) {
+        try {
+          ota = await otaRecheck();
+        } catch {
+          // El resumen de aplicar ya dice qué pasó.
+        }
       }
       setPhase({ ...current, applying: false, applied, ota });
     } catch (e) {
@@ -408,7 +411,7 @@ export default function Backup() {
             </dd>
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
-          {phase.summary.writes_allowed && !testers && offersOtaCard(phase.ota) && (
+          {phase.summary.writes_allowed && !testers && phase.ota && (offersOtaCard(phase.ota) || phase.applied) && (
             <OtaCard
               ota={phase.ota}
               summary={phase.summary}
@@ -519,7 +522,13 @@ function OtaCard({
   onToggleTweak: (id: number) => void;
   onApply: () => void;
 }) {
-  const canApply = (ota.apps.length > 0 || ota.tweaks.length > 0) && !alerted && !applied;
+  const nothingLeft = ota.apps.length === 0 && ota.tweaks.length === 0;
+  const title = ota.build_changed
+    ? "backup.ota_title"
+    : applied && nothingLeft
+      ? "ota.title_reapplied"
+      : "ota.title_undone";
+  const canApply = !nothingLeft && !alerted && !applied;
   const goDebloat = () => {
     const st = useStore.getState();
     st.continueAfterBackup(summary);
@@ -528,11 +537,11 @@ function OtaCard({
   };
   return (
     <section className="tier-card ota-card">
-      <h3>{t(ota.build_changed ? "backup.ota_title" : "ota.title_undone")}</h3>
+      <h3>{t(title)}</h3>
       {ota.build_changed && (
         <p>{t("ota.build", { before: ota.build_changed[0], now: ota.build_changed[1] })}</p>
       )}
-      {ota.build_changed && ota.apps.length === 0 && ota.tweaks.length === 0 && (
+      {ota.build_changed && nothingLeft && (
         <p>{t("ota.nothing_returned")}</p>
       )}
       {ota.apps.length > 0 && (
@@ -608,7 +617,7 @@ function OtaCard({
           </ul>
         </div>
       )}
-      {alerted && (ota.apps.length > 0 || ota.tweaks.length > 0) && <p role="alert">{t("ota.blocked_alert")}</p>}
+      {alerted && !nothingLeft && <p role="alert">{t("ota.blocked_alert")}</p>}
       {applied && (
         <div role="status">
           <p>{t("ota.result_applied", { n: applied.applied.length })}</p>
