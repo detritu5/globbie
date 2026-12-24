@@ -32,6 +32,7 @@ import { t } from "../i18n/t";
 import { detail } from "../state/errors";
 import { lostMessage, runRestore } from "../state/restore";
 import { isAlertStop, useStore } from "../state/store";
+import PhoneUninstall, { type PhoneApp } from "./PhoneUninstall";
 
 type Phase =
   | { kind: "idle" }
@@ -43,6 +44,11 @@ type Phase =
       progress?: DeviceProgress;
       diff?: SnapshotDiff;
       ota?: OtaRecheck;
+      /** «Comprobar tras actualizar» no se pudo hacer (o repetir): se avisa y se puede repetir. */
+      otaError?: string;
+      checking?: boolean;
+      /** Las que hay que desinstalar en el móvil, fijas: la tanda no cambia al volver a leer. */
+      phoneApps?: PhoneApp[];
       applying?: boolean;
       applied?: OtaApplyOutcome;
     }
@@ -114,6 +120,12 @@ function appActionLabel(action: Action): string {
   return t("ota.app_was_uninstalled");
 }
 
+const onPhone = (a: OtaRecheck["apps"][number]) => a.action === "uninstall_on_phone";
+
+function phoneAppsOf(ota: OtaRecheck): PhoneApp[] {
+  return ota.apps.filter(onPhone).map((a) => ({ package: a.package, name: a.name ?? a.package }));
+}
+
 function offersOtaCard(ota: OtaRecheck): boolean {
   return ota.build_changed !== null || ota.apps.length > 0 || ota.tweaks.length > 0;
 }
@@ -150,6 +162,10 @@ export default function Backup() {
   const [selectedTweaks, setSelectedTweaks] = useState<Set<number>>(new Set());
   const [restore, setRestore] = useState<Restore>({ kind: "idle" });
   const lastStop = useStore((s) => s.lastStop);
+  /** Desinstalando en el móvil (o se perdió a medias): no se sale del paso ni se aplica nada más. */
+  const [phoneRunning, setPhoneRunning] = useState(false);
+  /** Las que ya se han desinstalado en el móvil desde esta pantalla. */
+  const [phoneGone, setPhoneGone] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -166,10 +182,40 @@ export default function Backup() {
     };
   }, []);
 
+  /** Primera comprobación que sale bien: deja marcado todo lo que se puede volver a aplicar. */
+  const firstRecheck = async (): Promise<{ ota?: OtaRecheck; otaError?: string; phoneApps?: PhoneApp[] }> => {
+    try {
+      const ota = await otaRecheck();
+      setSelectedApps(new Set(ota.apps.filter((a) => !onPhone(a)).map((a) => a.package)));
+      setSelectedTweaks(new Set(ota.tweaks.map((tw) => tw.id)));
+      return { ota, phoneApps: phoneAppsOf(ota) };
+    } catch (e) {
+      // La copia vale igual: se sigue con su resumen y se avisa.
+      return { otaError: detail(e) };
+    }
+  };
+
+  /** «Comprobar otra vez» del aviso (solo lecturas). */
+  const retryRecheck = async (current: Extract<Phase, { kind: "done" }>) => {
+    if (current.checking || current.applying) return;
+    setPhase({ ...current, checking: true });
+    if (!current.ota) {
+      setPhase({ ...current, otaError: undefined, ...(await firstRecheck()) });
+      return;
+    }
+    try {
+      setPhase({ ...current, ota: await otaRecheck(), otaError: undefined });
+    } catch (e) {
+      setPhase({ ...current, otaError: detail(e) });
+    }
+  };
+
   const start = async (quick = false) => {
     setPhase({ kind: "working" });
     setExportedTo(undefined);
     setCopyState("idle");
+    setPhoneRunning(false);
+    setPhoneGone(new Set());
     let unlisten: (() => void) | undefined;
     try {
       unlisten = await onBackupProgress((p) =>
@@ -214,17 +260,8 @@ export default function Backup() {
       } catch {
         // El PC lo comprueba en cada orden que escribe.
       }
-      let ota: OtaRecheck | undefined;
-      if (summary.writes_allowed && !testers) {
-        try {
-          ota = await otaRecheck();
-          setSelectedApps(new Set(ota.apps.map((a) => a.package)));
-          setSelectedTweaks(new Set(ota.tweaks.map((tw) => tw.id)));
-        } catch {
-          // Sin comprobación se sigue con el resumen de la copia.
-        }
-      }
-      setPhase({ kind: "done", summary, progress, diff, ota });
+      const checked = summary.writes_allowed && !testers ? await firstRecheck() : {};
+      setPhase({ kind: "done", summary, progress, diff, ...checked });
     } catch (e) {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
@@ -253,22 +290,24 @@ export default function Backup() {
   };
 
   const applySelected = async (current: Extract<Phase, { kind: "done" }>) => {
-    if (!current.ota || current.applying) return;
+    if (!current.ota || current.applying || current.checking || phoneRunning) return;
     setPhase({ ...current, applying: true });
     try {
       const applied = await applyOta([...selectedApps], [...selectedTweaks]);
       if (isAlertStop(applied.stopped))
         useStore.getState().raiseStop(applied.stopped, applied.batches.at(-1));
       let ota = current.ota;
+      let otaError: string | undefined;
       // Con alerta roja se para todo: ni siquiera se vuelve a leer el móvil.
       if (!isAlertStop(applied.stopped)) {
         try {
           ota = await otaRecheck();
-        } catch {
-          // El resumen de aplicar ya dice qué pasó.
+        } catch (e) {
+          // El resumen de aplicar ya dice qué pasó, pero la lista de arriba es la de antes.
+          otaError = detail(e);
         }
       }
-      setPhase({ ...current, applying: false, applied, ota });
+      setPhase({ ...current, applying: false, applied, ota, otaError });
     } catch (e) {
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost" });
@@ -411,6 +450,15 @@ export default function Backup() {
             </dd>
           </dl>
           {phase.diff && <DiffView diff={phase.diff} />}
+          {phase.otaError !== undefined && !lostMessage(phase.applied?.stopped ?? null, "lost") && (
+            <OtaCheckFailed
+              error={phase.otaError}
+              showDetail={level !== "novato"}
+              checking={!!phase.checking}
+              canRetry={lastStop === null && !phoneRunning}
+              onRetry={() => void retryRecheck(phase)}
+            />
+          )}
           {phase.summary.writes_allowed && !testers && phase.ota && (offersOtaCard(phase.ota) || phase.applied) && (
             <OtaCard
               ota={phase.ota}
@@ -418,7 +466,9 @@ export default function Backup() {
               progress={phase.progress}
               selectedApps={selectedApps}
               selectedTweaks={selectedTweaks}
-              applying={!!phase.applying}
+              busy={!!phase.applying || !!phase.checking || phoneRunning}
+              phoneRunning={phoneRunning}
+              phoneGone={phoneGone}
               applied={phase.applied}
               alerted={lastStop !== null || phase.ota.alert !== null}
               onToggleApp={(pkg) =>
@@ -438,6 +488,16 @@ export default function Backup() {
                 })
               }
               onApply={() => void applySelected(phase)}
+            />
+          )}
+          {phase.ota && phase.ota.alert === null && !!phase.phoneApps?.length && (
+            <PhoneUninstall
+              apps={phase.phoneApps}
+              disabled={!!phase.applying || !!phase.checking}
+              onBlocking={setPhoneRunning}
+              onResult={(pkg, r) => {
+                if (r.kind === "uninstalled_on_phone") setPhoneGone((s) => new Set(s).add(pkg));
+              }}
             />
           )}
           {phase.kind === "done" && phase.applied?.stopped && lostMessage(phase.applied.stopped, t("debloat.lost_applying")) && (
@@ -468,6 +528,7 @@ export default function Backup() {
               <button
                 type="button"
                 className="primary"
+                disabled={phoneRunning}
                 onClick={() => {
                   const st = useStore.getState();
                   st.continueAfterBackup(phase.summary);
@@ -497,13 +558,44 @@ export default function Backup() {
   );
 }
 
+/** La comprobación entera falló: se dice, y se ofrece repetirla o volver a conectar el móvil. */
+function OtaCheckFailed({
+  error,
+  showDetail,
+  checking,
+  canRetry,
+  onRetry,
+}: {
+  error: string;
+  showDetail: boolean;
+  checking: boolean;
+  canRetry: boolean;
+  onRetry: () => void;
+}) {
+  if (error.startsWith(DEVICE_LOST_PREFIX) || error === NOT_READY_ERROR)
+    return <LostPanel message={t("ota.check_lost")} />;
+  return (
+    <section role="alert" className="tier-card ota-check-failed">
+      <p>{t("ota.check_failed")}</p>
+      {showDetail && <p className="muted">{t("backup.failed_detail", { detail: error })}</p>}
+      {canRetry && (
+        <button type="button" disabled={checking} onClick={onRetry}>
+          {t(checking ? "ota.checking" : "ota.check_again")}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function OtaCard({
   ota,
   summary,
   progress,
   selectedApps,
   selectedTweaks,
-  applying,
+  busy,
+  phoneRunning,
+  phoneGone,
   applied,
   alerted,
   onToggleApp,
@@ -515,7 +607,9 @@ function OtaCard({
   progress?: DeviceProgress;
   selectedApps: Set<string>;
   selectedTweaks: Set<number>;
-  applying: boolean;
+  busy: boolean;
+  phoneRunning: boolean;
+  phoneGone: Set<string>;
   applied?: OtaApplyOutcome;
   alerted: boolean;
   onToggleApp: (pkg: string) => void;
@@ -528,7 +622,8 @@ function OtaCard({
     : applied && nothingLeft
       ? "ota.title_reapplied"
       : "ota.title_undone";
-  const canApply = !nothingLeft && !alerted && !applied;
+  // Las que se desinstalan en el móvil van en su propio bloque, no con este botón.
+  const canApply = (ota.apps.some((a) => !onPhone(a)) || ota.tweaks.length > 0) && !alerted && !applied;
   const goDebloat = () => {
     const st = useStore.getState();
     st.continueAfterBackup(summary);
@@ -550,19 +645,27 @@ function OtaCard({
           <ul>
             {ota.apps.map((app) => {
               const name = app.name ?? app.package;
+              if (onPhone(app))
+                return (
+                  <li key={app.package} className="ota-on-phone">
+                    <span>{name}</span>
+                    {app.name && <code>{app.package}</code>}
+                    <span className="muted">{appActionLabel(app.action)}</span>
+                    <span>{t(phoneGone.has(app.package) ? "ota.phone_done" : "ota.on_phone")}</span>
+                  </li>
+                );
               return (
                 <li key={app.package}>
                   <label>
                     <input
                       type="checkbox"
                       checked={selectedApps.has(app.package)}
-                      disabled={!!applied || alerted}
+                      disabled={!!applied || alerted || busy}
                       onChange={() => onToggleApp(app.package)}
                     />
                     <span>{name}</span>
                     {app.name && <code>{app.package}</code>}
                     <span className="muted">{appActionLabel(app.action)}</span>
-                    {app.action === "uninstall_on_phone" && <span>{t("ota.on_phone")}</span>}
                   </label>
                 </li>
               );
@@ -580,7 +683,7 @@ function OtaCard({
                   <input
                     type="checkbox"
                     checked={selectedTweaks.has(tw.id)}
-                    disabled={!!applied || alerted}
+                    disabled={!!applied || alerted || busy}
                     onChange={() => onToggleTweak(tw.id)}
                   />
                   <span>{tw.label}</span>
@@ -637,11 +740,11 @@ function OtaCard({
       )}
       <div className="ota-actions">
         {canApply && (
-          <button type="button" className="primary" disabled={applying} onClick={onApply}>
+          <button type="button" className="primary" disabled={busy} onClick={onApply}>
             {t("ota.apply")}
           </button>
         )}
-        <button type="button" onClick={goDebloat}>
+        <button type="button" disabled={phoneRunning} onClick={goDebloat}>
           {t("ota.review_debloat")}
         </button>
       </div>

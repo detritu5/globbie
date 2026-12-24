@@ -4,7 +4,8 @@ Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y
 (en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
 lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Antigravity (Tester), rama `antigravity/cierre-prueba-reconectar` (cierre tras superar la prueba real de «Volver a conectar» y verificar la privacidad del ZIP).
+- Última actualización: **24 dic 2026**, Claude, rama `claude/project-thread-qac89l` (aviso y botón
+  que faltaban en «Comprobar tras actualizar»).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`).
 
@@ -27,11 +28,10 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
 
-- Las PR 2 a 38 están fusionadas en la rama de la PR 1.
-- Extremo comprobado de la rama de integración: `fd65de5` (fusión de la PR 38, 24 dic 2026).
-- Este cierre de turno va en la rama `antigravity/cierre-prueba-reconectar` (PR contra
-  `claude/project-thread-iuc0cy`, solo documentación, sin cambios de código). **El turno queda
-  cerrado y limpio** para continuar en el próximo turno sin conflictos.
+- Las PR 2 a 39 están fusionadas en la rama de la PR 1.
+- Extremo comprobado de la rama de integración: `64c8a64` (fusión de la PR 39, 24 dic 2026).
+- Turno en curso: `claude/project-thread-qac89l`, con su PR contra la rama de integración (solo
+  interfaz: aviso y botón de «Comprobar tras actualizar»).
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
@@ -43,10 +43,8 @@ Sigue la sección 4. En resumen:
 
 1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
 2. Lee este archivo y `AGENTS.md`.
-3. Parte de `claude/project-thread-iuc0cy` en `fd65de5` (o del extremo actual si la PR de este
-   traspaso ya se fusionó). Si la PR de `antigravity/cierre-prueba-reconectar` aún no estuviera
-   fusionada, puedes partir de `claude/project-thread-iuc0cy` (no toca código) o de su rama si vas
-   a seguir tocando este archivo.
+3. Parte del extremo de `claude/project-thread-iuc0cy`. Si la PR de `claude/project-thread-qac89l`
+   aún no está fusionada, parte de esa rama.
 4. Crea tu rama desde esa base (por ejemplo `claude/...`, `cursor/...` o `antigravity/<tema>`).
 
 ### Lote fusionado el 24 dic 2026
@@ -80,6 +78,7 @@ Todo esto ya está en la rama de integración:
   corregido.
 - **PR 38 (`fd65de5`):** cierre de turno en `HANDOFF.md` e historial tras fusionar las PR 35–37 y
   superar la prueba de Wi-Fi.
+- **PR 39 (`64c8a64`):** cierre de la prueba real de «Volver a conectar». Solo documentación.
 
 La PR 24 (23 dic) también está fusionada: copia del Xiaomi de un tester y refuerzo de los
 intocables en el paso 7.
@@ -134,6 +133,8 @@ intocables en el paso 7.
    «Volver a conectar» probado con el instalador de `28bd201` con informe `PASS_READY_TO_REBOOT`,
    252 lecturas, 0 escrituras y ZIP anonimizado verificado sin fugas de IP, mDNS ni datos
    personales). No queda nada pendiente de Wi-Fi.
+   **«Comprobar tras actualizar»:** sin probar en un móvil el botón de desinstalar en el móvil del
+   paso 3 (usa el mismo circuito que la limpieza, que sí está probado).
    DeividT dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
    no vuelven a esta lista.
 3. **Con copias de testers de Honor u OPPO chinos:** confirmar `models` y `rom_pattern`, si guardan los 3
@@ -150,9 +151,6 @@ intocables en el paso 7.
    - Fondo de los campos del tema Grok: la especificación pide `#0f0f0f`. En el código, los campos de la
      conexión inalámbrica usan `--bg` (`#0a0a0a`) y el buscador usa `--surface` (`#141414`).
      `#0f0f0f` es hoy `--surface-2` y el fondo de la barra lateral.
-   - Huecos menores de «Comprobar tras actualizar»: las apps que hay que desinstalar en el móvil
-     no tienen botón propio (solo el aviso «Hay que desinstalarla en el móvil») y, si
-     `otaRecheck` falla entero, la interfaz sigue con el resumen de la copia y no avisa.
    - Fuera de alcance salvo que Detri lo pida: emparejamiento por QR y variante clara del tema Grok.
 7. **No fusionar a `main` ni publicar nada** sin que DeividT lo pida.
 
@@ -228,6 +226,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Turno cerrado y limpio para el próximo turno. Pendiente en interfaz/producto: aviso de `otaRecheck`, botón de desinstalar en el móvil y color `#0f0f0f` de campos en Grok |
+| 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionar esta PR. Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |
+| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Fusionada en `64c8a64` (PR 39) |
 | 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-turno-handoff` | Cierre de turno y traspaso al día tras fusionar las PR 35, 36 y 37 en `claude/project-thread-iuc0cy` (`28bd201`) y superar la prueba real de Wi-Fi en el Vivo V2602A (534 apps, 47 intocables, cable y Wi-Fi idénticos). PR 35–37 pasadas al historial. Sin cambios de código | Fusionada en `fd65de5` (PR 38) |
-| 2026-12-24 | Claude | `claude/arreglos-revision` | PR 37, avisos de la revisión: el resumen de «Volver a aplicar» no desaparece y con alerta roja no se relee el móvil; de mDNS solo se acepta `IPv4:puerto` y, sin dirección, solo se reconecta si se anuncia un único móvil; la descarga se corta al pasar del tamaño anunciado y solo va por HTTPS, también en las redirecciones; aviso propio si por Wi-Fi no se sabe qué móvil es (`UnknownPhone`); una sola comprobación tras emparejar; al exportar se ocultan las direcciones `IP:puerto`; texto del cable corregido | Fusionada en `28bd201` |

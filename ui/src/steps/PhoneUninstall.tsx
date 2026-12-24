@@ -92,10 +92,13 @@ function Summary({ rows }: { rows: Row[] }) {
  */
 export default function PhoneUninstall({
   apps,
+  disabled = false,
   onBlocking,
   onResult,
 }: {
   apps: PhoneApp[];
+  /** Hay otra cosa en marcha con el móvil: «Empezar» espera. */
+  disabled?: boolean;
   /** `true` mientras corre la tanda y si se perdió el móvil: no se puede seguir al siguiente paso. */
   onBlocking: (blocking: boolean) => void;
   onResult: (pkg: string, result: ItemResult) => void;
@@ -340,7 +343,7 @@ export default function PhoneUninstall({
               <li key={a.package}>{a.name}</li>
             ))}
           </ul>
-          <button type="button" className="primary" onClick={() => void run(apps)}>
+          <button type="button" className="primary" disabled={disabled} onClick={() => void run(apps)}>
             {t("phone.start")}
           </button>
         </>
@@ -407,7 +410,7 @@ export default function PhoneUninstall({
                   <li key={a.package}>{a.name}</li>
                 ))}
               </ul>
-              <button type="button" className="primary" onClick={() => void run(phase.again)}>
+              <button type="button" className="primary" disabled={disabled} onClick={() => void run(phase.again)}>
                 {t("phone.start")}
               </button>
             </>
