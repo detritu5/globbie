@@ -966,6 +966,7 @@ mod tests {
         devices_ready, fixture_runner, fx, key, vivo_profile, x500_snapshot, PhoneSim, SERIAL,
     };
     use crate::tweaks::TweakState;
+    use sha2::Digest;
     use std::io::Write;
     use zip::unstable::write::FileOptionsExt;
 
@@ -986,10 +987,15 @@ mod tests {
         v
     }
 
+    fn fake_apk_digest() -> String {
+        format!("sha256:{}", hex::encode(sha2::Sha256::digest(fake_apk())))
+    }
+
     /// Un repo con una sola versión `v1` y un único APK.
     fn with_release(h: FakeHttp, repo: &str, name: &str) -> FakeHttp {
         let body = serde_json::json!({"tag_name": "v1", "assets": [
-            {"name": name, "browser_download_url": asset_url(repo, name), "size": 150 * 1024}]})
+            {"name": name, "browser_download_url": asset_url(repo, name), "size": 150 * 1024,
+             "digest": fake_apk_digest()}]})
         .to_string();
         h.text(&api(repo), &body)
             .bytes(&asset_url(repo, name), fake_apk())
@@ -1215,7 +1221,7 @@ mod tests {
         let names = ["MiCTS_v1.apk", "VISTrigger_v1.apk"];
         let assets: Vec<_> = names
             .iter()
-            .map(|n| serde_json::json!({"name": n, "browser_download_url": asset_url(repo, n), "size": 150 * 1024}))
+            .map(|n| serde_json::json!({"name": n, "browser_download_url": asset_url(repo, n), "size": 150 * 1024, "digest": fake_apk_digest()}))
             .collect();
         let body = serde_json::json!({"tag_name": "v1", "assets": assets}).to_string();
         names
