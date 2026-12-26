@@ -582,3 +582,116 @@ test("versión para testers: al terminar la copia pide exportar y enviar, sin Co
   expect(api.applyOta).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
 });
+
+const noDiff: api.SnapshotDiff = {
+  since: "2026-12-19T10:00:00Z",
+  build_changed: null,
+  installed: [],
+  removed: [],
+  disabled: [],
+  enabled: [],
+};
+const checkFailed = /No se ha podido comprobar si el móvil ha deshecho cambios de Globbie/;
+
+test("si la comprobación falla entera se avisa y «Comprobar otra vez» la repite", async () => {
+  vi.mocked(api.quickBackup).mockResolvedValue({ summary: { ...summary, writes_allowed: true }, diff: noDiff });
+  vi.mocked(api.otaRecheck)
+    .mockRejectedValueOnce("No se pudo comprobar el móvil: tiempo agotado")
+    .mockResolvedValueOnce({
+      ...recheckBase,
+      apps: [{ id: 1, package: "com.vivo.appfilter", name: "Filtro", action: "disable" }],
+    });
+  await openQuickBackup();
+  expect(await screen.findByText(checkFailed)).toBeInTheDocument();
+  // La copia vale: se puede seguir.
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar otra vez" }));
+  expect(await screen.findByRole("checkbox", { name: /Filtro/ })).toBeChecked();
+  expect(screen.queryByText(checkFailed)).not.toBeInTheDocument();
+});
+
+test("si se pierde el móvil al comprobar se ofrece volver a conectarlo", async () => {
+  vi.mocked(api.quickBackup).mockResolvedValue({ summary: { ...summary, writes_allowed: true }, diff: noDiff });
+  vi.mocked(api.otaRecheck).mockRejectedValueOnce(`${api.DEVICE_LOST_PREFIX}. Vuelve a conectarlo y repite.`);
+  await openQuickBackup();
+  expect(await screen.findByText(/^La copia está hecha, pero se ha perdido la conexión/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Comprobar otra vez" })).not.toBeInTheDocument();
+});
+
+test("si falla la lectura tras volver a aplicar se avisa y se conserva el resultado", async () => {
+  vi.mocked(api.applyOta).mockResolvedValue({
+    applied: ["Filtro"],
+    already: [],
+    failed: [],
+    on_phone: [],
+    batches: [2],
+    stopped: null,
+    last_postcheck: { problems: [] },
+  });
+  await openUndoneChange();
+  const apply = await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" });
+  vi.mocked(api.otaRecheck).mockRejectedValueOnce("No se pudo comprobar el móvil: tiempo agotado");
+  fireEvent.click(apply);
+  expect(await screen.findByText(checkFailed)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Comprobar otra vez" }));
+  await waitFor(() => expect(screen.queryByText("Apps que han vuelto (1)")).not.toBeInTheDocument());
+  expect(screen.getByText("Vuelto a aplicar (1)")).toBeInTheDocument();
+});
+
+const TAOBAO = "com.taobao.taobao";
+
+async function openPhoneApp(extra: Partial<api.OtaRecheck> = {}) {
+  vi.mocked(api.quickBackup).mockResolvedValue({ summary: { ...summary, writes_allowed: true }, diff: noDiff });
+  vi.mocked(api.otaRecheck).mockResolvedValue({
+    ...recheckBase,
+    apps: [{ id: 1, package: TAOBAO, name: "Taobao", action: "uninstall_on_phone" }],
+    ...extra,
+  });
+  vi.mocked(api.phoneUninstallStart).mockResolvedValue();
+  vi.mocked(api.phoneUninstallPoll).mockResolvedValue("gone");
+  vi.mocked(api.phoneUninstallFinish).mockResolvedValue({ kind: "uninstalled_on_phone" });
+  vi.mocked(api.phoneUninstallPostcheck).mockResolvedValue({ postcheck: { problems: [] }, stopped: null, batch: 7 });
+  await openQuickBackup();
+  await screen.findByText("Apps que han vuelto (1)");
+}
+
+test("las apps que se desinstalan en el móvil tienen su botón y no van con «Volver a aplicar»", async () => {
+  await openPhoneApp();
+  expect(screen.getByText("Hay que desinstalarla en el móvil")).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
+  expect(api.phoneUninstallStart).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Empezar" }));
+  const accepted = await screen.findByRole("button", { name: "Ya lo he aceptado" });
+  expect(api.phoneUninstallStart).toHaveBeenCalledWith(TAOBAO);
+  // A medias no se sale del paso.
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Revisar en Limpieza" })).toBeDisabled();
+
+  fireEvent.click(accepted);
+  expect(await screen.findByText("1 desinstalada en el móvil")).toBeInTheDocument();
+  expect(api.phoneUninstallFinish).toHaveBeenCalledWith(TAOBAO, false);
+  expect(api.phoneUninstallPostcheck).toHaveBeenCalled();
+  expect(screen.getByText("Ya desinstalada en el móvil")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+});
+
+test("una alerta roja al desinstalar en el móvil enseña la parada", async () => {
+  await openPhoneApp();
+  vi.mocked(api.phoneUninstallPostcheck).mockResolvedValue({
+    postcheck: { problems: [{ kind: "system_ui_down" }] },
+    stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    batch: 7,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Empezar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ya lo he aceptado" }));
+  await waitFor(() => expect(useStore.getState().lastStop?.lastBatch).toBe(7));
+  expect(await screen.findByText("Hay una alerta roja sin resolver. Restaura antes de volver a aplicar nada.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
+});
+
+test("con una alerta roja guardada no se ofrece desinstalar en el móvil", async () => {
+  await openPhoneApp({ alert: 3 });
+  expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
+});

@@ -798,7 +798,7 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 }
 .ota-card ul { list-style: none; margin: 6px 0 12px; padding: 0; }
 .ota-card li { margin: 6px 0; }
-.ota-card label { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.ota-card label, .ota-card .ota-on-phone { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .ota-card .ota-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ota-card .ota-failed { margin: 4px 0 0; }
 
