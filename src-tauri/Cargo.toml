@@ -1,0 +1,28 @@
+[package]
+name = "globbie-app"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "globbie_app_lib"
+crate-type = ["rlib"]
+
+[features]
+# Versión para testers: solo lee el móvil (pasos 1 a 3). Se compila con
+# `tauri build --config src-tauri/tauri.testers.conf.json --features testers`.
+testers = ["globbie-core/testers"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+globbie-core = { path = "../crates/globbie-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+time = "0.3"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

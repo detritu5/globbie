@@ -1,0 +1,101 @@
+{
+  "_nota": "Escrita el 18 dic 2026 sin copia de un Honor real: con el manual de Detri del Magic 9 Pro Max (WKL-AN20, MagicOS 11 CN, Android 17), la lista de UAD-ng (la que usa Canta), XDA (Magic V2 y Magic 5 Pro), Honor Club y TP-Honor-Toolkit. Se suma a los intocables de _common. Todo lo que UAD-ng marca como 'Unsafe' en Honor está aquí, y también lo que alguien rompió al quitarlo. Ante la duda, un paquete se queda aquí.",
+  "critical_bootloop_and_permissions": [
+    {
+      "package": "com.hihonor.systemmanager",
+      "reason": "Gestor del teléfono de Honor: sin él no se pueden dar permisos a las apps (XDA, Magic V2) y lleva el gestor de inicio de apps. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.hihonor.packageinstaller",
+      "reason": "Instalador de Honor, con el escaneo y la huella al instalar. El manual de Detri dice que no se puede quitar: solo se le corta internet en el paso 5."
+    },
+    {
+      "package": "com.android.frameworkhwext.honor",
+      "reason": "Componentes base del sistema de Honor. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.android.frameworkhwnext.honor",
+      "reason": "Marco que necesitan los temas y parte de la interfaz de MagicOS. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.systemserver",
+      "reason": "Servicios del sistema de Honor: depende de él la navegación por gestos. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.permissioncontroller.overlay",
+      "reason": "Capa de Honor sobre el gestor de permisos de Android. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.coauthservice",
+      "reason": "Bloqueo de apps, contraseña de bloqueo, cara y huella. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.keychain",
+      "reason": "Reconocimiento facial y huella. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.hihonor.securityserver",
+      "reason": "Servicio de seguridad que usa el desbloqueo facial. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.android.hnaps",
+      "reason": "Resolución inteligente y cambio de resolución de pantalla. UAD-ng: Inseguro."
+    }
+  ],
+  "critical_ui_hardware_originos": [
+    {
+      "package": "com.hihonor.android.launcher",
+      "reason": "Escritorio de Honor. Aunque se ponga otro launcher, este lleva la navegación por gestos (XDA, Magic V2). UAD-ng: Experto."
+    },
+    {
+      "package": "com.android.keyguard",
+      "reason": "Pantalla de bloqueo de MagicOS (en Honor no es la de Android). UAD-ng: Avanzado."
+    },
+    {
+      "package": "com.hihonor.smartshot",
+      "reason": "Capturas de pantalla. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.android.internal.app",
+      "reason": "Hoja de compartir de Android: sin él, varias apps se cierran al compartir (XDA, Magic V2). UAD-ng: Avanzado."
+    },
+    {
+      "package": "com.hihonor.medialibrary",
+      "reason": "Lo usa la cámara: sin él se cierra al hacer una foto (XDA, Magic V2)."
+    },
+    {
+      "package": "com.hihonor.ddmp",
+      "reason": "Marco que usa la app de llamadas: quitarlo o desactivarlo rompe las llamadas. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.hihonor.dsdscardmanager",
+      "reason": "Gestión de las dos SIM: sin él la SIM deja de funcionar. UAD-ng: Inseguro."
+    },
+    {
+      "package": "com.hihonor.wifieapsimplmn",
+      "reason": "Wi-Fi con autenticación por SIM: el Wi-Fi puede fallar sin él. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.omacp",
+      "reason": "Configuración de APN por SMS del operador. UAD-ng: Experto."
+    },
+    {
+      "package": "com.hihonor.lbs",
+      "reason": "Servicios de ubicación de Honor. UAD-ng: Experto."
+    },
+    {
+      "package": "com.huawei.lbs",
+      "reason": "Ubicación en Honor antiguos: en Honor Club, desactivarlo dejó sin GPS."
+    },
+    {
+      "package": "com.android.cellbroadcastreceiver",
+      "reason": "Alertas de emergencia (ES-Alert)."
+    },
+    {
+      "package": "com.google.android.cellbroadcastreceiver",
+      "reason": "Alertas de emergencia (ES-Alert), versión de Google."
+    }
+  ],
+  "critical_google_gms": [],
+  "conditional_hardware_keep": []
+}

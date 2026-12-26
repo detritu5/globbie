@@ -1,0 +1,51 @@
+{
+  "id": "gestos-escritorio",
+  "title": "Remove the Chinese home screen gestures",
+  "slides": [
+    {
+      "illustration": "escritorio-menu.svg",
+      "title": "Open «Ajustes de pantalla de inicio»",
+      "body": [
+        "On the home screen, press and hold an empty spot until a menu appears.",
+        "Tap «Ajustes de pantalla de inicio»."
+      ],
+      "highlight": {
+        "x": 20,
+        "y": 77.4,
+        "w": 60,
+        "h": 5.1
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "ajustes-inicio.svg",
+      "title": "Change «Deslizar hacia abajo»",
+      "body": [
+        "Tap «Deslizar hacia abajo» and change «Búsqueda global» to «Centro de notificaciones».",
+        "That way, when you swipe down on the home screen, your notifications come down."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "ajustes-inicio.svg",
+      "title": "Turn off Jovi and Super Pocket",
+      "body": [
+        "Turn off the Jovi assistant.",
+        "Also turn off the Super Pocket corner gesture, so it doesn't open by accident."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 32.6,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

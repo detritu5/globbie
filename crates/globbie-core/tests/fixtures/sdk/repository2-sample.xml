@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sdk:sdk-repository xmlns:common="http://schemas.android.com/repository/android/common/02" xmlns:generic="http://schemas.android.com/repository/android/generic/02" xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ <license id="android-sdk-arm-dbt-license" type="text">Android SDK Arm Downloads License Agreement (texto de otra licencia).</license>
+ <license id="android-sdk-license" type="text">Android Software Development Kit License Agreement
+
+1. Introduction
+
+1.1 The Android Software Development Kit (referred to in the License Agreement as the "SDK") is licensed to you subject to the terms of the License Agreement.</license>
+ <channel id="channel-0">stable</channel>
+ <channel id="channel-1">beta</channel>
+ <channel id="channel-2">dev</channel>
+ <channel id="channel-3">canary</channel>
+  <remotePackage path="platform-tools">
+   <type-details xsi:type="ns5:genericDetailsType"/>
+   <revision><major>37</major><minor>0</minor><micro>3</micro></revision>
+   <display-name>Android SDK Platform-Tools</display-name>
+   <uses-license ref="android-sdk-license"/>
+   <channelRef ref="channel-0"/>
+   <archives>
+    <archive>
+     <complete><size>7000000</size><checksum>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</checksum><url>platform-tools_r37.0.3-linux.zip</url></complete>
+     <host-os>linux</host-os>
+    </archive>
+    <archive>
+     <complete><size>8000000</size><checksum>cccccccccccccccccccccccccccccccccccccccc</checksum><url>platform-tools_r37.0.3-darwin.zip</url></complete>
+     <host-os>macosx</host-os>
+    </archive>
+    <archive>
+     <complete><size>9000000</size><checksum>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</checksum><url>platform-tools_r37.0.3-win.zip</url></complete>
+     <host-os>windows</host-os>
+    </archive>
+   </archives>
+  </remotePackage>
+  <remotePackage path="platform-tools">
+   <type-details xsi:type="ns5:genericDetailsType"/>
+   <revision><major>37</major><minor>0</minor><micro>4</micro></revision>
+   <display-name>Android SDK Platform-Tools</display-name>
+   <uses-license ref="android-sdk-license"/>
+   <channelRef ref="channel-3"/>
+   <archives>
+    <archive>
+     <complete><size>9100000</size><checksum>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</checksum><url>platform-tools_r37.0.4-win.zip</url></complete>
+     <host-os>windows</host-os>
+    </archive>
+   </archives>
+  </remotePackage>
+  <remotePackage path="platform-tools">
+   <type-details xsi:type="ns5:genericDetailsType"/>
+   <revision><major>36</major><minor>0</minor><micro>2</micro></revision>
+   <display-name>Android SDK Platform-Tools</display-name>
+   <uses-license ref="android-sdk-license"/>
+   <channelRef ref="channel-0"/>
+   <archives>
+    <archive>
+     <complete><size>8900000</size><checksum>cccccccccccccccccccccccccccccccccccccccc</checksum><url>platform-tools_r36.0.2-win.zip</url></complete>
+     <host-os>windows</host-os>
+    </archive>
+   </archives>
+  </remotePackage>
+  <remotePackage path="build-tools;36.0.0">
+   <revision><major>36</major><minor>0</minor><micro>0</micro></revision>
+   <display-name>Android SDK Build-Tools 36</display-name>
+   <uses-license ref="android-sdk-arm-dbt-license"/>
+   <channelRef ref="channel-0"/>
+   <archives><archive><complete><size>1</size><checksum type="sha1">dddddddddddddddddddddddddddddddddddddddd</checksum><url>build-tools_r36-windows.zip</url></complete><host-os>windows</host-os></archive></archives>
+  </remotePackage>
+</sdk:sdk-repository>

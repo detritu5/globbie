@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="780" viewBox="0 0 360 780" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="Información de software: tocar 7 veces Número de compilación">
+<title>Información de software: tocar 7 veces Número de compilación</title>
+<rect width="360" height="780" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text>
+<g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g>
+<path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/>
+<rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<path d="M30 66l-8 8 8 8" fill="none" stroke="#E6EDF3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="122" font-size="24" font-weight="700" fill="#E6EDF3">Información de software</text>
+<rect x="16" y="144" width="328" height="340" rx="18" fill="#1A212C"/>
+<text x="32" y="172" font-size="15" fill="#E6EDF3">Versión de OriginOS</text>
+<text x="32" y="192" font-size="13" fill="#8B97A6">OriginOS 7</text>
+<line x1="20" y1="212" x2="340" y2="212" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="240" font-size="15" fill="#E6EDF3">Versión de Android</text>
+<text x="32" y="260" font-size="13" fill="#8B97A6">17</text>
+<line x1="20" y1="280" x2="340" y2="280" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="308" font-size="15" font-weight="600" fill="#E6EDF3">Número de compilación</text>
+<text x="32" y="328" font-size="13" fill="#8B97A6">PD2507A_17.0.12</text>
+<line x1="20" y1="348" x2="340" y2="348" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="376" font-size="15" fill="#E6EDF3">Versión del kernel</text>
+<text x="32" y="396" font-size="13" fill="#8B97A6">6.12</text>
+<line x1="20" y1="416" x2="340" y2="416" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="444" font-size="15" fill="#E6EDF3">Parche de seguridad de Android</text>
+<text x="32" y="464" font-size="13" fill="#8B97A6">1 de noviembre de 2026</text>
+<rect x="268" y="301" width="62" height="26" rx="13" fill="#3DDC97"/><text x="299" y="319" font-size="13" font-weight="700" fill="#0D1117" text-anchor="middle">Toca ×7</text>
+<text x="180" y="628" font-size="13" fill="#8B97A6" text-anchor="middle">Tras el 7.º toque verás:</text>
+<rect x="70" y="644" width="220" height="44" rx="22" fill="#E6EDF3"/><text x="180" y="671" font-size="14" font-weight="600" fill="#0D1117" text-anchor="middle">Ya eres desarrollador</text>
+</svg>

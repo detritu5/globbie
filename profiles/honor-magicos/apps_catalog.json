@@ -1,0 +1,377 @@
+{
+  "meta": {
+    "schema_version": "2.0",
+    "mode": "ONLINE_AUTO_DOWNLOAD",
+    "description": "Catálogo de Honor (MagicOS 11 CN), copiado del de Vivo sin las herramientas solo de OriginOS (SolCube, Island)."
+  },
+  "github_core_tools": [
+    {
+      "id": "shevery",
+      "name": "Shevery (Fork moderno de Shizuku para Android 16/17)",
+      "package": "com.hamondev.shevery",
+      "github_repo": "HmnDev-Tech/shevery",
+      "repo_url": "https://github.com/HmnDev-Tech/shevery",
+      "releases_url": "https://github.com/HmnDev-Tech/shevery/releases",
+      "api_latest_url": "https://api.github.com/repos/HmnDev-Tech/shevery/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "release.*\\.apk$|\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Soporta Android 17, instalacion paralela (o Compatibility Stubs si se retira Shizuku oficial), modulos ADB y Error Protect Watchdog."
+    },
+    {
+      "id": "installerx_revived",
+      "name": "InstallerX Revived",
+      "package": "com.rosan.installer.x.revived",
+      "github_repo": "wxxsfxyzm/InstallerX-Revived",
+      "repo_url": "https://github.com/wxxsfxyzm/InstallerX-Revived",
+      "releases_url": "https://github.com/wxxsfxyzm/InstallerX-Revived/releases/latest",
+      "api_latest_url": "https://api.github.com/repos/wxxsfxyzm/InstallerX-Revived/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Sustituye la ventana del instalador de Honor. Configuración › Config (Default): Authorizer Shizuku, modo Dialog, Omitir verificación de paquetes y Establecer como instalador predeterminado (manual de Detri)."
+    },
+    {
+      "id": "micts_and_vistrigger",
+      "name": "MiCTS + VISTrigger (Disparadores de Circle to Search y Gemini)",
+      "package": "com.parallelc.micts",
+      "secondary_package": "com.parallelc.vistrigger",
+      "github_repo": "parallelcc/MiCTS",
+      "repo_url": "https://github.com/parallelcc/MiCTS",
+      "releases_url": "https://github.com/parallelcc/MiCTS/releases",
+      "api_latest_url": "https://api.github.com/repos/parallelcc/MiCTS/releases/latest",
+      "asset_mode": "all_matching_apks",
+      "asset_prefer_regex": "(MiCTS|VISTrigger).*\\.apk$",
+      "asset_exclude_regex": "debug",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Este release incluye DOS APKs (MiCTS_*.apk y VISTrigger_*.apk). Se instalan los dos para Circle to Search y Gemini."
+    },
+    {
+      "id": "bada",
+      "name": "Bada (Quick Share real open-source sin GMS)",
+      "package": "dev.bluehouse.bada",
+      "github_repo": "kyujin-cho/Bada",
+      "repo_url": "https://github.com/kyujin-cho/Bada",
+      "releases_url": "https://github.com/kyujin-cho/Bada/releases",
+      "api_latest_url": "https://api.github.com/repos/kyujin-cho/Bada/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Implementa Quick Share/Nearby Share real compatible con Pixel, Samsung, Windows Quick Share y macOS NearDrop por Wi-Fi y Wi-Fi Direct."
+    },
+    {
+      "id": "shizuwall",
+      "name": "ShizuWall (Firewall sin VPN ni root via Shizuku/Shevery)",
+      "package": "com.arslan.shizuwall",
+      "github_repo": "AhmetCanArslan/ShizuWall",
+      "repo_url": "https://github.com/AhmetCanArslan/ShizuWall",
+      "releases_url": "https://github.com/AhmetCanArslan/ShizuWall/releases",
+      "api_latest_url": "https://api.github.com/repos/AhmetCanArslan/ShizuWall/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Corta el acceso a red de apps chinas que la capa de la marca no deja quitar, con la cadena 3 de Android y sin gastar la ranura de VPN."
+    },
+    {
+      "id": "canta",
+      "name": "Canta (Debloater visual con base UAD)",
+      "package": "io.github.samolego.canta",
+      "github_repo": "samolego/Canta",
+      "repo_url": "https://github.com/samolego/Canta",
+      "releases_url": "https://github.com/samolego/Canta/releases",
+      "api_latest_url": "https://api.github.com/repos/samolego/Canta/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a",
+      "priority": 2,
+      "whitelist_pem": false,
+      "notes": "Debloat y restauracion visual desde el propio telefono sin PC."
+    },
+    {
+      "id": "hail",
+      "name": "Hail (Congelador/Ocultador de apps via Shizuku/Shevery)",
+      "package": "com.aistra.hail",
+      "github_repo": "aistra0528/Hail",
+      "repo_url": "https://github.com/aistra0528/Hail",
+      "releases_url": "https://github.com/aistra0528/Hail/releases",
+      "api_latest_url": "https://api.github.com/repos/aistra0528/Hail/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86",
+      "priority": 2,
+      "whitelist_pem": false,
+      "notes": "Congela apps chinas o poco usadas directamente desde el movil."
+    },
+    {
+      "id": "obtainium",
+      "name": "Obtainium (Actualizador automatico desde GitHub)",
+      "package": "dev.imranr.obtainium",
+      "github_repo": "ImranR98/Obtainium",
+      "repo_url": "https://github.com/ImranR98/Obtainium",
+      "releases_url": "https://github.com/ImranR98/Obtainium/releases",
+      "api_latest_url": "https://api.github.com/repos/ImranR98/Obtainium/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "arm64.*\\.apk$|universal.*\\.apk$|\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a|fdroid",
+      "priority": 1,
+      "whitelist_pem": false,
+      "notes": "Mantiene actualizadas automaticamente todas las apps de GitHub de esta guia."
+    },
+    {
+      "id": "ashell_you",
+      "name": "aShell You (Consola ADB local via Shizuku/Shevery)",
+      "package": "in.hridayan.ashell",
+      "github_repo": "DP-Hridayan/aShellYou",
+      "repo_url": "https://github.com/DP-Hridayan/aShellYou",
+      "releases_url": "https://github.com/DP-Hridayan/aShellYou/releases",
+      "api_latest_url": "https://api.github.com/repos/DP-Hridayan/aShellYou/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a",
+      "priority": 2,
+      "whitelist_pem": false,
+      "notes": "Terminal ADB en el telefono (util porque Shevery 15.x reemplazo su pestana Comput por Logs)."
+    },
+    {
+      "id": "localsend",
+      "name": "LocalSend",
+      "package": "org.localsend.localsend_app",
+      "github_repo": "localsend/localsend",
+      "repo_url": "https://github.com/localsend/localsend",
+      "releases_url": "https://github.com/localsend/localsend/releases",
+      "api_latest_url": "https://api.github.com/repos/localsend/localsend/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "arm64.*\\.apk$|android.*\\.apk$",
+      "asset_exclude_regex": "debug|x86|armeabi-v7a|windows|macos|linux",
+      "priority": 2,
+      "whitelist_pem": false,
+      "notes": "Envio rapido de archivos con Windows, macOS, Linux e iPhone."
+    },
+    {
+      "id": "pluck",
+      "name": "Pluck (Desinstalador ligero disenado para Shevery)",
+      "package": "com.thebuildshelf.pluck",
+      "github_repo": "TheBuildShelf/pluck",
+      "repo_url": "https://github.com/TheBuildShelf/pluck",
+      "releases_url": "https://github.com/TheBuildShelf/pluck/releases",
+      "api_latest_url": "https://api.github.com/repos/TheBuildShelf/pluck/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "\\.apk$",
+      "asset_exclude_regex": "debug",
+      "priority": 3,
+      "whitelist_pem": false,
+      "notes": "Alternativa ligera a Canta compatible con Shevery."
+    },
+    {
+      "id": "gpslogger",
+      "name": "GPSLogger (Alternativa de minima bateria a Google Timeline / cliente Dawarich)",
+      "package": "com.mendhak.gpslogger",
+      "github_repo": "mendhak/gpslogger",
+      "repo_url": "https://github.com/mendhak/gpslogger",
+      "releases_url": "https://github.com/mendhak/gpslogger/releases",
+      "api_latest_url": "https://api.github.com/repos/mendhak/gpslogger/releases/latest",
+      "asset_mode": "single_release_apk",
+      "asset_prefer_regex": "gpslogger.*\\.apk$",
+      "asset_exclude_regex": "debug",
+      "priority": 3,
+      "whitelist_pem": true,
+      "notes": "Integra envio nativo a Dawarich (https://github.com/Freika/dawarich) y exportacion GPX/KML."
+    }
+  ],
+  "google_apps_apkmirror": [
+    {
+      "id": "play_store",
+      "name": "Google Play Store",
+      "package": "com.android.vending",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-play-store/",
+      "play_store_deeplink": "market://details?id=com.android.vending",
+      "variant_rules": "Estable (NO beta), telefono estandar (NUNCA Android TV, Wear OS ni Android Automotive), universal o arm64-v8a, nodpi.",
+      "format": "apk_or_apkm",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "La ROM china de Honor trae los servicios de Google: se activan en Ajustes › Usuarios y cuentas › Servicios de Google Play (manual de Detri)."
+    },
+    {
+      "id": "gboard",
+      "name": "Gboard - the Google Keyboard",
+      "package": "com.google.android.inputmethod.latin",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/gboard/",
+      "play_store_deeplink": "market://details?id=com.google.android.inputmethod.latin",
+      "variant_rules": "Estable (NO beta), telefono estandar (NUNCA Android TV ni Wear OS), arm64-v8a, nodpi o 480-640dpi.",
+      "format": "apk_or_apkm",
+      "priority": 1,
+      "whitelist_pem": false,
+      "post_install_adb": [
+        "adb shell ime enable com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME",
+        "adb shell ime set com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME"
+      ],
+      "notes": "Activar por ADB antes de desactivar o tocar cualquier teclado chino."
+    },
+    {
+      "id": "google_app",
+      "name": "Google (App principal)",
+      "package": "com.google.android.googlequicksearchbox",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-search/",
+      "play_store_deeplink": "market://details?id=com.google.android.googlequicksearchbox",
+      "variant_rules": "Estable (NO beta), arm64-v8a, nodpi o 480-640dpi.",
+      "format": "apkm",
+      "priority": 1,
+      "whitelist_pem": true,
+      "notes": "Base de Circle to Search (MiCTS) y del Asistente."
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "package": "com.google.android.apps.bard",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-gemini/",
+      "play_store_deeplink": "market://details?id=com.google.android.apps.bard",
+      "variant_rules": "Estable, arm64-v8a o universal, 480-640dpi o nodpi.",
+      "format": "apk_or_apkm",
+      "priority": 1,
+      "whitelist_pem": false,
+      "notes": "Configurar como app de asistencia digital predeterminada."
+    },
+    {
+      "id": "google_tts",
+      "name": "Speech Recognition & Synthesis from Google (TTS)",
+      "package": "com.google.android.tts",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-text-to-speech-engine/",
+      "play_store_deeplink": "market://details?id=com.google.android.tts",
+      "variant_rules": "Estable, arm64-v8a, nodpi.",
+      "format": "apk_or_apkm",
+      "priority": 1,
+      "whitelist_pem": false,
+      "notes": "Sustituye los motores de voz chinos en Ajustes de idioma."
+    },
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "package": "com.android.chrome",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/chrome/",
+      "play_store_deeplink": "market://details?id=com.android.chrome",
+      "variant_rules": "Estable (NO beta/dev/canary, NO Android Automotive/Desktop), arm64-v8a, Android 10+.",
+      "format": "apkm",
+      "priority": 1,
+      "whitelist_pem": false,
+      "notes": "Navegador alternativo: hace falta antes de quitar el navegador de Honor."
+    },
+    {
+      "id": "google_wallet",
+      "name": "Google Wallet",
+      "package": "com.google.android.apps.walletnfcrel",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-wallet/",
+      "play_store_deeplink": "market://details?id=com.google.android.apps.walletnfcrel",
+      "variant_rules": "Estable, telefono estandar (NO Wear OS), universal o arm64-v8a.",
+      "format": "apk_or_apkm",
+      "priority": 2,
+      "whitelist_pem": false,
+      "notes": "Pagos NFC. Mantener SIM principal en ranura SIM 1 y evitar ROMs Beta."
+    },
+    {
+      "id": "google_news",
+      "name": "Google News",
+      "package": "com.google.android.apps.magazines",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-news/",
+      "play_store_deeplink": "market://details?id=com.google.android.apps.magazines",
+      "variant_rules": "Estable, arm64-v8a o universal.",
+      "format": "apk_or_apkm",
+      "priority": 3,
+      "whitelist_pem": false,
+      "notes": "Opcional para el gesto lateral con Vivid Navigation Gestures."
+    },
+    {
+      "id": "google_play_services_reference",
+      "name": "Google Play services (SOLO referencia / rescate si hace falta actualizar)",
+      "package": "com.google.android.gms",
+      "apkmirror_url": "https://www.apkmirror.com/apk/google-inc/google-play-services/",
+      "play_store_deeplink": "market://details?id=com.google.android.gms",
+      "variant_rules": "SOLO usar si el sistema no lo actualiza solo tras activar Basic Google Services. Elegir variante telefono arm64-v8a nodpi Android 14+ (NUNCA Wear OS, TV ni Automotive).",
+      "format": "apk_or_apkm",
+      "priority": 9,
+      "whitelist_pem": true,
+      "notes": "Normalmente ya viene en la ROM china de Honor y se actualiza con Play Store."
+    }
+  ],
+  "play_store_recommended_post_gms": [
+    {
+      "name": "Vivid Navigation Gestures",
+      "package": "com.ivianuu.oneplusgestures",
+      "play_store_deeplink": "market://details?id=com.ivianuu.oneplusgestures",
+      "role": "Gestos globales (Circle to Search, Gemini, Google News)"
+    },
+    {
+      "name": "ZArchiver (o Solid Explorer)",
+      "package": "ru.zdevs.zarchiver",
+      "play_store_deeplink": "market://details?id=ru.zdevs.zarchiver",
+      "role": "Para abrir los .apk con InstallerX en vez de con el gestor de archivos de Honor"
+    },
+    {
+      "name": "KDE Connect",
+      "package": "org.kde.kdeconnect_tp",
+      "play_store_deeplink": "market://details?id=org.kde.kdeconnect_tp",
+      "role": "Alternativa a Link to Windows (notificaciones, portapapeles, archivos)"
+    },
+    {
+      "name": "Curve Pay",
+      "package": "com.imaginecurve.curve.prd",
+      "play_store_deeplink": "market://details?id=com.imaginecurve.curve.prd",
+      "role": "Plan B de pagos NFC independiente de Google Wallet"
+    },
+    {
+      "name": "LastQuake",
+      "package": "org.emsc_csem.lastquake",
+      "play_store_deeplink": "market://details?id=org.emsc_csem.lastquake",
+      "role": "Alternativa a Google Earthquake Alerts en Espana/Europa"
+    },
+    {
+      "name": "Nova Launcher",
+      "package": "com.teslacoilsw.launcher",
+      "play_store_deeplink": "market://details?id=com.teslacoilsw.launcher",
+      "role": "Launcher de terceros (opcional)"
+    }
+  ],
+  "extra_reference_urls": {
+    "dawarich_github": "https://github.com/Freika/dawarich",
+    "suite_legacy_github": "https://github.com/HerrKaizer/Suite",
+    "shevery_wiki_install": "https://github.com/HmnDev-Tech/shevery/wiki/Installation",
+    "adb_appcontrol": "https://adbappcontrol.com/en"
+  },
+  "optional_apps": [
+    {
+      "id": "shizucallrecorder",
+      "name": "ShizuCallRecorder",
+      "package": "com.kitsumed.shizucallrecorder",
+      "github_repo": "kitsumed/ShizuCallRecorder",
+      "repo_url": "https://github.com/kitsumed/ShizuCallRecorder",
+      "releases_url": "https://github.com/kitsumed/ShizuCallRecorder/releases",
+      "api_latest_url": "https://api.github.com/repos/kitsumed/ShizuCallRecorder/releases/latest",
+      "level_min": "intermedio",
+      "exclusive_group": "call_recording",
+      "requires": "com.hamondev.shevery",
+      "notes": "Licencia GPL-3. Necesita Shevery (Shizuku) en marcha."
+    },
+    {
+      "id": "callvault",
+      "name": "CallVault",
+      "package": "com.baba.callvault",
+      "github_repo": "madkongo/CallVault",
+      "repo_url": "https://github.com/madkongo/CallVault",
+      "releases_url": "https://github.com/madkongo/CallVault/releases",
+      "api_latest_url": "https://api.github.com/repos/madkongo/CallVault/releases/latest",
+      "asset_prefer_regex": "^CallVault\\.apk$",
+      "level_min": "avanzado",
+      "exclusive_group": "call_recording",
+      "warning": "fork_flagged_by_upstream",
+      "notes": "Solo arm64. Fork señalado por el proyecto original: avisar antes de instalar."
+    }
+  ]
+}

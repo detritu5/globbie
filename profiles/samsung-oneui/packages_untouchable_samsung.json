@@ -1,0 +1,170 @@
+{
+  "_nota": "Revisada el 13 dic 2026 con la copia de solo lectura del Galaxy A57 (SM-A576B, One UI 9, Android 17): todos estos paquetes existen en el móvil. Se suma a los intocables de _common. Los que UAD-ng marca como 'Unsafe' en Samsung están aquí. Ante la duda, un paquete se queda aquí. Ampliada con los paquetes críticos de la guía de Detri; los que no vienen en el A57 se protegen igual por si otro Samsung los trae.",
+  "critical_bootloop_and_permissions": [
+    {
+      "package": "com.sec.android.app.SecSetupWizard",
+      "reason": "Asistente de configuración de Samsung: sin él el móvil se queda atascado tras un restablecimiento."
+    },
+    {
+      "package": "com.samsung.android.app.telephonyui",
+      "reason": "Interfaz de telefonía de Samsung: SIM, red móvil y llamadas."
+    },
+    {
+      "package": "com.samsung.android.incallui",
+      "reason": "Pantalla de llamada de Samsung: sin ella no se pueden atender llamadas."
+    },
+    {
+      "package": "com.samsung.android.kgclient",
+      "reason": "Servicio de pagos de Samsung: quitarlo puede BLOQUEAR el móvil por completo (UAD-ng: Unsafe)."
+    },
+    {
+      "package": "com.sec.imsservice",
+      "reason": "Servicio IMS: llamadas VoLTE y SMS por la red 4G/5G."
+    },
+    {
+      "package": "com.sec.phone",
+      "reason": "Servicio de teléfono de Samsung."
+    },
+    {
+      "package": "com.sec.epdg",
+      "reason": "Llamadas por Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.providers.contacts",
+      "reason": "Almacén de contactos de Samsung."
+    },
+    {
+      "package": "com.samsung.android.providers.media",
+      "reason": "Almacén de fotos, vídeos y música de Samsung."
+    },
+    {
+      "package": "com.samsung.android.packageinstaller",
+      "reason": "Instalador de apps de Samsung (en otros modelos). Guía de Detri: crítico."
+    },
+    {
+      "package": "com.samsung.android.biometrics.service",
+      "reason": "Huella y autenticación biométrica (en otros modelos). Guía de Detri: crítico."
+    },
+    {
+      "package": "com.sec.knox.securityvault",
+      "reason": "Almacén criptográfico para bancos y Samsung Wallet (en otros modelos). Guía de Detri: crítico."
+    },
+    {
+      "package": "com.android.providers.settings.auto_generated_rro_product__",
+      "reason": "Capa de ajustes del producto: aunque UAD-ng diga que sobra, es parte de la configuración del sistema y quitarla puede alterar los ajustes."
+    },
+    {
+      "package": "com.google.android.overlay.modules.healthfitness.forframework",
+      "reason": "Capa de Android para salud y actividad física: forma parte del propio sistema y no se debe tocar."
+    },
+    {
+      "package": "com.android.microdroid.empty_payload",
+      "reason": "Componente de máquinas virtuales de Android: parece vacío, pero es parte del sistema."
+    }
+  ],
+  "critical_ui_hardware_originos": [
+    {
+      "package": "com.sec.android.app.launcher",
+      "reason": "One UI Home, la pantalla de inicio: sin otro launcher el móvil se queda sin escritorio."
+    },
+    {
+      "package": "com.samsung.android.honeyboard",
+      "reason": "Teclado Samsung: el único teclado hasta que Gboard esté instalado y activo (regla 5)."
+    },
+    {
+      "package": "com.samsung.android.dialer",
+      "reason": "App Teléfono de Samsung: llamadas y marcador."
+    },
+    {
+      "package": "com.samsung.android.networkstack",
+      "reason": "Red de Samsung (Wi-Fi)."
+    },
+    {
+      "package": "com.samsung.android.ConnectivityOverlay",
+      "reason": "Necesario para el Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.ConnectivityUxOverlay",
+      "reason": "Icono y pantallas del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.resources",
+      "reason": "Recursos del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.h2e.resources",
+      "reason": "Configuración del Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.resources.wifilock",
+      "reason": "Necesario para el Wi-Fi."
+    },
+    {
+      "package": "com.samsung.android.wifi.softap.resources",
+      "reason": "Zona Wi-Fi (compartir datos)."
+    },
+    {
+      "package": "com.samsung.android.mtp",
+      "reason": "Transferencia de archivos por USB de Samsung."
+    },
+    {
+      "package": "com.samsung.android.app.soundpicker",
+      "reason": "Elegir tono de llamada y de alarma."
+    },
+    {
+      "package": "com.samsung.android.app.aodservice",
+      "reason": "Always On Display y pantalla de bloqueo. Guía de Detri: crítico."
+    },
+    {
+      "package": "com.monotype.android.font.samsungone",
+      "reason": "Fuente del sistema de One UI: sin ella los textos pueden verse mal o descuadrados."
+    },
+    {
+      "package": "com.samsung.android.knox.zt.framework",
+      "reason": "Base de seguridad de Knox (confianza cero): otras funciones de Knox dependen de ella."
+    }
+  ],
+  "critical_google_gms": [],
+  "conditional_hardware_keep": [
+    {
+      "package": "com.samsung.android.biometrics.app.setting",
+      "reason": "Huella y reconocimiento facial."
+    },
+    {
+      "package": "com.sec.android.app.camera",
+      "reason": "Cámara de Samsung: la única que usa todos los sensores del móvil."
+    },
+    {
+      "package": "com.samsung.android.cidmanager",
+      "reason": "Ajusta la región (CSC) según la SIM."
+    },
+    {
+      "package": "com.samsung.ssu",
+      "reason": "Desbloqueo de red y SIM."
+    },
+    {
+      "package": "com.samsung.oda.service",
+      "reason": "Soporte eSIM y doble SIM: sin él el gestor de SIM se cierra. Guía de Detri: crítico."
+    },
+    {
+      "package": "com.samsung.android.app.telephonyui.esimclient",
+      "reason": "Soporte eSIM. Guía de Detri: crítico (UAD-ng lo da por quitable)."
+    },
+    {
+      "package": "com.samsung.faceservice",
+      "reason": "Desbloqueo facial y reconocimiento de caras: sin él deja de funcionar el desbloqueo con la cara."
+    },
+    {
+      "package": "com.sec.location.nsflp2",
+      "reason": "Servicio de ubicación de Samsung: lo usan las apps de Samsung para saber dónde estás."
+    },
+    {
+      "package": "com.samsung.android.samsungpositioning",
+      "reason": "Posicionamiento de Samsung: apoya a las apps que necesitan ubicación."
+    },
+    {
+      "package": "com.samsung.sec.android.teegris.tui_service",
+      "reason": "Pantalla segura de pagos y de confirmación: protege contraseñas y pagos."
+    }
+  ]
+}
