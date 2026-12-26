@@ -21,9 +21,10 @@ otro). Se cargan solas en cada conversación. Detri es el dueño del proyecto: h
 
 Los pasos para empezar y terminar un turno están en `HANDOFF.md`, sección 4. Siempre:
 
-- **Solo trabaja un agente a la vez.** Claude (en la nube) y Antigravity (en el PC de Detri) se
-  turnan; nunca a la vez sobre la misma rama.
-- **Cada herramienta en su rama:** Antigravity usa `antigravity/<tema>`; Claude usa `claude/...`.
+- **Solo trabaja un agente a la vez.** Claude (en la nube), Antigravity (en el PC de Detri), Cursor
+  o cualquier otro se turnan; nunca a la vez sobre la misma rama.
+- **Cada herramienta en su rama:** Antigravity usa `antigravity/<tema>`; Claude, `claude/...`;
+  Cursor, `cursor/<tema>`; otra herramienta, su nombre como prefijo.
 - **Rama de integración:** `claude/project-thread-iuc0cy` (la de la PR 1). Nadie hace commit
   directo en ella ni en `main`: todo entra por PR. **Pueden fusionar Detri y Claude**;
   a `main`, solo si Detri lo pide.
