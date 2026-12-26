@@ -62,7 +62,7 @@ Las ilustraciones de las guías son dibujos propios de cada marca, no capturas r
 
 | Perfil | Móvil | Estado |
 | :--- | :--- | :--- |
-| `vivo-originos7` | Vivo X500 Pro Max (V2602A, OriginOS 7, Android 17, MediaTek) | Copia de solo lectura probada y listas revisadas con ella; los pasos 4 a 9, pendientes de probar en el móvil |
+| `vivo-originos7` | Vivo X500 Pro Max (V2602A, OriginOS 7, Android 17, MediaTek) | Probado en el móvil real: copia, y pasos 4 a 9 el 21 de diciembre de 2026. Los cambios posteriores están en parte sin probar |
 | `samsung-oneui` | Samsung Galaxy A57 (SM-A576B, One UI 9, Android 17) | Copia de solo lectura probada; la limpieza, pendiente de probar en el móvil |
 | `honor-magicos` | Honor con MagicOS 11 y Android 17, ROM china (p. ej. Magic 9 Pro Max) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un Honor |
 | `oppo-coloros` | OPPO y OnePlus con ColorOS 17 y Android 17, ROM china (p. ej. Find X9 Pro, OnePlus 15) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un OPPO |
@@ -92,7 +92,7 @@ Si algo va mal, Globbie para, muestra una **alerta roja** y ofrece «Restaurar e
 | **Intermedio** | Consola plegada. Eliges qué extras opcionales quitar. |
 | **Avanzado** | Consola abierta y el comando exacto de cada cambio. |
 
-En los tres niveles rigen las mismas reglas de seguridad. El nivel se cambia en **Ajustes**, donde también se eligen el tema (Tinta, Viñeta, Globo o Recreativa), el idioma (español o inglés) y, en Accesibilidad, el tipo y el tamaño de letra.
+En los tres niveles rigen las mismas reglas de seguridad. El nivel se cambia en **Ajustes**, donde también se eligen el tema (Tinta, Viñeta, Globo, Recreativa o Grok), el idioma (español o inglés) y, en Accesibilidad, el tipo y el tamaño de letra.
 
 ## Cómo conseguir el instalador
 

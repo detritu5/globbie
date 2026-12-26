@@ -1,13 +1,15 @@
 # HANDOFF · Globbie
 
-Archivo de traspaso entre **Claude** (sesiones en la nube, ramas `claude/...`) y **Antigravity**
-(en el PC de Detri, ramas `antigravity/...`). Solo trabaja uno a la vez. Quien empieza un turno lo
-lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
+Archivo de traspaso entre los agentes que trabajan en el proyecto: **Claude** (en la nube, ramas
+`claude/...`), **Antigravity** (en el PC de Detri, ramas `antigravity/...`), **Cursor** (al que
+Detri llama también «Grok Build», ramas `cursor/...`) o cualquier otro. Solo trabaja uno a la vez.
+Quien empieza un turno lo lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **24 dic 2026**, Claude, rama `claude/project-thread-qac89l` (aviso y botón
-  que faltaban en «Comprobar tras actualizar»).
+- Última actualización: **26 dic 2026**, Claude, rama `claude/project-thread-qac89l` (repaso del
+  traspaso tras fusionar la PR 40; sin cambios de código).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
-  `CLAUDE.md`).
+  `CLAUDE.md`). Si tu herramienta no lo carga sola, léelo antes de tocar nada.
+- Detri aparece en algún texto antiguo como «DeividT»: es la misma persona.
 
 ## 1. Qué es Globbie
 
@@ -20,22 +22,23 @@ como móvil global; después OPPO/OnePlus, Honor, Xiaomi y realme.
 
 Qué documento abrir según la tarea: `AGENTS.md`, sección 1.
 
-## 2. Estado de ramas y PR (24 dic 2026)
+## 2. Estado de ramas y PR (26 dic 2026)
 
 Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
-| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que DeividT (Detri) lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 24 dic |
+| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 26 dic |
 
-- Las PR 2 a 39 están fusionadas en la rama de la PR 1.
-- Extremo comprobado de la rama de integración: `64c8a64` (fusión de la PR 39, 24 dic 2026).
-- Turno en curso: `claude/project-thread-qac89l`, con su PR contra la rama de integración (solo
-  interfaz: aviso y botón de «Comprobar tras actualizar»).
+- Las PR 2 a 40 están fusionadas en la rama de la PR 1. No queda ninguna rama con trabajo sin
+  fusionar.
+- Último cambio de código en la rama de integración: `b76d240` (fusión de la PR 40, 26 dic 2026),
+  con la CI en verde y los dos instaladores hechos (ejecución `51924267499`). Lo que venga después
+  y no esté en la tabla de arriba es solo documentación de este traspaso.
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
-  sin DeividT.
+  sin Detri.
 
 ### Cómo empezar desde otro entorno (otra IDE)
 
@@ -43,11 +46,11 @@ Sigue la sección 4. En resumen:
 
 1. `git fetch --all --prune` y mira las PR abiertas en GitHub.
 2. Lee este archivo y `AGENTS.md`.
-3. Parte del extremo de `claude/project-thread-iuc0cy`. Si la PR de `claude/project-thread-qac89l`
-   aún no está fusionada, parte de esa rama.
+3. Parte del extremo de `claude/project-thread-iuc0cy`, salvo que haya otra PR abierta además de
+   la #1: entonces, parte de su rama (sección 4).
 4. Crea tu rama desde esa base (por ejemplo `claude/...`, `cursor/...` o `antigravity/<tema>`).
 
-### Lote fusionado el 24 dic 2026
+### Lote fusionado del 24 al 26 dic 2026
 
 Todo esto ya está en la rama de integración:
 
@@ -79,6 +82,8 @@ Todo esto ya está en la rama de integración:
 - **PR 38 (`fd65de5`):** cierre de turno en `HANDOFF.md` e historial tras fusionar las PR 35–37 y
   superar la prueba de Wi-Fi.
 - **PR 39 (`64c8a64`):** cierre de la prueba real de «Volver a conectar». Solo documentación.
+- **PR 40 (`b76d240`):** «Comprobar tras actualizar» avisa si la comprobación falla y deja repetirla;
+  las apps que se desinstalan en el móvil tienen su bloque «Empezar» en el paso 3.
 
 La PR 24 (23 dic) también está fusionada: copia del Xiaomi de un tester y refuerzo de los
 intocables en el paso 7.
@@ -132,10 +137,11 @@ intocables en el paso 7.
    (cable vs Wi-Fi idénticos: 534 apps, 47 intocables, mismos datos, misma carpeta/copia/historial;
    «Volver a conectar» probado con el instalador de `28bd201` con informe `PASS_READY_TO_REBOOT`,
    252 lecturas, 0 escrituras y ZIP anonimizado verificado sin fugas de IP, mDNS ni datos
-   personales). No queda nada pendiente de Wi-Fi.
+   personales). Esas pruebas fueron solo de lectura: limpiar y restaurar por Wi-Fi sigue sin
+   probarse en un móvil real.
    **«Comprobar tras actualizar»:** sin probar en un móvil el botón de desinstalar en el móvil del
    paso 3 (usa el mismo circuito que la limpieza, que sí está probado).
-   DeividT dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
+   Detri dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
    no vuelven a esta lista.
 3. **Con copias de testers de Honor u OPPO chinos:** confirmar `models` y `rom_pattern`, si guardan los 3
    ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
@@ -152,7 +158,7 @@ intocables en el paso 7.
      conexión inalámbrica usan `--bg` (`#0a0a0a`) y el buscador usa `--surface` (`#141414`).
      `#0f0f0f` es hoy `--surface-2` y el fondo de la barra lateral.
    - Fuera de alcance salvo que Detri lo pida: emparejamiento por QR y variante clara del tema Grok.
-7. **No fusionar a `main` ni publicar nada** sin que DeividT lo pida.
+7. **No fusionar a `main` ni publicar nada** sin que Detri lo pida.
 
 ## 4. Protocolo de turnos
 
@@ -163,8 +169,8 @@ intocables en el paso 7.
 3. Elige la base:
    - Por defecto, la rama de integración `claude/project-thread-iuc0cy`.
    - Si la PR del turno anterior aún no está fusionada, parte de **su rama** para no perder trabajo.
-4. Crea tu rama: `git switch -c antigravity/<tema> origin/<base>` (Claude usa la rama que le
-   asigna su sesión).
+4. Crea tu rama: `git switch -c <herramienta>/<tema> origin/<base>` (Antigravity,
+   `antigravity/...`; Cursor, `cursor/...`; Claude usa la rama que le asigna su sesión).
 
 **Durante el turno**
 
@@ -182,9 +188,21 @@ intocables en el paso 7.
 3. Abre una PR en borrador contra la base que usaste (o deja la rama subida y dile su nombre a
    Detri).
 
+**Comprobar el traspaso** (al terminar y al empezar; se hace a mano, no hay un programa que lo haga)
+
+- [ ] Las PR abiertas en GitHub son las de la tabla de la sección 2.
+- [ ] `git branch -r --no-merged origin/claude/project-thread-iuc0cy` no enseña ramas con trabajo
+      que este archivo no nombre.
+- [ ] La CI del extremo de la rama de integración está en verde.
+- [ ] Los pendientes de la sección 3 ya hechos se han quitado, y la sección 6 tiene la fila del
+      turno.
+
 **Cambio de herramienta**
 
 - De Claude a Antigravity: Detri abre el repo en Antigravity y le pide seguir según `HANDOFF.md`.
+- A otra herramienta (Cursor u otro modelo): Detri abre el repo y le pide «lee `AGENTS.md` y
+  `HANDOFF.md` y sigue desde ahí». La CI se lanza al subir ramas `claude/**` y `antigravity/**`;
+  con otro prefijo, solo al abrir la PR.
 - De Antigravity a Claude: Detri dice en el chat del proyecto «vuelvo de Antigravity, su rama es
   `antigravity/<tema>`». Claude hace `fetch`, lee este archivo y continúa desde esa rama.
 - Pueden fusionar PR Detri y Claude (a `main`, solo si Detri lo pide). Antes de cambiar de
@@ -226,6 +244,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionar esta PR. Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |
+| 2026-12-26 | Claude | `claude/project-thread-qac89l` | A petición de Detri, repaso del traspaso: comparado con GitHub (PR, ramas y CI) y corregido lo anticuado en este archivo, `AGENTS.md`, `README.md` y el historial. El protocolo vale para cualquier herramienta y tiene una lista para comprobar el traspaso. Sin cambios de código | Nada a medias. Siguiente paso, lo que elija Detri de la sección 3 |
+| 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionada en `b76d240` (PR 40). Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |
 | 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Fusionada en `64c8a64` (PR 39) |
-| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-turno-handoff` | Cierre de turno y traspaso al día tras fusionar las PR 35, 36 y 37 en `claude/project-thread-iuc0cy` (`28bd201`) y superar la prueba real de Wi-Fi en el Vivo V2602A (534 apps, 47 intocables, cable y Wi-Fi idénticos). PR 35–37 pasadas al historial. Sin cambios de código | Fusionada en `fd65de5` (PR 38) |
