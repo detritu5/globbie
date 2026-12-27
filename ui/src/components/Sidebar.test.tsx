@@ -42,7 +42,7 @@ test("la ficha del móvil refleja el perfil", () => {
       writes_allowed: false, installer_step: true,
     },
   }));
-  expect(screen.getByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(screen.getByText("Soportado (en pruebas)")).toBeInTheDocument();
 });
 
 test("la barra lateral marca el paso 5 como 'No hace falta' en Samsung", () => {

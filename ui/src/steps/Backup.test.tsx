@@ -47,7 +47,7 @@ test("muestra el resumen y el estado del perfil en pruebas", async () => {
   expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
   expect(screen.getByRole("button", { name: "Hacer la copia" })).toBeDisabled();
   resolve(summary);
-  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(await screen.findByText("Soportado (en pruebas)")).toBeInTheDocument();
   expect(screen.getByText("V2507A (vivo X300)")).toBeInTheDocument();
   expect(screen.getByText("MediaTek")).toBeInTheDocument();
   expect(screen.getByText("512")).toBeInTheDocument();
@@ -68,7 +68,7 @@ test("la copia conserva el transporte y el serial de hardware del móvil", async
   vi.mocked(api.captureBackup).mockResolvedValue(summary);
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
-  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(await screen.findByText("Soportado (en pruebas)")).toBeInTheDocument();
   expect(useStore.getState().device).toMatchObject({
     serial: "10AD5Z2",
     transport: "tcp",
@@ -161,7 +161,7 @@ test("sin writes_allowed no aparece Continuar", async () => {
   vi.mocked(api.captureBackup).mockResolvedValue(summary);
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
-  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(await screen.findByText("Soportado (en pruebas)")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
   expect(
     screen.getByText("Este móvil todavía no está confirmado: de momento Globbie solo mira, no cambia nada."),
@@ -263,7 +263,7 @@ test("con una copia anterior no obliga a repetirla: lectura rápida y lo que cam
   expect(await screen.findByText(/El sistema se ha actualizado/)).toBeInTheDocument();
   expect(screen.getByText("Apps nuevas (1)")).toBeInTheDocument();
   expect(api.captureBackup).not.toHaveBeenCalled();
-  expect(screen.getByText(/Vivo · OriginOS 7 · elegido solo por marca y modelo/)).toBeInTheDocument();
+  expect(screen.getByText(/Vivo · OriginOS 7 \(elegido solo por marca y modelo\)/)).toBeInTheDocument();
   // La ficha del móvil va por apartados desplegables.
   expect(await screen.findByText("Batería")).toBeInTheDocument();
   expect(screen.getByText("Ciclos de carga")).toBeInTheDocument();
@@ -323,7 +323,7 @@ test("en móviles de solo lectura muestra el modo tester y copia una ficha sin n
   });
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
-  expect(await screen.findByText("Modo tester · Solo lectura")).toBeInTheDocument();
+  expect(await screen.findByText("Modo tester (solo lectura)")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Copiar ficha para enviar" }));
   expect(await screen.findByText("Ficha copiada al portapapeles (sin datos personales).")).toBeInTheDocument();
   expect(writeText).toHaveBeenCalledTimes(1);
@@ -562,7 +562,7 @@ test("sin writes_allowed no se comprueba ni se ofrece volver a aplicar", async (
   vi.mocked(api.captureBackup).mockResolvedValue(summary);
   render(<Backup />);
   fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
-  expect(await screen.findByText("Soportado · en pruebas")).toBeInTheDocument();
+  expect(await screen.findByText("Soportado (en pruebas)")).toBeInTheDocument();
   expect(api.otaRecheck).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();
 });
@@ -577,7 +577,7 @@ test("versión para testers: al terminar la copia pide exportar y enviar, sin Co
   expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar para revisar" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copiar ficha para enviar" })).toBeInTheDocument();
-  expect(screen.queryByText("Modo tester · Solo lectura")).not.toBeInTheDocument();
+  expect(screen.queryByText("Modo tester (solo lectura)")).not.toBeInTheDocument();
   expect(api.otaRecheck).not.toHaveBeenCalled();
   expect(api.applyOta).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Volver a aplicar lo seleccionado" })).not.toBeInTheDocument();

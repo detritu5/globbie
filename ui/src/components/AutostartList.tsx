@@ -54,11 +54,13 @@ export default function AutostartList({ apps }: { apps: ManualRules[] }) {
             <li key={a.package}>
               {a.name ?? a.package}
               {s && (
-                <span className="muted">
-                  {" "}
-                  · {t("autostart.auto")}: <span className={s.autostart === false ? "warn" : undefined}>{mark(s.autostart)}</span>
-                  {" "}
-                  · {t("autostart.assoc")}: <span className={s.associated === false ? "warn" : undefined}>{mark(s.associated)}</span>
+                <span className="muted autostart-meta">
+                  <span>
+                    {t("autostart.auto")}: <span className={s.autostart === false ? "warn" : undefined}>{mark(s.autostart)}</span>
+                  </span>
+                  <span>
+                    {t("autostart.assoc")}: <span className={s.associated === false ? "warn" : undefined}>{mark(s.associated)}</span>
+                  </span>
                 </span>
               )}
             </li>

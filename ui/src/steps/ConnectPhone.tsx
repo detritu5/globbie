@@ -326,7 +326,11 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
                 {formError}
               </p>
             )}
-            <button type="submit" className="primary" disabled={!canPair || busy !== null}>
+            <button
+              type="submit"
+              className={!ready && !needConnectAddress ? "primary" : undefined}
+              disabled={!canPair || busy !== null}
+            >
               {t("wireless.pair")}
             </button>
           </form>
@@ -354,7 +358,11 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
                 {formError}
               </p>
             )}
-            <button type="submit" className="primary" disabled={!canConnect || busy !== null}>
+            <button
+              type="submit"
+              className={!ready ? "primary" : undefined}
+              disabled={!canConnect || busy !== null}
+            >
               {t("wireless.connect")}
             </button>
           </form>
@@ -366,7 +374,7 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
         )}
         <button
           type="button"
-          className="primary"
+          className={ready || !wireless ? "primary" : undefined}
           disabled={!ready}
           onClick={() => {
             useStore.getState().setResumeWireless(false);

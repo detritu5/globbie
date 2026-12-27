@@ -739,7 +739,7 @@ export default function InstallApps() {
             <p className="muted">{t("install.google_off")}</p>
             {guide && <SlideViewer guide={guide} level={level} onFinish={() => {}} />}
             {guideError && !guide && <p role="alert" className="blocked-msg">{t("install.guide_failed")}</p>}
-            <button type="button" className="primary" onClick={() => void load()}>
+            <button type="button" className={canInstall ? undefined : "primary"} onClick={() => void load()}>
               {t("install.google_activated")}
             </button>
           </>
@@ -828,7 +828,7 @@ export default function InstallApps() {
         )}
         <button
           type="button"
-          className="primary"
+          className={canInstall ? undefined : "primary"}
           disabled={!gate?.open || busy || keyboardBusy || droppingBusy || alerted}
           onClick={() => void proceed()}
         >

@@ -332,6 +332,14 @@ export default function InstallerBypass() {
   const working = restore.kind === "working";
   const canContinue =
     !!gate?.open && !alerted && phase.kind !== "applying" && phase.kind !== "loading" && phase.kind !== "lost" && !working;
+  const hasApplyPrimary =
+    phase.kind === "review" &&
+    !alerted &&
+    (() => {
+      const shields = phase.plan.items.filter(([it]) => it.kind === "shield");
+      const missingInstallerX = shields.length > 0 && shields.every(([, s]) => s.kind === "not_present");
+      return !missingInstallerX && phase.plan.items.some(([, s]) => isProposed(s));
+    })();
 
   return (
     <div className="debloat installer-bypass">
@@ -418,7 +426,12 @@ export default function InstallerBypass() {
               {markError}
             </p>
           )}
-          <button type="button" className="primary" disabled={!canContinue} onClick={() => void proceed()}>
+          <button
+            type="button"
+            className={hasApplyPrimary ? undefined : "primary"}
+            disabled={!canContinue}
+            onClick={() => void proceed()}
+          >
             {t("bypass.continue")}
           </button>
           {gate && !gate.open && !alerted && (

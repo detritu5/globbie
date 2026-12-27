@@ -174,7 +174,6 @@ export default function Settings() {
 
         {section === "language" && (
           <>
-            <p className="muted">{t("settings.language.hint")}</p>
             <Choices
               legend={t("settings.section.language")}
               hideLegend

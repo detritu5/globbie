@@ -46,7 +46,7 @@ test("la hora usa el reloj de 0 a 23 (hourCycle h23, no hour12: false)", () => {
 
 test("intermedio la ve plegada con el número de registros", () => {
   render(<Console level="intermedio" lines={three} />);
-  const head = screen.getByRole("button", { name: /Consola · 3 registros/ });
+  const head = screen.getByRole("button", { name: /Consola \(3 registros\)/ });
   expect(screen.queryByText(/adb devices -l1/)).not.toBeInTheDocument();
   fireEvent.click(head);
   expect(screen.getByText(/adb devices -l1/)).toBeInTheDocument();

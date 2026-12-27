@@ -645,7 +645,7 @@ test("si la instalación falla la fila dice Sin instalar", async () => {
   );
   setup("intermedio");
   fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
-  expect(await within(rowOf("Canta")).findByText("Sin instalar · se reintentará")).toBeInTheDocument();
+  expect(await within(rowOf("Canta")).findByText("Sin instalar (se reintentará)")).toBeInTheDocument();
   expect(within(rowOf("Canta")).queryByText("Se instalará")).not.toBeInTheDocument();
 });
 

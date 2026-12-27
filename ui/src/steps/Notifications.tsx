@@ -382,6 +382,7 @@ export default function Notifications() {
   const working = restore.kind === "working";
   const canContinue =
     !!gate?.open && !alerted && !(phase.kind === "done" && phase.rulesFailed) && phase.kind !== "applying" && phase.kind !== "loading" && phase.kind !== "lost" && !working;
+  const hasApplyPrimary = phase.kind === "review" && chosen(phase.plan).length > 0 && !alerted;
 
   return (
     <div className="debloat notifications">
@@ -588,7 +589,12 @@ export default function Notifications() {
               {markError}
             </p>
           )}
-          <button type="button" className="primary" disabled={!canContinue} onClick={() => void proceed()}>
+          <button
+            type="button"
+            className={hasApplyPrimary ? undefined : "primary"}
+            disabled={!canContinue}
+            onClick={() => void proceed()}
+          >
             {t("notif.continue")}
           </button>
           {gate && !gate.open && !alerted && (
