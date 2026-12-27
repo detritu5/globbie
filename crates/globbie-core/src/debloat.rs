@@ -14,7 +14,7 @@ use crate::bypass::Gate;
 use crate::device::{connection_state_identified, ConnectionState};
 use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal, TweakStatus};
 use crate::profiles::{DebloatPackage, Profile};
-use crate::report::unresolved_alert;
+use crate::report::{change_is_superseded, unresolved_alert};
 use crate::safety::{
     policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
     WriteContext,
@@ -1287,8 +1287,9 @@ pub fn debloat_gate(journal: &Journal) -> Gate {
             list.push(name);
         }
     };
-    for c in journal.changes() {
-        if journal.restored(c.id) {
+    let changes = journal.changes();
+    for c in &changes {
+        if journal.restored(c.id) || change_is_superseded(c, &changes, journal) {
             continue;
         }
         let name = c.name.clone().unwrap_or_else(|| c.package.clone());

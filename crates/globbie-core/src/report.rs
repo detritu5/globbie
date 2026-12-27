@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::adb::{Adb, AdbError, AppOpMode};
 use crate::debloat::{check_device, StopReason};
-use crate::journal::{ChangeStatus, Journal, TweakEntry, TweakStatus};
+use crate::journal::{ChangeEntry, ChangeStatus, Journal, TweakEntry, TweakStatus};
 use crate::notifications::is_extra;
 use crate::profiles::Profile;
 use crate::progress::StepMark;
@@ -93,6 +93,21 @@ fn is_superseded(entry: &TweakEntry, tweaks: &[TweakEntry], journal: &Journal) -
         later.id > entry.id
             && later.tweak == entry.tweak
             && (later.status == TweakStatus::Done || journal.restored(later.id))
+    })
+}
+
+/// ¿Este fallo o pendiente antiguo de un paquete quedó superado por una entrada posterior del
+/// mismo paquete que terminó en `Done` o se restauró limpiamente (sin restauración fallida)?
+pub(crate) fn change_is_superseded(
+    entry: &ChangeEntry,
+    changes: &[ChangeEntry],
+    journal: &Journal,
+) -> bool {
+    changes.iter().any(|later| {
+        later.id > entry.id
+            && later.package == entry.package
+            && !journal.restore_failed(later.id)
+            && (matches!(later.status, ChangeStatus::Done { .. }) || journal.restored(later.id))
     })
 }
 
@@ -240,12 +255,20 @@ pub fn final_report(
                 last.insert(&c.package, Outcome::Disabled);
             }
             ChangeStatus::Done { .. } => {}
-            ChangeStatus::Pending => push_unique(&mut pending, &c.package),
+            ChangeStatus::Pending => {
+                if !change_is_superseded(c, &changes, journal) {
+                    push_unique(&mut pending, &c.package);
+                }
+            }
             ChangeStatus::Protected { .. } => {
                 last.insert(&c.package, Outcome::Protected);
                 push_unique(&mut protected, &c.package);
             }
-            ChangeStatus::Failed { .. } => push_unique(&mut failed, &c.package),
+            ChangeStatus::Failed { .. } => {
+                if !change_is_superseded(c, &changes, journal) {
+                    push_unique(&mut failed, &c.package);
+                }
+            }
         }
     }
 
@@ -1216,5 +1239,36 @@ mod tests {
         assert_eq!(json["steps"]["installer_bypass"], "skipped");
         let none = report(&snap, &prof, &h.journal(), Some(&clean()));
         assert!(none.steps.is_empty());
+    }
+
+    #[test]
+    fn superseded_failed_and_pending_changes_do_not_block_gate_or_report() {
+        let h = Hist::new();
+        // Un intento fallido y otro pendiente sobre paquetes que luego terminan en Done.
+        h.change(
+            1,
+            "com.example.p1",
+            ChangeStatus::Failed {
+                detail: "timeout".into(),
+            },
+        );
+        h.change(2, "com.example.p1", done(GONE, false));
+        h.change(3, "com.example.p2", ChangeStatus::Pending);
+        h.change(4, "com.example.p2", done(GONE, false));
+
+        let journal = h.journal();
+        let gate = crate::debloat::debloat_gate(&journal);
+        assert!(
+            gate.open,
+            "la puerta debe abrirse tras reintento exitoso: {:?}",
+            gate.reasons
+        );
+
+        let snap = a57_snapshot();
+        let prof = samsung();
+        let r = report(&snap, &prof, &journal, Some(&clean()));
+        assert_eq!(r.verdict, Verdict::PassReadyToReboot);
+        assert!(r.failed.is_empty());
+        assert!(r.pending.is_empty());
     }
 }

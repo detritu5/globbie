@@ -1199,13 +1199,19 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
 const JOURNAL_FAILED_PREFIX: &str = "No se pudo escribir el historial en el PC";
 
 /// Base de crashes de la tanda: la que ya hay, o la que se toma ahora (al empezar la tanda).
+/// Nunca mantiene `slot` bloqueado mientras ejecuta `capture` (que corre `adb` y puede bloquear
+/// `st.session` en `TauriSink::record`), evitando el deadlock AB-BA con `ensure_session`.
 fn ensure_phone_baseline(
     slot: &Mutex<Option<String>>,
     capture: impl FnOnce() -> Result<String, DebloatError>,
 ) -> Result<(), DebloatError> {
-    let mut slot = slot.lock().unwrap();
-    if slot.is_none() {
-        *slot = Some(capture()?);
+    if slot.lock().unwrap().is_some() {
+        return Ok(());
+    }
+    let baseline = capture()?;
+    let mut guard = slot.lock().unwrap();
+    if guard.is_none() {
+        *guard = Some(baseline);
     }
     Ok(())
 }
@@ -4215,5 +4221,21 @@ mod tests {
             finish_set_keyboard(&store, &lock, SERIAL, outcome.clone()),
             outcome
         );
+    }
+
+    #[test]
+    fn ensure_phone_baseline_releases_mutex_while_capturing() {
+        let slot = Mutex::new(None);
+        ensure_phone_baseline(&slot, || {
+            // Si el mutex siguiera bloqueado durante la captura ADB, `try_lock` fallaría
+            // y se reproduciría el deadlock AB-BA con `ensure_session`.
+            assert!(
+                slot.try_lock().is_ok(),
+                "phone_baseline no debe quedar bloqueado mientras corre ADB"
+            );
+            Ok("baseline-crashes".to_string())
+        })
+        .unwrap();
+        assert_eq!(slot.lock().unwrap().as_deref(), Some("baseline-crashes"));
     }
 }

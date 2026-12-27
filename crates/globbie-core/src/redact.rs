@@ -212,6 +212,9 @@ static RENAMED_COMPONENT: LazyLock<Regex> =
     LazyLock::new(|| re(r"(com\.example\.userapp\d{3})/([A-Za-z0-9_.$]+)"));
 /// Serial de la depuración inalámbrica: `adb-<serial>-<código>._adb-tls-connect._tcp`.
 static MDNS_SERIAL: LazyLock<Regex> = LazyLock::new(|| re(r"^adb-([A-Za-z0-9]+)-"));
+/// Identificador mDNS/emparejamiento en cualquier texto (`adb-<serial>-<sufijo>`).
+static MDNS_GUID: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\badb-([A-Za-z0-9]{4,})-([A-Za-z0-9]+)\b"));
 
 /// Nombres que se pueden enseñar porque salen en los perfiles (listas de limpieza, catálogo de
 /// apps, ajustes del instalador): son de fábrica o públicos.
@@ -304,6 +307,13 @@ impl PhoneFacts {
             {
                 let args = string_args(&v);
                 let stdout = v.get("stdout").and_then(Value::as_str).unwrap_or("");
+                let stderr = v.get("stderr").and_then(Value::as_str).unwrap_or("");
+                for text in [stdout, stderr] {
+                    for c in MDNS_GUID.captures_iter(text) {
+                        f.serials.insert(c[0].to_string());
+                        f.serials.insert(c[1].to_string());
+                    }
+                }
                 if let Some(i) = args.iter().position(|a| a == "-s") {
                     if let Some(s) = args.get(i + 1) {
                         f.serials.insert(s.clone());
@@ -522,6 +532,9 @@ impl Redactor {
                 t = t.replace(real.as_str(), fake);
             }
         }
+        t = MDNS_GUID
+            .replace_all(&t, "adb-SERIAL-OCULTO-x")
+            .into_owned();
         t = IP_PORT.replace_all(&t, "IP-OCULTA").into_owned();
         t = MAC.replace_all(&t, "${1}02:00:00:00:00:00").into_owned();
         t = EMAIL.replace_all(&t, "correo@oculto").into_owned();
@@ -1447,5 +1460,42 @@ mod tests {
     #[test]
     fn real_samsung_capture_exports_without_personal_data() {
         real_capture_round_trip("a57", "samsung-oneui");
+    }
+
+    #[test]
+    fn mdns_and_pair_serials_are_redacted_even_for_other_phones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let session = tmp.path().join("2026-12-27_090000");
+        fs::create_dir_all(&session).unwrap();
+        let commands = [
+            serde_json::json!({
+                "args": ["mdns", "services"],
+                "stdout": "adb-OTROSER1234-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.30:41234\n",
+                "stderr": "",
+                "status": 0
+            }),
+            serde_json::json!({
+                "args": ["pair", "192.168.1.40:37123", "123456"],
+                "stdout": "Successfully paired to 192.168.1.40:37123 [guid=adb-PAIRSER9876-XyZ123]\n",
+                "stderr": "",
+                "status": 0
+            }),
+        ];
+        let body = commands
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        fs::write(session.join("commands.jsonl"), body).unwrap();
+
+        let facts = PhoneFacts::from_session(&session);
+        let redactor = Redactor::new(&PublicNames::default(), &facts);
+        let cleaned = redactor.text(
+            "mdns: adb-OTROSER1234-AbCdEf bare: OTROSER1234 pair: [guid=adb-PAIRSER9876-XyZ123] extra: adb-UNSEEN5555-QwErTy",
+        );
+        for secret in ["OTROSER1234", "PAIRSER9876", "UNSEEN5555"] {
+            assert!(!cleaned.contains(secret), "{secret} sigue en: {cleaned}");
+        }
     }
 }

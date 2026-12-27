@@ -686,6 +686,39 @@ pub fn apply_tweaks(
                 total,
                 package: t.label_es(),
             });
+            if let Tweak::BackgroundData { package, uid } = t {
+                match package_info(adb, package) {
+                    Ok(Some(info)) if info.uid == *uid => {}
+                    Ok(Some(_)) => {
+                        outcome.results.push((
+                            (*t).clone(),
+                            TweakResult::Failed(
+                                "La app se ha reinstalado y tiene otro UID.".into(),
+                            ),
+                        ));
+                        continue;
+                    }
+                    Ok(None) => {
+                        outcome
+                            .results
+                            .push(((*t).clone(), TweakResult::Rejected(Rejection::NotInstalled)));
+                        continue;
+                    }
+                    Err(AdbError::DeviceLost(_)) => {
+                        if recorded {
+                            outcome.batches.push(batch);
+                        }
+                        outcome.stopped = Some(StopReason::DeviceLost);
+                        return Ok(outcome);
+                    }
+                    Err(e) => {
+                        outcome
+                            .results
+                            .push(((*t).clone(), TweakResult::Failed(e.to_string())));
+                        continue;
+                    }
+                }
+            }
             let now = match read_state(adb, t) {
                 Ok(s) => s,
                 Err(AdbError::DeviceLost(_)) => {
@@ -1237,5 +1270,36 @@ Queries:
         assert_eq!(parse_appop(out, op), Some("default".into()));
         assert_eq!(appop_default_mode(out), Some("allow"));
         assert_eq!(appop_default_mode("No operations.\n"), None);
+    }
+
+    #[cfg(not(feature = "testers"))]
+    #[test]
+    fn apply_tweaks_rejects_background_data_with_stale_uid() {
+        let env = Env::x500();
+        let pkg = "com.whatsapp";
+        env.sim.set_state(
+            pkg,
+            crate::adb::PackageState {
+                installed: true,
+                disabled: false,
+            },
+        );
+        env.sim.set_info(pkg, 10999, &[], false);
+        let stale = Tweak::BackgroundData {
+            package: pkg.into(),
+            uid: 10111,
+        };
+        let out = env.apply(StepId::Notifications, std::slice::from_ref(&stale));
+        assert_eq!(out.results.len(), 1);
+        assert!(
+            matches!(&out.results[0].1, TweakResult::Failed(m) if m.contains("UID")),
+            "{:?}",
+            out.results
+        );
+        assert!(
+            env.sim.writes().is_empty(),
+            "no debe ejecutar netpolicy con un UID obsoleto: {:?}",
+            env.sim.writes()
+        );
     }
 }

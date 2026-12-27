@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import pkg from "../../package.json";
 import {
   applyOta,
@@ -166,6 +166,13 @@ export default function Backup() {
   const [phoneRunning, setPhoneRunning] = useState(false);
   /** Las que ya se han desinstalado en el móvil desde esta pantalla. */
   const [phoneGone, setPhoneGone] = useState<Set<string>>(new Set());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -290,8 +297,11 @@ export default function Backup() {
   };
 
   const applySelected = async (current: Extract<Phase, { kind: "done" }>) => {
-    if (!current.ota || current.applying || current.checking || phoneRunning) return;
+    if (!current.ota || current.applying || current.checking || phoneRunning || useStore.getState().writing) {
+      return;
+    }
     setPhase({ ...current, applying: true });
+    useStore.getState().setWriting(true);
     try {
       const applied = await applyOta([...selectedApps], [...selectedTweaks]);
       if (isAlertStop(applied.stopped))
@@ -307,14 +317,17 @@ export default function Backup() {
           otaError = detail(e);
         }
       }
-      setPhase({ ...current, applying: false, applied, ota, otaError });
+      if (mounted.current) setPhase({ ...current, applying: false, applied, ota, otaError });
     } catch (e) {
       const msg = detail(e);
+      if (!mounted.current) return;
       if (msg.startsWith(DEVICE_LOST_PREFIX)) setPhase({ kind: "lost" });
       else {
         useStore.getState().setError(msg);
         setPhase({ ...current, applying: false });
       }
+    } finally {
+      useStore.getState().setWriting(false);
     }
   };
 
@@ -467,7 +480,6 @@ export default function Backup() {
               selectedApps={selectedApps}
               selectedTweaks={selectedTweaks}
               busy={!!phase.applying || !!phase.checking || phoneRunning}
-              phoneRunning={phoneRunning}
               phoneGone={phoneGone}
               applied={phase.applied}
               alerted={lastStop !== null || phase.ota.alert !== null}
@@ -528,7 +540,7 @@ export default function Backup() {
               <button
                 type="button"
                 className="primary"
-                disabled={phoneRunning}
+                disabled={phoneRunning || !!phase.applying || !!phase.checking}
                 onClick={() => {
                   const st = useStore.getState();
                   st.continueAfterBackup(phase.summary);
@@ -594,7 +606,6 @@ function OtaCard({
   selectedApps,
   selectedTweaks,
   busy,
-  phoneRunning,
   phoneGone,
   applied,
   alerted,
@@ -608,7 +619,6 @@ function OtaCard({
   selectedApps: Set<string>;
   selectedTweaks: Set<number>;
   busy: boolean;
-  phoneRunning: boolean;
   phoneGone: Set<string>;
   applied?: OtaApplyOutcome;
   alerted: boolean;
@@ -744,7 +754,7 @@ function OtaCard({
             {t("ota.apply")}
           </button>
         )}
-        <button type="button" disabled={phoneRunning} onClick={goDebloat}>
+        <button type="button" disabled={busy} onClick={goDebloat}>
           {t("ota.review_debloat")}
         </button>
       </div>
