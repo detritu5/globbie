@@ -287,7 +287,7 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
           <p className="muted">{guideFinished ? t("connect.guide_finished") : t("connect.auto_detect")}</p>
         )}
         {wireless && usbAlready && (
-          <p role="alert">{t("wireless.usb_already")}</p>
+          <p role="alert" className="blocked-msg">{t("wireless.usb_already")}</p>
         )}
         {wireless && (
           <form className="wireless-form" onSubmit={(e) => void submitPair(e)} noValidate>
@@ -322,7 +322,7 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
               />
             </label>
             {formError && !needConnectAddress && (
-              <p id="wireless-error" role="alert">
+              <p id="wireless-error" role="alert" className="blocked-msg">
                 {formError}
               </p>
             )}
@@ -350,7 +350,7 @@ export default function ConnectPhone({ onDone }: { onDone: () => void }) {
               {t("wireless.connect_hint")}
             </p>
             {formError && (
-              <p id="wireless-connect-error" role="alert">
+              <p id="wireless-connect-error" role="alert" className="blocked-msg">
                 {formError}
               </p>
             )}

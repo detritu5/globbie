@@ -5,8 +5,8 @@ Archivo de traspaso entre los agentes que trabajan en el proyecto: **Claude** (e
 Detri llama también «Grok Build», ramas `cursor/...`) o cualquier otro. Solo trabaja uno a la vez.
 Quien empieza un turno lo lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **26 dic 2026**, Claude, rama `claude/project-thread-qac89l` (repaso del
-  traspaso tras fusionar la PR 40; sin cambios de código).
+- Última actualización: **27 dic 2026**, Antigravity (Gemini Neon), rama `antigravity/arreglos-auditoria-alta`
+  (auditoría completa de código + 27 arreglos Alta/Media/Baja + 6 arreglos visuales, PR en borrador).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`). Si tu herramienta no lo carga sola, léelo antes de tocar nada.
 - Detri aparece en algún texto antiguo como «DeividT»: es la misma persona.
@@ -29,6 +29,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 26 dic |
+| Borrador | `antigravity/arreglos-auditoria-alta` | `claude/project-thread-iuc0cy` | En borrador, pendiente de CI y revisión de Claude | Auditoría completa + 27 arreglos (7 Alta, 14 Media, 6 Baja) y 6 arreglos visuales en interfaz |
 
 - Las PR 2 a 40 están fusionadas en la rama de la PR 1. No queda ninguna rama con trabajo sin
   fusionar.
@@ -244,6 +245,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-27 | Antigravity (Gemini Neon) | `antigravity/arreglos-auditoria-alta` | Auditoría en profundidad (`@Revisor de Calidad` + `@Segunda Opinión`) y 4 commits con 27 arreglos verificados (7 Alta: deadlock AB-BA `phone_baseline`/`session`, `change_is_superseded`, UID actual en `BackgroundData`, seriales mDNS/`pair` en `redact.rs`, `refreshKeyboards` en paso 4, `writing` en `applySelected` y `onFileDrop`; 14 Media: OTA `fallback`/restaurar, `BackgroundData`→`Denied`, IPv6/IPv4 privada, `start_phone_uninstall`, `reconnect` Wi-Fi, `phone_baseline` en error, `settings_lock`+guardado atómico, `toolchain_lock`, `Debloat`/`Backup`/`History`/`PreparePc`/`PhoneUninstall`; 6 Baja: `df` partido, `pm path` `best_effort`, `DEVICE_LOST_PREFIX`, `last_wireless`, `state::lock`, tope de 500 líneas en consola) + 6 arreglos visuales (`progress determinate` en `Backup`/`Report`, `.install-apps`, aviso «Instalando…» al soltar APK, «Volver a aplicar» con 0 marcados, `.blocked-msg` vertical en `Debloat` y estilo de error en `ConnectPhone`). 548 pruebas `globbie-core`, 52 `globbie-app`, `clippy -D warnings`, `fmt`, 356 Vitest y `vite build` en verde | Revisión por otra familia (Claude) y CI de la PR en borrador; `TAURI-4` dejado fuera a propósito para no crear alerta roja sin salida |
 | 2026-12-26 | Claude | `claude/project-thread-qac89l` | A petición de Detri, repaso del traspaso: comparado con GitHub (PR, ramas y CI) y corregido lo anticuado en este archivo, `AGENTS.md`, `README.md` y el historial. El protocolo vale para cualquier herramienta y tiene una lista para comprobar el traspaso. Sin cambios de código | Nada a medias. Siguiente paso, lo que elija Detri de la sección 3 |
 | 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionada en `b76d240` (PR 40). Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |
-| 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Fusionada en `64c8a64` (PR 39) |

@@ -724,3 +724,13 @@ test("volver a aplicar tras actualizar activa writing y deshabilita Continuar y 
   expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Revisar en Limpieza" })).toBeEnabled();
 });
+
+test("desmarcar todos los elementos deshabilita Volver a aplicar lo seleccionado", async () => {
+  await openUndoneChange();
+  const apply = await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" });
+  expect(apply).toBeEnabled();
+  for (const cb of screen.getAllByRole("checkbox")) {
+    fireEvent.click(cb);
+  }
+  expect(apply).toBeDisabled();
+});

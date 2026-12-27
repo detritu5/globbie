@@ -460,7 +460,7 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .steps .skip { font-size: 0.79rem; color: var(--muted); }
 .backup-next { margin-top: 16px; }
 
-.debloat { display: flex; flex-direction: column; gap: 16px; max-width: 880px; }
+.debloat, .install-apps { display: flex; flex-direction: column; gap: 16px; max-width: 880px; }
 .debloat-notice { margin: 0; padding: 10px 14px; border: var(--line) solid var(--amber); border-radius: var(--radius-m); color: var(--amber); background: var(--warn-bg); }
 .debloat-warn { margin: 0; padding: 8px 14px; border-left: 3px solid var(--amber); background: var(--surface); }
 .tier-card { background: var(--surface); border: var(--line) solid var(--card-border); border-radius: var(--radius-l); padding: 16px 20px;
@@ -475,6 +475,8 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .plan-row.blocked strong { color: var(--muted); }
 .autostart-list .warn { color: var(--amber); font-weight: 600; }
 .blocked-msg { color: var(--amber); display: flex; gap: 6px; align-items: center; }
+.blocked-msg:has(ul) { flex-direction: column; align-items: flex-start; }
+.blocked-msg ul { margin: 4px 0 0; padding-left: 20px; }
 .plan-tech { margin: 6px 0 0; display: flex; flex-direction: column; gap: 2px; }
 .plan-tech dd { margin: 0; color: var(--muted); font-size: 0.86rem; }
 .plan-tech code { font-family: var(--font-mono); color: var(--text); word-break: break-all; }

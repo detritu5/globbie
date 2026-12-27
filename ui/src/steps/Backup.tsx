@@ -393,7 +393,7 @@ export default function Backup() {
                 aria-valuenow={phase.progress.done}
                 aria-valuemin={0}
                 aria-valuemax={phase.progress.total}
-                className="progress"
+                className="progress determinate"
               >
                 <span style={{ width: `${Math.round((phase.progress.done / phase.progress.total) * 100)}%` }} />
               </div>
@@ -770,7 +770,12 @@ function OtaCard({
       )}
       <div className="ota-actions">
         {canApply && (
-          <button type="button" className="primary" disabled={busy} onClick={onApply}>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || (selectedApps.size === 0 && selectedTweaks.size === 0)}
+            onClick={onApply}
+          >
             {t("ota.apply")}
           </button>
         )}

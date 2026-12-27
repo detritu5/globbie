@@ -765,6 +765,7 @@ export default function InstallApps() {
       <section className="tier-card drop-zone">
         <h3>{t("install.drop_title")}</h3>
         <p className="muted">{t("install.drop")}</p>
+        {droppingBusy && <p role="status" className="muted">{t("install.installing")}</p>}
         {dropped.map((d, i) => (
           <p key={`${d.name}${i}`} className={d.result.kind === "installed" || d.result.kind === "already_installed" ? "muted" : "blocked-msg"}>
             {d.result.message}
