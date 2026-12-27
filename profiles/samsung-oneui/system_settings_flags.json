@@ -1,0 +1,5 @@
+{
+  "_nota": "Sin ajustes de instalador: un Samsung global ya instala apps sin el filtro de Vivo. Si la copia del A57 muestra algún ajuste útil, se añade aquí con su valor para restaurar.",
+  "installer_bypass_flags": [],
+  "default_pem_whitelist_candidates": []
+}

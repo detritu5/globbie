@@ -1,0 +1,42 @@
+{
+  "id": "connect-wireless",
+  "title": "Connect the phone without a cable",
+  "slides": [
+    {
+      "illustration": "wifi-misma.svg",
+      "title": "Connect the phone to the same Wi-Fi",
+      "body": [
+        "The PC and the phone must be on the same Wi-Fi network.",
+        "Connecting without a cable needs Android 11 or later. If Developer options aren't on yet, first follow the first three slides of the cable guide."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Turn on «Depuración inalámbrica»",
+      "body": [
+        "Open «Opciones de desarrollador» and turn on «Depuración inalámbrica». Vivo: «Ajustes» › «Gestión del sistema». Samsung: at the end of Settings. Xiaomi, OPPO, OnePlus and Realme: «Ajustes adicionales». Honor: «Sistema y actualizaciones».",
+        "If the phone asks whether to allow wireless debugging on this network, tap «Permitir». If the phone doesn't trust the network, it may turn it off by itself: mark the network as trusted or use the cable."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Open «Vincular dispositivo con código»",
+      "body": [
+        "Inside «Depuración inalámbrica», tap «Vincular dispositivo con código».",
+        "The phone shows a 6-digit code and, below it, the IP address and port. Don't close this window until you're done: the code expires when you close it."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "globbie-datos.svg",
+      "title": "Enter the details in Globbie",
+      "body": [
+        "Copy the IP address and port, and the 6-digit code, into Globbie, then press «Pair and connect».",
+        "When the phone shows as connected, press Continue."
+      ],
+      "only_novato": false
+    }
+  ]
+}

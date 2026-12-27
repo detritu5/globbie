@@ -1,0 +1,42 @@
+{
+  "id": "connect-wireless",
+  "title": "Conectar el móvil sin cable",
+  "slides": [
+    {
+      "illustration": "wifi-misma.svg",
+      "title": "Conecta el móvil a la misma Wi-Fi",
+      "body": [
+        "El PC y el móvil tienen que estar en la misma red Wi-Fi.",
+        "La conexión sin cable necesita Android 11 o posterior. Si las Opciones de desarrollador no están activadas, sigue primero las tres primeras diapositivas de la guía del cable."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Activa la Depuración inalámbrica",
+      "body": [
+        "Entra en Opciones de desarrollador y activa Depuración inalámbrica. Vivo: Ajustes › Gestión del sistema. Samsung: al final de Ajustes. Xiaomi, OPPO, OnePlus y Realme: Ajustes adicionales. Honor: Sistema y actualizaciones.",
+        "Si el móvil pregunta si quieres permitir la depuración inalámbrica en esta red, pulsa Permitir. Si la red no es de confianza para el móvil, puede apagarla sola: márcala como red de confianza o usa el cable."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Abre Vincular dispositivo con código",
+      "body": [
+        "Dentro de Depuración inalámbrica, toca Vincular dispositivo con código.",
+        "El móvil muestra un código de 6 dígitos y, debajo, la dirección IP y el puerto. No cierres esta ventana hasta terminar: el código caduca al cerrarla."
+      ],
+      "only_novato": false
+    },
+    {
+      "illustration": "globbie-datos.svg",
+      "title": "Escribe los datos en Globbie",
+      "body": [
+        "Copia en Globbie la dirección IP y el puerto, y el código de 6 dígitos, y pulsa Emparejar y conectar.",
+        "Cuando el móvil aparezca como conectado, pulsa Continuar."
+      ],
+      "only_novato": false
+    }
+  ]
+}

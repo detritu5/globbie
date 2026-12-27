@@ -1,0 +1,8 @@
+* daemon not running; starting now at tcp:5037
+* daemon started successfully
+List of devices attached
+R5CT1234ABC            device usb:1-1 product:PD2501 model:V2501A device:PD2501 transport_id:1
+emulator-5554          unauthorized transport_id:2
+0123456789ABCDEF       no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html] usb:1-2 transport_id:3
+adb-XYZ._adb-tls-connect._tcp device product:PD2501 model:V2501A device:PD2501 transport_id:4
+

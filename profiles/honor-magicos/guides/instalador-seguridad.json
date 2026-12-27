@@ -1,0 +1,57 @@
+{
+  "id": "instalador-seguridad",
+  "title": "Quitar la comprobación al instalar apps",
+  "slides": [
+    {
+      "illustration": "honor-seguridad.svg",
+      "title": "Abre Más ajustes de seguridad",
+      "body": [
+        "Ve a Ajustes › Seguridad y privacidad › Más ajustes de seguridad.",
+        "Honor guarda aquí las comprobaciones que piden la huella al instalar un APK."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 46.7,
+        "w": 91.1,
+        "h": 10.3
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.SECURITY_SETTINGS"
+      }
+    },
+    {
+      "illustration": "honor-mas-seguridad.svg",
+      "title": "Apaga las dos comprobaciones",
+      "body": [
+        "Desactiva Comprobación de seguridad de aplicaciones externas.",
+        "Desactiva también Verificar identidad al instalar desde fuentes desconocidas y deja el Modo puro apagado."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 22.6,
+        "w": 91.1,
+        "h": 19.5
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "honor-desarrollador.svg",
+      "title": "Apaga las comprobaciones por USB",
+      "body": [
+        "Ve a Ajustes › Sistema y actualizaciones › Opciones de desarrollador.",
+        "Desactiva Verificar aplicaciones por USB y Supervisar aplicaciones instaladas por ADB."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 31.8,
+        "w": 91.1,
+        "h": 19.5
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
+      }
+    }
+  ]
+}

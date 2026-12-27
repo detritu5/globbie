@@ -1,0 +1,1 @@
+package:/system/custom/priv-app/EasyShare/EasyShare.apk

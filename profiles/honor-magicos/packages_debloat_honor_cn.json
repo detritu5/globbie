@@ -1,0 +1,705 @@
+{
+  "_nota": "Escrita el 18 dic 2026 sin copia de un Honor real (el perfil solo mira hasta tener una). Fuentes: manual de Detri del Magic 9 Pro Max CN (WKL-AN20, MagicOS 11, Android 17), UAD-ng (la base de Canta), XDA (debloat del Magic V2 y Magic 5 Pro), Honor Club (CN), TP-Honor-Toolkit, honor200-debloat y android-ad-cleaner (Honor WKL-AN20 real). Lo que no traiga el móvil se salta. Lo que el manual de Detri congela va con policy DISABLE.",
+  "tier_1_telemetry_and_active_cn_bloat": {
+    "description": "YOYO secuestrando el asistente, telemetría y autoinstaladores.",
+    "auto_execute": true,
+    "packages": [
+      {
+        "package": "com.hihonor.magicvoice",
+        "name": "YOYO (agente)",
+        "notes": "Le quita el asistente a Gemini en cada arranque. El manual de Detri lo congela, no lo borra.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.voiceengine",
+        "name": "Motor de voz de YOYO",
+        "notes": "Reconocimiento de voz chino de YOYO en segundo plano. El manual de Detri lo congela.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.android.UEInfoCheck",
+        "name": "Programa de experiencia de usuario",
+        "notes": "Envía datos de uso a Honor (TP-Honor-Toolkit, Honor Club).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.hiview",
+        "name": "HiView",
+        "notes": "Registros y diagnóstico que se envían a Honor. Quitado sin problemas en XDA (Magic V2). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.regservice",
+        "name": "Registro del dispositivo",
+        "notes": "Registra el móvil con el operador chino (Honor Club).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.collectcenter",
+        "name": "Centro de recopilación",
+        "notes": "Telemetría según TP-Honor-Toolkit; UAD-ng lo describe como el espacio de Favoritos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.autoinstallapkfrommcc",
+        "name": "Autoinstalador por país",
+        "notes": "Instala apps según el país de la SIM en la primera configuración. Quitado sin problemas en XDA. UAD-ng: Recomendado."
+      },
+      {
+        "package": "android.autoinstalls.config.honor.device",
+        "name": "Autoinstalador de Honor",
+        "notes": "Lista de apps que se instalan solas al configurar el móvil (honor200-debloat)."
+      },
+      {
+        "package": "com.hihonor.detectrepair",
+        "name": "Diagnóstico inteligente",
+        "notes": "Se queda en segundo plano y no aporta nada. UAD-ng: Recomendado."
+      }
+    ]
+  },
+  "tier_2_cn_plugins_and_setup_junk": {
+    "description": "Apps y servicios chinos sin uso fuera de China: tienda, pantalla -1, navegador, pagos, juegos, teclados chinos y restos de fábrica.",
+    "auto_execute": true,
+    "packages": [
+      {
+        "package": "com.hihonor.appmarket",
+        "name": "Tienda de apps de Honor",
+        "notes": "Sustituida por Google Play. Las apps instaladas desde ella dejan de actualizarse solas. El manual de Detri la borra. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.hiboard",
+        "name": "Pantalla -1",
+        "notes": "Pantalla a la izquierda del escritorio con noticias y servicios chinos (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.search",
+        "name": "Búsqueda de Honor",
+        "notes": "Buscador chino al deslizar hacia abajo en el escritorio (manual de Detri). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.searchservice",
+        "name": "Servicio de búsqueda",
+        "notes": "Indexa el móvil para la búsqueda de Honor; trae rastreadores. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.browser",
+        "name": "Navegador de Honor",
+        "notes": "Navegador con portales chinos (manual de Detri). Solo se quita si hay otro navegador instalado."
+      },
+      {
+        "package": "com.hihonor.baidu.browser",
+        "name": "Navegador de Honor (versión Baidu)",
+        "notes": "El navegador de la ROM china es la versión de Baidu (Honor Club, android-ad-cleaner). Solo se quita si hay otro navegador instalado."
+      },
+      {
+        "package": "com.honor.browser",
+        "name": "Navegador de Honor (nombre antiguo)",
+        "notes": "Mismo navegador con otro nombre (TP-Honor-Toolkit). Solo se quita si hay otro navegador instalado."
+      },
+      {
+        "package": "com.hihonor.browserhomepage",
+        "name": "Portada del navegador",
+        "notes": "Página de inicio del navegador de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.wallet",
+        "name": "Honor Wallet (China)",
+        "notes": "Cartera para transporte y pagos en China (manual de Detri). Se sustituye por Google Wallet."
+      },
+      {
+        "package": "com.hihonor.hnpanpayservice",
+        "name": "Servicio de pago de Honor",
+        "notes": "Pagos en la nube de Honor; NFC y Google Wallet siguen funcionando (XDA). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.gamecenter",
+        "name": "Centro de juegos",
+        "notes": "Tienda de juegos china con pagos locales (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.himovie",
+        "name": "Vídeo de Honor",
+        "notes": "Vídeo ligado a plataformas chinas (manual de Detri)."
+      },
+      {
+        "package": "com.huawei.himovie.partner1",
+        "name": "Vídeo (socio 1)",
+        "notes": "Complemento de la app de vídeo china (Honor Club)."
+      },
+      {
+        "package": "com.huawei.himovie.partner2",
+        "name": "Vídeo (socio 2)",
+        "notes": "Complemento de la app de vídeo china (Honor Club)."
+      },
+      {
+        "package": "com.hihonor.music",
+        "name": "Música de Honor",
+        "notes": "Catálogo en línea solo para China (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.cloudmusic",
+        "name": "NetEase Cloud Music (Honor)",
+        "notes": "Versión de Honor de NetEase Music (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.hihonor.dzreader",
+        "name": "Lector de libros",
+        "notes": "Novelas y libros en chino (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.skytone",
+        "name": "Skytone",
+        "notes": "Datos móviles virtuales para China (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.redteamobile.roaming",
+        "name": "Roaming RedTea",
+        "notes": "Venta de datos en el extranjero (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.hihonor.magazine",
+        "name": "Revista de la pantalla de bloqueo",
+        "notes": "Fondos con textos y enlaces en chino (manual de Detri). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.tips",
+        "name": "Consejos",
+        "notes": "Manual de trucos en chino (manual de Detri). Quitado sin problemas en XDA y UAD-ng."
+      },
+      {
+        "package": "com.hihonor.servicecenter",
+        "name": "Centro de servicios",
+        "notes": "Servicios y anuncios chinos (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.honor.yoyocards",
+        "name": "Tarjetas de YOYO",
+        "notes": "Tarjetas de sugerencias chinas (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.hihonor.vassistant",
+        "name": "YOYO (asistente de voz)",
+        "notes": "El asistente chino; se sustituye por Gemini (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.assistant",
+        "name": "Sugerencias de YOYO",
+        "notes": "Sugerencias con IA. Quitado sin problemas en XDA (Magic V2). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.awareness",
+        "name": "Motor de contexto de YOYO",
+        "notes": "Alimenta las tarjetas de YOYO. El manual de Detri lo congela. Si usas el Magic Pen, hace falta para emparejarlo (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.synergy",
+        "name": "Sinergia de nube y red",
+        "notes": "Servicios de nube para empresas (manual de Detri, XDA). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.quickengine",
+        "name": "Motor de apps rápidas",
+        "notes": "Mini apps chinas sin instalar, con anuncios (android-ad-cleaner).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.quickgame",
+        "name": "Juegos rápidos",
+        "notes": "Juegos instantáneos con anuncios (android-ad-cleaner)."
+      },
+      {
+        "package": "com.honor.quickgamecenter",
+        "name": "Centro de juegos rápidos",
+        "notes": "Juegos instantáneos con anuncios (android-ad-cleaner)."
+      },
+      {
+        "package": "com.baidu.swan",
+        "name": "Mini apps de Baidu",
+        "notes": "Programas de Baidu dentro de otras apps (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.baidu.input_hihonor",
+        "name": "Teclado Baidu (Honor)",
+        "notes": "Teclado chino. Solo se toca con Gboard instalado y activo (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.baidushurufa",
+        "name": "Conector del teclado Baidu",
+        "notes": "Acompaña al teclado Baidu (manual de Detri)."
+      },
+      {
+        "package": "com.sohu.inputmethod.sogou.honor",
+        "name": "Teclado Sogou (Honor)",
+        "notes": "Teclado chino. Solo se toca con Gboard instalado y activo (TP-Honor-Toolkit)."
+      },
+      {
+        "package": "com.hihonor.hnstartupguide",
+        "name": "Guía de primer arranque",
+        "notes": "Solo sirve en la primera configuración. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.android.hnupgradeguide",
+        "name": "Guía de la tienda de Honor",
+        "notes": "Guía que sale al abrir la tienda la primera vez. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.android.upgradeguide",
+        "name": "Guía de actualización",
+        "notes": "Guía tras actualizar el sistema (honor200-debloat)."
+      },
+      {
+        "package": "com.hihonor.mmitest",
+        "name": "Pruebas de hardware",
+        "notes": "Menú oculto de pruebas de fábrica. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.android.projectmenu",
+        "name": "Menú de proyecto",
+        "notes": "Ajustes ocultos de fábrica (*#*#2846579#*#*). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.remotepassword",
+        "name": "Contraseña remota",
+        "notes": "Servicio de Honor ID sin uso fuera de China; quitado sin problemas en XDA. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.securitypluginbase",
+        "name": "Complemento de antivirus",
+        "notes": "Base del antivirus chino de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.huawei.fans",
+        "name": "Comunidad de fans",
+        "notes": "Foro oficial. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.huawei.honorclub.android",
+        "name": "Honor Club",
+        "notes": "Red social de Honor. UAD-ng: Recomendado."
+      }
+    ]
+  },
+  "tier_3_optional_ask_user": {
+    "description": "Apps y funciones de Honor que alguien puede usar: se pregunta una a una.",
+    "auto_execute": false,
+    "packages": [
+      {
+        "package": "com.hihonor.aipluginengine",
+        "name": "Servicios básicos de IA",
+        "notes": "Lo usan Honor Lens y otras funciones «inteligentes»; desactivarlo puede quitar alguna (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.lens",
+        "name": "Honor Lens",
+        "notes": "Como Google Lens; también da el texto inteligente (OCR) en fotos (XDA). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.phoneservice",
+        "name": "Mi Honor",
+        "notes": "Soporte y cuenta de Honor. En algunos Honor afecta a la SIM (UAD-ng, PR 1347): mejor preguntar. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.android.pushagent",
+        "name": "Push de Honor",
+        "notes": "Notificaciones de apps de Honor y chinas. Sin él, apps como Alipay o Taobao no avisan en segundo plano (Honor Club); las de Google no lo usan.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.findmyphone",
+        "name": "Buscar mi teléfono",
+        "notes": "Protección antirrobo con Honor ID. El manual de Detri lo borra; se pregunta porque es antirrobo."
+      },
+      {
+        "package": "com.hihonor.cloud",
+        "name": "Nube de Honor",
+        "notes": "Copias en la nube de Honor (manual de Detri)."
+      },
+      {
+        "package": "com.hihonor.hncloud",
+        "name": "Servicios de nube",
+        "notes": "Nube de Honor (XDA)."
+      },
+      {
+        "package": "com.hihonor.contacts.sync",
+        "name": "Sincronización de contactos",
+        "notes": "Solo si no guardas los contactos en la nube de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.assetsync",
+        "name": "Sincronización de nube",
+        "notes": "Sincroniza con la nube de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.assetsyncservice",
+        "name": "Servicio de sincronización",
+        "notes": "Sincroniza con la nube de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.koBackup",
+        "name": "Copia de seguridad",
+        "notes": "Copias de Honor; con la de Google no hace falta. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.android.instantshare",
+        "name": "Honor Share",
+        "notes": "Envío de archivos entre móviles Honor. El manual de Detri lo congela y usa Bada. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.nearby",
+        "name": "Cerca (Nearby de Honor)",
+        "notes": "Lo necesita Honor Share. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.android.mirrorshare",
+        "name": "Proyección de pantalla",
+        "notes": "Miracast de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.airlink",
+        "name": "Air Link",
+        "notes": "Proyección inalámbrica; hace falta para emparejar el Magic Pen (XDA). UAD-ng: Avanzado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.crossdeviceserviceshare",
+        "name": "Compartir entre dispositivos",
+        "notes": "Honor Connect entre móviles y tabletas (XDA)."
+      },
+      {
+        "package": "com.hihonor.handoff",
+        "name": "Continuidad",
+        "notes": "Pasar tareas entre dispositivos Honor (XDA).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.devicegroupmanage",
+        "name": "Grupo de dispositivos",
+        "notes": "Parece de Honor Connect (XDA).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.linktowindowsservice",
+        "name": "Enlace a Windows",
+        "notes": "Phone Link de Microsoft. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.pcassistant",
+        "name": "HiSuite",
+        "notes": "Para el programa HiSuite del PC. No tiene que ver con ADB. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.iconnect",
+        "name": "iConnect",
+        "notes": "Menú para instalar el asistente del PC. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.android.chr",
+        "name": "Registro de llamadas de red",
+        "notes": "Registra la calidad de las llamadas; lo usa la app de teléfono de Honor (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.hihonor.numberidentity",
+        "name": "Identificación de llamadas",
+        "notes": "Bloquea llamadas no deseadas con la app de teléfono de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.contacts",
+        "name": "Contactos de Honor",
+        "notes": "Solo si usas los de Google. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.calendar",
+        "name": "Calendario de Honor",
+        "notes": "Solo si usas el de Google. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.calculator",
+        "name": "Calculadora de Honor",
+        "notes": "Solo si tienes otra. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.compass",
+        "name": "Brújula",
+        "notes": "App de brújula. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.notepad",
+        "name": "Bloc de notas",
+        "notes": "Notas de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.soundrecorder",
+        "name": "Grabadora",
+        "notes": "Grabadora de sonido de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.recordassistant",
+        "name": "Asistente de grabación",
+        "notes": "Transcripción de grabaciones (honor200-debloat)."
+      },
+      {
+        "package": "com.hihonor.filemanager",
+        "name": "Archivos de Honor",
+        "notes": "Solo si ya tienes otro gestor de archivos (Solid Explorer, ZArchiver). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.videoeditor",
+        "name": "Editor de vídeo",
+        "notes": "Editor sencillo de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.hnmusicplayer",
+        "name": "Reproductor de música",
+        "notes": "Reproductor local de Honor."
+      },
+      {
+        "package": "com.hihonor.hnvideoplayer",
+        "name": "Reproductor de vídeo",
+        "notes": "Reproductor local de Honor."
+      },
+      {
+        "package": "com.hihonor.hnoffice",
+        "name": "Documentos de Honor",
+        "notes": "Ofimática de Honor."
+      },
+      {
+        "package": "com.hihonor.email",
+        "name": "Correo de Honor",
+        "notes": "Solo si usas Gmail u otra app."
+      },
+      {
+        "package": "com.hihonor.health",
+        "name": "Salud de Honor",
+        "notes": "Pulseras y relojes de Honor."
+      },
+      {
+        "package": "com.hihonor.fitness.healthservice",
+        "name": "Servicio de salud",
+        "notes": "Lo usa la app de salud de Honor."
+      },
+      {
+        "package": "com.hihonor.gameassistant",
+        "name": "Asistente de juegos",
+        "notes": "Modo juego; útil si juegas mucho. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.game.kitserver",
+        "name": "Servicio de juegos",
+        "notes": "Acompaña al asistente de juegos. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.parallelspace",
+        "name": "Espacio paralelo",
+        "notes": "Solo si no lo usas."
+      },
+      {
+        "package": "com.hihonor.privatespace",
+        "name": "Espacio privado",
+        "notes": "Solo si no lo usas."
+      },
+      {
+        "package": "com.hihonor.livewallpaper.paradise",
+        "name": "Fondos animados",
+        "notes": "Fondos animados de Honor."
+      },
+      {
+        "package": "com.hihonor.ridemode",
+        "name": "Modo conducción",
+        "notes": "Modo para moto o bici."
+      },
+      {
+        "package": "com.hihonor.magicavatar",
+        "name": "Avatar mágico",
+        "notes": "Avatares con IA."
+      },
+      {
+        "package": "com.hihonor.magictranslate",
+        "name": "Traductor",
+        "notes": "Traductor de Honor."
+      },
+      {
+        "package": "com.hihonor.mirror",
+        "name": "Espejo",
+        "notes": "App de espejo con la cámara."
+      },
+      {
+        "package": "com.hihonor.android.remotecontroller",
+        "name": "Mando a distancia",
+        "notes": "Infrarrojos para la tele."
+      },
+      {
+        "package": "com.hihonor.android.honorsuite",
+        "name": "Suite de Honor",
+        "notes": "Apps de Honor para el ecosistema (honor200-debloat)."
+      },
+      {
+        "package": "com.hihonor.android.FloatTasks",
+        "name": "Bola de navegación",
+        "notes": "Punto flotante de navegación. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.android.fmradio",
+        "name": "Radio FM",
+        "notes": "Solo si no la usas. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.contactscamcard",
+        "name": "Escáner de tarjetas",
+        "notes": "Añade tarjetas de visita a los contactos."
+      },
+      {
+        "package": "com.hihonor.bluetooth",
+        "name": "Importar contactos por Bluetooth",
+        "notes": "No es el Bluetooth del sistema (XDA). UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.motionservice",
+        "name": "Gestos",
+        "notes": "Gestos de movimiento de Ajustes. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.printservice",
+        "name": "Impresión",
+        "notes": "Servicio de impresión de Honor. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.imedia.sws",
+        "name": "Sonido 3D",
+        "notes": "Efecto de audio de Ajustes. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.hndockbar",
+        "name": "Barra multiventana",
+        "notes": "Solo si no usas la multiventana. UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.hihonor.trustcircle",
+        "name": "Círculo de confianza",
+        "notes": "Autenticación de dispositivo; se desconoce su uso. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.behaviorauth",
+        "name": "Autenticación por comportamiento",
+        "notes": "Seguridad de cuenta de Honor. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.hihonor.hisight",
+        "name": "HiVision",
+        "notes": "Visión con IA de Honor (XDA)."
+      },
+      {
+        "package": "com.hihonor.brain",
+        "name": "Motor de IA",
+        "notes": "Funciones de IA de Honor (XDA).",
+        "policy": "DISABLE"
+      }
+    ]
+  },
+  "tier_4_keep_or_restrict_only": {
+    "description": "No se quitan aunque alguna guía lo haga: actualizaciones, batería, cámara, temas y autenticación.",
+    "auto_execute": false,
+    "packages": [
+      {
+        "package": "com.hihonor.ouc",
+        "name": "Actualizaciones del sistema",
+        "notes": "Las OTA de Honor. No se quita: sin él no llegan actualizaciones. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.systemappsupdater",
+        "name": "Actualizador de apps del sistema",
+        "notes": "Actualiza las apps del sistema sin esperar a una OTA. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.id",
+        "name": "Servicios móviles de Honor (Honor ID)",
+        "notes": "Base de los servicios de Honor; no se puede quitar (XDA). UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.powergenie",
+        "name": "PowerGenie (batería)",
+        "notes": "Gestor de batería y de inicio de apps: el manual de Detri lo usa para dejar apps en segundo plano. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.iaware",
+        "name": "iAware",
+        "notes": "Prioriza apps para que el móvil no se ralentice. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.android.thememanager",
+        "name": "Temas",
+        "notes": "Sin él no se pueden cambiar temas ni fondos. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.photos",
+        "name": "Galería de Honor",
+        "notes": "El selector de fondos solo funciona con esta galería; con perfil de trabajo también hace falta (XDA). UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.camera",
+        "name": "Cámara de Honor",
+        "notes": "Se mantiene: es la cámara del móvil. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.deskclock",
+        "name": "Reloj",
+        "notes": "Alarmas. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.HnMultiScreenShot",
+        "name": "Captura con desplazamiento",
+        "notes": "Capturas largas. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.screenrecorder",
+        "name": "Grabación de pantalla",
+        "notes": "Grabador de pantalla del sistema. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.hiviewtunnel",
+        "name": "Detalles de fotos",
+        "notes": "Muestra ISO y exposición en la galería. TP-Honor-Toolkit lo saca del ahorro de batería en vez de quitarlo. UAD-ng: Avanzado.",
+        "policy": "KEEP_AND_RESTRICT"
+      },
+      {
+        "package": "com.hihonor.deviceauth",
+        "name": "Autenticación del dispositivo",
+        "notes": "Claves de autenticación. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.fido.uafclient",
+        "name": "FIDO",
+        "notes": "Autenticación sin contraseña que usan bancos. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.hnasm",
+        "name": "Módulo FIDO",
+        "notes": "Acompaña a FIDO. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.hihonor.android.wfdft",
+        "name": "Wi-Fi Direct",
+        "notes": "Conexión directa por Wi-Fi. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      }
+    ]
+  },
+  "_acciones": "Sin 'policy': pm uninstall -k --user 0 (se deshace con cmd package install-existing). policy DISABLE: pm disable-user --user 0 (se deshace con pm enable). Si MagicOS rechaza la desinstalación, la app desactiva en su lugar. KEEP / KEEP_AND_RESTRICT: no se quita."
+}

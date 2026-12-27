@@ -1,0 +1,33 @@
+{
+  "id": "vivo-originos7",
+  "display_name": "Vivo · OriginOS 7",
+  "tested": false,
+  "match": {
+    "brand": ["vivo"],
+    "models": ["V2602A"],
+    "android_major": 17,
+    "rom_props": ["ro.vivo.os.build.display.id", "ro.vivo.os.version", "ro.build.display.id"],
+    "rom_pattern": "(?i)(origin\\s*os\\s*7|^7(\\.|$))"
+  },
+  "soc_props": ["ro.soc.manufacturer", "ro.hardware", "ro.board.platform"],
+  "phone_settings_guides": [
+    "tts-voz-google",
+    "apps-predeterminadas",
+    "gestos-escritorio",
+    "entrada-segura",
+    "reglas-notificaciones",
+    "gestos-globales",
+    "launcher"
+  ],
+  "installer_bypass_guides": [
+    "instalador-seguridad",
+    "installerx-shevery",
+    "cortar-red-instalador"
+  ],
+  "files": {
+    "untouchable": "packages_blacklist_untouchable.json",
+    "debloat": "packages_debloat_vivo_cn.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

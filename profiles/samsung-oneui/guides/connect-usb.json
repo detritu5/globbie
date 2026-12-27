@@ -1,0 +1,59 @@
+{
+  "id": "connect-usb",
+  "title": "Conectar el móvil Samsung por cable USB",
+  "slides": [
+    {
+      "illustration": "ajustes-acerca.svg",
+      "title": "Abre Información de software",
+      "body": [
+        "En el móvil abre Ajustes y baja hasta el final.",
+        "Toca Acerca del teléfono y después Información de software."
+      ],
+      "highlight": { "x": 4.4, "y": 70.8, "w": 91.1, "h": 6.7 },
+      "only_novato": false
+    },
+    {
+      "illustration": "numero-compilacion.svg",
+      "title": "Toca 7 veces Número de compilación",
+      "body": [
+        "Toca 7 veces seguidas en Número de compilación.",
+        "Si el móvil te pide el PIN, el patrón o la contraseña, escríbelo.",
+        "Al terminar verás el aviso «Modo de desarrollador activado»."
+      ],
+      "highlight": { "x": 4.4, "y": 42.3, "w": 91.1, "h": 7.9 },
+      "only_novato": false
+    },
+    {
+      "illustration": "opciones-desarrollador.svg",
+      "title": "Activa la depuración USB",
+      "body": [
+        "Vuelve a Ajustes: al final de la lista ha aparecido Opciones de desarrollador. Entra.",
+        "Activa Depuración USB. Para esta prueba es lo único que hace falta.",
+        "Si Depuración USB sale en gris o no deja activarla, desactiva el Bloqueador automático en Ajustes › Seguridad y privacidad › Bloqueador automático. Puedes volver a activarlo al terminar."
+      ],
+      "highlight": { "x": 4.4, "y": 31.3, "w": 91.1, "h": 9.2 },
+      "only_novato": false
+    },
+    {
+      "illustration": "cable.svg",
+      "title": "Conecta el cable de datos",
+      "body": [
+        "Conecta el móvil al PC con un cable de datos.",
+        "Algunos cables solo sirven para cargar: si el móvil no aparece, prueba con otro cable o con el que venía con el móvil."
+      ],
+      "highlight": { "x": 40.6, "y": 67.9, "w": 18.9, "h": 7.7 },
+      "only_novato": true
+    },
+    {
+      "illustration": "aviso-rsa.svg",
+      "title": "Acepta el aviso en el móvil",
+      "body": [
+        "En el móvil aparece «¿Permitir depuración USB?».",
+        "Marca Permitir siempre desde este ordenador y pulsa Permitir.",
+        "Si no ves el aviso, desbloquea el móvil y vuelve a conectar el cable."
+      ],
+      "highlight": { "x": 7.8, "y": 70.8, "w": 86.7, "h": 6.7 },
+      "only_novato": false
+    }
+  ]
+}

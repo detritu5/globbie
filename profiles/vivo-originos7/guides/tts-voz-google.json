@@ -1,0 +1,62 @@
+{
+  "id": "tts-voz-google",
+  "title": "Poner la voz de Google en el móvil",
+  "slides": [
+    {
+      "illustration": "idioma-texto.svg",
+      "title": "Entra en Idioma e introducción de texto",
+      "body": [
+        "Ve a Ajustes › Gestión del sistema › Idioma e introducción de texto.",
+        "Ahí están las opciones de teclado y de voz del móvil."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 21,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "idioma-texto-menu.svg",
+      "title": "Abre Salida de texto a voz",
+      "body": [
+        "Toca Salida de texto a voz, o pulsa «Abrir en el móvil» para ir directo.",
+        "Verás que el motor actual es uno chino (Baidu o iFlyTek), que suele fallar con el dictado y la lectura en voz alta."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 30.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "open": {
+        "action": "com.android.settings.TTS_SETTINGS"
+      }
+    },
+    {
+      "illustration": "tts-motor.svg",
+      "title": "Elige Servicios de voz de Google",
+      "body": [
+        "Cambia el motor chino por Servicios de voz de Google.",
+        "Cuando lo marques, Globbie lo comprobará solo."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 24.1,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "check": {
+        "kind": "setting",
+        "detail": {
+          "namespace": "secure",
+          "key": "tts_default_synth",
+          "equals": "com.google.android.tts"
+        }
+      }
+    }
+  ]
+}

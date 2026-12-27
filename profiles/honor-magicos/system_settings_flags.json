@@ -1,0 +1,58 @@
+{
+  "_nota": "Del manual de Detri (fase 7): el escaneo y la huella al instalar salen de com.hihonor.packageinstaller, que no se puede quitar. Se apagan los 3 ajustes del verificador, se le corta internet y se guía por los interruptores de MagicOS. Los 3 ajustes no se han probado aún en un Honor real: si MagicOS no los guarda, se marcan refused_by_rom como en Vivo.",
+  "installer_bypass_flags": [
+    {
+      "namespace": "global",
+      "key": "package_verifier_enable",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Desactiva el escaneo de paquetes en segundo plano al instalar APKs.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "global",
+      "key": "verifier_verify_adb_installs",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Evita verificacion en la nube de instalaciones via ADB/Shizuku.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "secure",
+      "key": "package_verifier_user_consent",
+      "target_value": "-1",
+      "default_rollback_value": "DELETE",
+      "purpose": "Rechaza el consentimiento del verificador de paquetes.",
+      "refused_by_rom": false
+    }
+  ],
+  "installer_verifier_freeze": [],
+  "installer_network_block": [
+    {
+      "package": "com.hihonor.packageinstaller",
+      "name": "el instalador de Honor",
+      "why": "El escaneo y la petición de huella al instalar los hace el instalador de Honor contra una base de datos en la nube (manual de Detri). Es intocable: solo se le corta la red (cmd connectivity, cadena 3) y Android lo deshace al reiniciar."
+    }
+  ],
+  "default_pem_whitelist_candidates": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.google.android.googlequicksearchbox",
+    "com.hamondev.shevery",
+    "com.rosan.installer.x.revived",
+    "dev.bluehouse.bada",
+    "com.arslan.shizuwall",
+    "com.parallelc.micts",
+    "com.parallelc.vistrigger",
+    "com.ivianuu.oneplusgestures",
+    "com.whatsapp",
+    "org.telegram.messenger",
+    "com.google.android.gm",
+    "com.mendhak.gpslogger",
+    "org.kde.kdeconnect_tp",
+    "org.emsc_csem.lastquake",
+    "com.teslacoilsw.launcher",
+    "bitpit.launcher",
+    "ginlemon.flowerfree"
+  ]
+}

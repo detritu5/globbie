@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="780" viewBox="0 0 360 780" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="ShizuWall con el cortafuegos encendido">
+<title>ShizuWall con el cortafuegos encendido</title>
+<rect width="360" height="780" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<text x="24" y="84" font-size="20" font-weight="700" fill="#E6EDF3">ShizuWall</text>
+<rect x="16" y="104" width="328" height="250" rx="18" fill="#1A212C"/>
+<circle cx="180" cy="210" r="64" fill="#13362A" stroke="#3DDC97" stroke-width="6"/>
+<path d="M180 172v34" stroke="#3DDC97" stroke-width="6" stroke-linecap="round"/><path d="M155 188a34 34 0 1 0 50 0" fill="none" stroke="#3DDC97" stroke-width="6" stroke-linecap="round"/>
+<text x="180" y="308" font-size="16" font-weight="700" fill="#3DDC97" text-anchor="middle">Cortafuegos encendido</text>
+<text x="180" y="330" font-size="12.5" fill="#8B97A6" text-anchor="middle">2 apps sin internet</text>
+<rect x="16" y="370" width="328" height="72" rx="18" fill="#1A212C"/>
+<text x="32" y="400" font-size="15" fill="#E6EDF3">Tras reiniciar el móvil</text>
+<text x="32" y="422" font-size="12" fill="#8B97A6">Abre Shevery y vuelve a encenderlo aquí</text>
+<text x="24" y="476" font-size="12.5" fill="#8B97A6">Android borra la regla al reiniciar: enciéndelo</text><text x="24" y="494" font-size="12.5" fill="#8B97A6">de nuevo, o usa el botón de ajustes rápidos.</text><rect x="16" y="692" width="328" height="64" rx="16" fill="#151A22" stroke="#262F3C"/><text x="32" y="712" font-size="12" fill="#8B97A6">Ruta</text><text x="32" y="732" font-size="13" font-weight="600" fill="#3DDC97">ShizuWall › botón grande</text><text x="32" y="750" font-size="13" font-weight="600" fill="#3DDC97">› Encendido</text>
+</svg>

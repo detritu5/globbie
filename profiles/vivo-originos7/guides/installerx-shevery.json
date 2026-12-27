@@ -1,0 +1,99 @@
+{
+  "id": "installerx-shevery",
+  "title": "Preparar InstallerX y Shevery",
+  "slides": [
+    {
+      "illustration": "depuracion-inalambrica.svg",
+      "title": "Busca Vincular dispositivo con código",
+      "body": [
+        "Abre Shevery y pulsa Emparejar. Con la pantalla dividida, abre Opciones de desarrollador › Depuración inalámbrica.",
+        "Toca Vincular dispositivo con código."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 24.9,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"
+      }
+    },
+    {
+      "illustration": "shevery-emparejar.svg",
+      "title": "Escribe el código de 6 dígitos",
+      "body": [
+        "Escribe en la notificación de Shevery el código de 6 dígitos que muestra el móvil.",
+        "Después pulsa Iniciar (Start) en Shevery."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 12.8,
+        "w": 91.1,
+        "h": 14.1
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "shevery-ajustes.svg",
+      "title": "Deja Shevery listo",
+      "body": [
+        "En los ajustes de Shevery activa Error Protect (Watchdog), que ya viene encendido, y Autostart por depuración inalámbrica.",
+        "Autoriza para siempre a InstallerX Revived, ShizuWall, Canta, Hail y aShell You."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 22.6,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "installerx-perfil.svg",
+      "title": "Elige Shizuku como Authorizer",
+      "body": [
+        "Abre InstallerX Revived › Configuración › Perfiles (Config) › Default.",
+        "En Authorizer selecciona Shizuku."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 27.9,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "shevery-autorizar.svg",
+      "title": "Autoriza InstallerX Revived en Shevery",
+      "body": [
+        "Abre Shevery y busca InstallerX Revived en la lista de apps.",
+        "Pulsa sobre ella y elige permitir para siempre."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.4,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "installerx-perfil.svg",
+      "title": "Abre los .apk con InstallerX",
+      "body": [
+        "Abre tus .apk desde ZArchiver, Solid Explorer o MiXplorer, no desde el gestor de archivos de Vivo.",
+        "Toca el .apk, elige InstallerX Revived y pulsa Usar siempre."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 47.2,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

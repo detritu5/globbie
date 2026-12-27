@@ -1,0 +1,2 @@
+font_scale=1.0
+screen_off_timeout=30000

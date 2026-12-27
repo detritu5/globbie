@@ -1,0 +1,106 @@
+{
+  "critical_bootloop_and_permissions": [
+    {
+      "package": "android",
+      "reason": "Framework de Android: quitarlo deja el móvil sin arrancar."
+    },
+    {
+      "package": "com.android.systemui",
+      "reason": "Interfaz del sistema: barra de estado, notificaciones y pantalla de bloqueo."
+    },
+    {
+      "package": "com.android.settings",
+      "reason": "Ajustes del sistema."
+    },
+    {
+      "package": "com.android.providers.settings",
+      "reason": "Almacén de ajustes del sistema: sin él el móvil no arranca bien."
+    },
+    {
+      "package": "com.android.permissioncontroller",
+      "reason": "Gestiona los permisos de las apps."
+    },
+    {
+      "package": "com.google.android.permissioncontroller",
+      "reason": "Gestiona los permisos de las apps (variante de Google)."
+    },
+    {
+      "package": "com.android.phone",
+      "reason": "Llamadas y servicios de telefonía."
+    },
+    {
+      "package": "com.android.packageinstaller",
+      "reason": "Instalador de paquetes del sistema."
+    },
+    {
+      "package": "com.google.android.packageinstaller",
+      "reason": "Instalador de paquetes de Google: en muchos móviles (p. ej. Samsung) sustituye al de Android."
+    },
+    {
+      "package": "com.android.shell",
+      "reason": "Shell de Android: recibe las órdenes de ADB; sin él Globbie no puede hablar con el móvil."
+    },
+    {
+      "package": "com.android.server.telecom",
+      "reason": "Gestiona las llamadas con la SIM y la red."
+    },
+    {
+      "package": "com.android.providers.telephony",
+      "reason": "Datos de telefonía: SMS, APN y red móvil."
+    },
+    {
+      "package": "com.google.android.ext.services",
+      "reason": "Módulo del sistema para notificaciones y otras funciones básicas."
+    },
+    {
+      "package": "com.google.android.networkstack",
+      "reason": "Pila de red del sistema: Wi-Fi y datos."
+    },
+    {
+      "package": "com.google.android.connectivity.resources",
+      "reason": "Recursos de conectividad: quitarlo provoca un bucle de arranque."
+    },
+    {
+      "package": "com.google.android.overlay.modules.modulemetadata.forframework",
+      "reason": "Metadatos de módulos del sistema: quitarlo puede dejar el móvil en bucle de arranque."
+    },
+    {
+      "package": "com.google.android.sdksandbox",
+      "reason": "Entorno aislado del sistema: quitarlo provoca un bucle de arranque."
+    },
+    {
+      "package": "com.android.uwb.resources",
+      "reason": "Recursos de banda ultraancha: quitarlo puede provocar un bucle de arranque."
+    },
+    {
+      "package": "com.android.providers.downloads",
+      "reason": "Gestor de descargas del sistema."
+    },
+    {
+      "package": "com.android.mtp",
+      "reason": "Transferencia de archivos por USB."
+    },
+    {
+      "package": "com.android.wifi.resources",
+      "reason": "Recursos del Wi-Fi del sistema."
+    },
+    {
+      "package": "com.google.android.documentsui",
+      "reason": "Selector de archivos que usan las demás apps."
+    }
+  ],
+  "critical_google_gms": [
+    {
+      "package": "com.google.android.gms",
+      "reason": "Servicios de Google Play: casi todas las apps dependen de ellos."
+    },
+    {
+      "package": "com.google.android.gsf",
+      "reason": "Estructura de servicios de Google."
+    },
+    {
+      "package": "com.android.vending",
+      "reason": "Google Play Store."
+    }
+  ]
+}

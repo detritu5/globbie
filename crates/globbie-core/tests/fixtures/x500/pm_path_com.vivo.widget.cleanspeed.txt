@@ -1,0 +1,1 @@
+package:/system/custom/app/CleanSpeed/CleanSpeed.apk

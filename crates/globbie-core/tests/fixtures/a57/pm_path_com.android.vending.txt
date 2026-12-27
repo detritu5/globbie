@@ -1,0 +1,8 @@
+package:/data/app/~~x==/com.android.vending-x==/base.apk
+package:/data/app/~~x==/com.android.vending-x==/split_config.arm64_v8a.apk
+package:/data/app/~~x==/com.android.vending-x==/split_config.en.apk
+package:/data/app/~~x==/com.android.vending-x==/split_config.es.apk
+package:/data/app/~~x==/com.android.vending-x==/split_phonesky_data_loader.apk
+package:/data/app/~~x==/com.android.vending-x==/split_phonesky_data_loader.config.arm64_v8a.apk
+package:/data/app/~~x==/com.android.vending-x==/split_phonesky_webrtc_native_lib.apk
+package:/data/app/~~x==/com.android.vending-x==/split_phonesky_webrtc_native_lib.config.arm64_v8a.apk

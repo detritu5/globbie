@@ -1,0 +1,54 @@
+{
+  "id": "instalador-seguridad",
+  "title": "Remove the password when installing apps",
+  "slides": [
+    {
+      "illustration": "ajustes-seguridad.svg",
+      "title": "Open «Más ajustes de seguridad»",
+      "body": [
+        "Go to «Ajustes» › «Seguridad» › «Más ajustes de seguridad».",
+        "This is where Vivo hides the checks that get in the way when you install apps."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 29.2,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.SECURITY_SETTINGS"
+      }
+    },
+    {
+      "illustration": "mas-seguridad.svg",
+      "title": "Open «Instalación de aplicaciones»",
+      "body": [
+        "Tap «Instalación de aplicaciones».",
+        "The full path is «Ajustes» › «Seguridad» › «Más ajustes de seguridad» › «Instalación de aplicaciones»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 21,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "instalacion-apps.svg",
+      "title": "Turn off both checks",
+      "body": [
+        "Turn off «Verificar identidad / Contraseña al instalar aplicaciones desconocidas».",
+        "Also turn off «Comprobación de seguridad de paquetes»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

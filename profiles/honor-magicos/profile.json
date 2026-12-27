@@ -1,0 +1,33 @@
+{
+  "id": "honor-magicos",
+  "display_name": "Honor · MagicOS 11 (China)",
+  "tested": false,
+  "match": {
+    "brand": [
+      "HONOR"
+    ],
+    "models": [],
+    "android_major": 17,
+    "rom_props": [
+      "ro.build.version.magic",
+      "ro.build.display.id"
+    ],
+    "rom_pattern": "(?i)(magic\\s*(os|ui)?[\\s_]*11(\\.|$)|^11(\\.\\d+)*$|\\s11\\.0\\.\\d+\\.\\d+)"
+  },
+  "soc_props": [
+    "ro.soc.manufacturer",
+    "ro.hardware",
+    "ro.board.platform"
+  ],
+  "phone_settings_guides": [],
+  "installer_bypass_guides": [
+    "instalador-seguridad",
+    "installerx-shevery"
+  ],
+  "files": {
+    "untouchable": "packages_untouchable_honor.json",
+    "debloat": "packages_debloat_honor_cn.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

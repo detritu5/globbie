@@ -1,0 +1,39 @@
+{
+  "id": "entrada-segura",
+  "title": "Apagar el teclado seguro de Vivo",
+  "slides": [
+    {
+      "illustration": "idioma-texto-menu.svg",
+      "title": "Abre Idioma e introducción de texto",
+      "body": [
+        "Ve a Ajustes › Gestión del sistema › Idioma e introducción de texto.",
+        "Al final de la lista está Entrada segura."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 41.8,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.INPUT_METHOD_SETTINGS"
+      }
+    },
+    {
+      "illustration": "entrada-segura.svg",
+      "title": "Desactiva Entrada segura",
+      "body": [
+        "Apaga el interruptor de Entrada segura (Security Input).",
+        "Así no saltará el teclado chino al escribir contraseñas y podrás usar el tuyo."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 40.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

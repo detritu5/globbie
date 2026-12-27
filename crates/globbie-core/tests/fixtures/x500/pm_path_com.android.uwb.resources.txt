@@ -1,0 +1,1 @@
+package:/apex/com.android.uwb/priv-app/ServiceUwbResources@CP2A.260605.016/ServiceUwbResources.apk

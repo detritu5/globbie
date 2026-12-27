@@ -1,0 +1,62 @@
+{
+  "_nota": "El verificador chino de OPPO y OnePlus es com.oplus.appdetail («Instalación segura de apps»): pide la contraseña, escanea el APK y manda a la tienda de OPPO. El manual de Detri lo desinstala; Globbie solo lo congela (pm disable-user), que se deshace con pm enable. com.oplus.stdsp no es el instalador: va en el Tier 3. Sin probar en un OPPO real: si ColorOS no deja congelarlo o no guarda los 3 ajustes, se marcan refused_by_rom como en Vivo. En ColorOS 16, 'cmd appops set' falla por MANAGE_APP_OPS_MODES (aiy365): el paso 6 lo enseña como no permitido.",
+  "installer_bypass_flags": [
+    {
+      "namespace": "global",
+      "key": "package_verifier_enable",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Desactiva el escaneo de paquetes en segundo plano al instalar APKs.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "global",
+      "key": "verifier_verify_adb_installs",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Evita verificacion en la nube de instalaciones via ADB/Shizuku.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "secure",
+      "key": "package_verifier_user_consent",
+      "target_value": "-1",
+      "default_rollback_value": "DELETE",
+      "purpose": "Rechaza el consentimiento del verificador de paquetes.",
+      "refused_by_rom": false
+    }
+  ],
+  "installer_verifier_freeze": [
+    {
+      "package": "com.oplus.appdetail",
+      "name": "la instalación segura de OPPO",
+      "stop_cmd": "adb shell am force-stop com.oplus.appdetail",
+      "disable_cmd": "adb shell pm disable-user --user 0 com.oplus.appdetail",
+      "verify_cmd": "adb shell pm list packages -d",
+      "rollback_cmd": "adb shell pm enable --user 0 com.oplus.appdetail",
+      "refused_by_rom": false
+    }
+  ],
+  "installer_network_block": [],
+  "default_pem_whitelist_candidates": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.google.android.googlequicksearchbox",
+    "com.hamondev.shevery",
+    "com.rosan.installer.x.revived",
+    "dev.bluehouse.bada",
+    "com.arslan.shizuwall",
+    "com.parallelc.micts",
+    "com.parallelc.vistrigger",
+    "com.ivianuu.oneplusgestures",
+    "com.whatsapp",
+    "org.telegram.messenger",
+    "com.google.android.gm",
+    "com.mendhak.gpslogger",
+    "org.kde.kdeconnect_tp",
+    "org.emsc_csem.lastquake",
+    "com.teslacoilsw.launcher",
+    "bitpit.launcher",
+    "ginlemon.flowerfree"
+  ]
+}

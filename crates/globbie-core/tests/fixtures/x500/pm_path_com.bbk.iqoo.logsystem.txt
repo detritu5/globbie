@@ -1,0 +1,1 @@
+package:/system/app/LogSystem/LogSystem.apk

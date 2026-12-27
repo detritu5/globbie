@@ -1,0 +1,1271 @@
+{
+  "_nota": "Escrita el 18 dic 2026 sin copia de un OPPO real (el perfil solo mira hasta tener una). Fuentes: manual universal de Detri (ColorOS 17 CN), UAD-ng (la base de Canta), XDA (ColorOS 14 Ace 2 CN, ColorOS 15 y la guía de ColorOS 16 China), aiy365/oneplus-coloros-debloat (ColorOS 16 real en OnePlus Ace), android-ad-cleaner (Find N6, Find X10 Pro Max) y blogs chinos. Regla de aiy365: las apps del sistema de OPPO solo se desactivan (policy DISABLE); quitarlas rompió el panel de notificaciones y no se pudieron devolver. Solo se desinstalan las apps chinas de usuario. ColorOS 16 deja sin tocar (SecurityException) el navegador, la búsqueda, la pantalla -1 y la revista: saldrán como protegidos. ColorOS 16 vuelve a activar al reiniciar algunas apps desactivadas.",
+  "tier_1_telemetry_and_active_cn_bloat": {
+    "description": "Telemetría, registros, anuncios y autoinstaladores de OPPO.",
+    "auto_execute": true,
+    "packages": [
+      {
+        "package": "com.nearme.statistics.rom",
+        "name": "Programa de experiencia de usuario",
+        "notes": "Telemetría que arranca con el móvil y envía datos a OPPO. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.statistics.rom",
+        "name": "Programa de experiencia de usuario (nuevo)",
+        "notes": "Telemetría que arranca con el móvil. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.deamon",
+        "name": "Demonio de estadísticas",
+        "notes": "Mantiene en marcha la telemetría. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.crashbox",
+        "name": "CrashBox",
+        "notes": "Envía los fallos del sistema a OPPO al arrancar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.obrain",
+        "name": "OBrain",
+        "notes": "Registros solo de la ROM china. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.olc",
+        "name": "OLC",
+        "notes": "Registros solo de la ROM china. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.onetrace",
+        "name": "OneTrace",
+        "notes": "Registros para comentarios. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.lfeh",
+        "name": "LFEH",
+        "notes": "Parte del sistema de registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.lfeh",
+        "name": "LFEH (nombre antiguo)",
+        "notes": "Parte del sistema de registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.logkit",
+        "name": "LogKit",
+        "notes": "Registros e informes de fallos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.logkit",
+        "name": "LogKit (antiguo)",
+        "notes": "Registros (*#800#). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.logkit",
+        "name": "LogKit (OPPO)",
+        "notes": "Registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.logkitservice",
+        "name": "Servicio LogKit",
+        "notes": "Registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.logkitsdservice",
+        "name": "Servicio LogKit (SD)",
+        "notes": "Registros de hardware ocultos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.qualityprotect",
+        "name": "QualityProtect",
+        "notes": "Registros de uso del sistema. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.qualityprotect",
+        "name": "QualityProtect (antiguo)",
+        "notes": "Registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.powermonitor",
+        "name": "Monitor de energía",
+        "notes": "Sube registros de temperatura. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.oppopowermonitor",
+        "name": "Monitor de batería (antiguo)",
+        "notes": "Registros de batería. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.ocs",
+        "name": "OpenCapabilityService",
+        "notes": "Identificador único chino, riesgo de privacidad. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.location",
+        "name": "Ubicación china",
+        "notes": "Servicio de ubicación con datos de China; el GPS va por otro lado. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.regservice",
+        "name": "Registro del dispositivo",
+        "notes": "Autenticación con el operador chino; se recomienda quitar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.remoteguardservice",
+        "name": "Guardia remota",
+        "notes": "Solo estadísticas. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.feedback",
+        "name": "Comentarios",
+        "notes": "Envío de comentarios a OPPO. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.sauhelper",
+        "name": "Ayudante SAU",
+        "notes": "Solo estadísticas y registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.sauhelper",
+        "name": "Ayudante SAU (nuevo)",
+        "notes": "Aviso de actualización sin función real. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.habit.analysis",
+        "name": "Análisis de hábitos",
+        "notes": "Parece seguir tus hábitos con dispositivos HeyTap. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.opos.ads",
+        "name": "Anuncios de OPPO",
+        "notes": "Seguimiento de clics en anuncios. Puede que ColorOS no deje tocarlo sin root. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.opos.cs",
+        "name": "Apps populares",
+        "notes": "Carpetas del escritorio con apps patrocinadas. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.instant.local.service",
+        "name": "Servicio de apps rápidas",
+        "notes": "Juegos de prueba con anuncios; se puede suspender sin problemas (android-ad-cleaner). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.instant.card",
+        "name": "Tarjetas de apps rápidas",
+        "notes": "Tarjetas de mini apps; se puede suspender (android-ad-cleaner).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "android.autoinstalls.config.oppo",
+        "name": "Autoinstalador de OPPO",
+        "notes": "Instala apps de OPPO en la primera configuración. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "android.autoinstalls.config.oneplus",
+        "name": "Autoinstalador de OnePlus",
+        "notes": "Instala apps en la primera configuración. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      }
+    ]
+  },
+  "tier_2_cn_plugins_and_setup_junk": {
+    "description": "Apps chinas preinstaladas, tienda, navegador, búsqueda, Breeno, pagos chinos y restos de fábrica.",
+    "auto_execute": true,
+    "packages": [
+      {
+        "package": "com.ss.android.ugc.aweme",
+        "name": "Douyin (TikTok chino)",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.ss.android.article.news",
+        "name": "Toutiao",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.smile.gifmaker",
+        "name": "Kuaishou",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.sina.weibo",
+        "name": "Weibo",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.xingin.xhs",
+        "name": "Xiaohongshu",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.zhihu.android",
+        "name": "Zhihu",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.jingdong.app.mall",
+        "name": "JD.com",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.sankuai.meituan",
+        "name": "Meituan",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.xunmeng.pinduoduo",
+        "name": "Pinduoduo",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.baidu.BaiduMap",
+        "name": "Baidu Maps",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.baidu.searchbox",
+        "name": "Baidu",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.youku.phone",
+        "name": "Youku",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.ximalaya.ting.android",
+        "name": "Ximalaya",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.dragon.read",
+        "name": "Fanqie (novelas)",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.tongcheng.android",
+        "name": "Tongcheng (viajes)",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "tv.danmaku.bili",
+        "name": "Bilibili",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.unionpay.tsmservice",
+        "name": "UnionPay TSM",
+        "notes": "App china preinstalada: se puede desinstalar sin problemas (aiy365, ColorOS 16 real)."
+      },
+      {
+        "package": "com.UCMobile",
+        "name": "UC Browser",
+        "notes": "Navegador chino preinstalado (aiy365). Solo se quita si hay otro navegador instalado."
+      },
+      {
+        "package": "com.sohu.inputmethod.sogouoem",
+        "name": "Teclado Sogou",
+        "notes": "Teclado chino preinstalado (aiy365). Solo se toca con Gboard instalado y activo."
+      },
+      {
+        "package": "com.baidu.input_oppo",
+        "name": "Teclado Baidu (OPPO)",
+        "notes": "Teclado chino del sistema: se desactiva, no se borra (aiy365). Solo se toca con Gboard instalado y activo.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.market",
+        "name": "Tienda de apps de OPPO",
+        "notes": "Sustituida por Google Play. Sin root, ColorOS puede no dejar tocarla (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.market",
+        "name": "Tienda de apps de OPPO (antigua)",
+        "notes": "Sustituida por Google Play. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.browser",
+        "name": "Navegador de OPPO",
+        "notes": "La versión china trae más rastreo que la global (XDA). Sin root, ColorOS suele no dejar tocarlo. Solo con otro navegador instalado. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.browser",
+        "name": "Navegador de OPPO (antiguo)",
+        "notes": "Solo con otro navegador instalado. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.partnerbrowsercustomizations",
+        "name": "Marcadores de OPPO",
+        "notes": "Mete marcadores de OPPO en el navegador. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.quicksearchbox",
+        "name": "Búsqueda global",
+        "notes": "Buscador chino al deslizar hacia abajo. Sin root, ColorOS 16 no deja tocarlo (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.quicksearchbox",
+        "name": "Búsqueda global (antigua)",
+        "notes": "Buscador chino al deslizar hacia abajo. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.assistantscreen",
+        "name": "Pantalla -1",
+        "notes": "Tarjetas y noticias chinas a la izquierda del escritorio. Sin root, ColorOS 16 no deja tocarlo (XDA). UAD-ng: Avanzado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.pictorial",
+        "name": "Revista de la pantalla de bloqueo",
+        "notes": "Fondos con anuncios. Sin root, ColorOS 16 no deja tocarlo (XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.speechassist",
+        "name": "Breeno (voz)",
+        "notes": "Asistente chino; se sustituye por Gemini. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.speechassist",
+        "name": "Breeno (antiguo)",
+        "notes": "Asistente chino. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.ovoicemanager",
+        "name": "Activación por voz de Breeno",
+        "notes": "Escucha la palabra de activación de Breeno. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.ovoicemanager.wakeup",
+        "name": "Activación por voz (componente)",
+        "notes": "Parte de la activación por voz de Breeno. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.ovoicemanager",
+        "name": "Activación por voz (antiguo)",
+        "notes": "Activación por voz de Breeno. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.colordirectservice",
+        "name": "Breeno Touch",
+        "notes": "Reconocimiento de pantalla chino. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.directui",
+        "name": "Breeno Touch (interfaz)",
+        "notes": "Funciones «inteligentes» de Breeno. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.yoli",
+        "name": "Yoli (vídeo)",
+        "notes": "Vídeo con rastreo chino (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.heytap.music",
+        "name": "Música de OPPO",
+        "notes": "Reproductor con WebView inseguro (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.heytap.book",
+        "name": "Libros de OPPO",
+        "notes": "Lector de novelas chino."
+      },
+      {
+        "package": "com.nearme.gamecenter",
+        "name": "Centro de juegos",
+        "notes": "Tienda y foro de juegos chino (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.oppo.store",
+        "name": "Tienda OPPO",
+        "notes": "Abre la tienda de OPPO u OnePlus (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.oneplus.bbs",
+        "name": "Comunidad OnePlus",
+        "notes": "Foro chino (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.oneplus.member",
+        "name": "Club OnePlus",
+        "notes": "Puntos y club (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.oplus.vip",
+        "name": "Mi OPPO",
+        "notes": "Club y cuenta de OPPO. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.tips",
+        "name": "Consejos",
+        "notes": "Manual de trucos (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.coloros.operationtips",
+        "name": "Consejos (antiguo)",
+        "notes": "Manual de trucos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.operationManual",
+        "name": "Ayuda y comentarios",
+        "notes": "Manual de ayuda. Quitado sin problemas en XDA (ColorOS 16 China). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.operationManual",
+        "name": "Manual de OPPO",
+        "notes": "Manual de usuario. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.studycenter",
+        "name": "Centro de estudio",
+        "notes": "App educativa china. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.play",
+        "name": "OPPO Play",
+        "notes": "Juegos de OPPO (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.redteamobile.roaming",
+        "name": "ORoaming",
+        "notes": "Venta de datos en el extranjero (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.redteamobile.roaming.deamon",
+        "name": "Servicio de ORoaming",
+        "notes": "Acompaña a ORoaming. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.redteamobile.virtual.softsim",
+        "name": "SIM virtual",
+        "notes": "SIM virtual de RedTea. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.pay",
+        "name": "Pago seguro de OPPO",
+        "notes": "Pagos chinos. Puede que ColorOS no deje tocarlo sin root (blogs chinos). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.securepay",
+        "name": "Protección de pagos",
+        "notes": "Pagos chinos (aiy365 lo desactiva). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.securepay",
+        "name": "Protección de pagos (antiguo)",
+        "notes": "Pagos chinos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.kekepay",
+        "name": "KekePay",
+        "notes": "Servicio de pago chino. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.atlas",
+        "name": "Pago seguro (Atlas)",
+        "notes": "Pagos chinos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.atlas",
+        "name": "Atlas (antiguo)",
+        "notes": "Pagos chinos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.finshell.fin",
+        "name": "FinShell Pay",
+        "notes": "Pagos chinos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.ocs.opencapabilityservice",
+        "name": "Servicio de capacidades",
+        "notes": "Seguridad y pagos chinos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.dmp",
+        "name": "Búsqueda fusionada",
+        "notes": "Servicio de la búsqueda de OPPO. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.healthcheck",
+        "name": "Revisión del móvil",
+        "notes": "Diagnóstico oculto. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.healthservice",
+        "name": "Servicio de revisión",
+        "notes": "Acompaña a la revisión del móvil. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppoex.afterservice",
+        "name": "Garantía electrónica",
+        "notes": "Tarjeta de garantía china. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.usageDump",
+        "name": "Posventa",
+        "notes": "Herramientas del servicio técnico. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.engineermode",
+        "name": "Modo ingeniero",
+        "notes": "Pruebas de fábrica por código. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.engineercamera",
+        "name": "Cámara de ingeniero",
+        "notes": "Pruebas de cámara. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.engineernetwork",
+        "name": "Red de ingeniero",
+        "notes": "Pruebas de red. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.wifitest",
+        "name": "Prueba de Wi-Fi",
+        "notes": "Modo de pruebas por código. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.bttestmode",
+        "name": "Prueba de Bluetooth",
+        "notes": "Modo de pruebas. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.mapcom.frame",
+        "name": "Marco de mapas",
+        "notes": "Componente sin uso. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.trafficlimit",
+        "name": "Límite de datos (marco)",
+        "notes": "Componente sin uso. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.customize",
+        "name": "Personalización del operador",
+        "notes": "App vacía. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.mimosiso",
+        "name": "Mimosiso",
+        "notes": "App vacía. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.freefallingmonitor",
+        "name": "Monitor de caídas",
+        "notes": "App vacía. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.criticallog",
+        "name": "Registro crítico",
+        "notes": "Sin función. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.resmonitor",
+        "name": "Monitor de recursos",
+        "notes": "Sin función. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.smartvolume",
+        "name": "Volumen inteligente",
+        "notes": "Sin función, solo registros. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      }
+    ]
+  },
+  "tier_3_optional_ask_user": {
+    "description": "Apps y funciones de ColorOS que alguien puede usar: se pregunta una a una.",
+    "auto_execute": false,
+    "packages": [
+      {
+        "package": "com.heytap.mcs",
+        "name": "Push de HeyTap",
+        "notes": "Notificaciones del sistema con rastreo. Peligroso si usas apps chinas: WeChat o QQ pueden dejar de avisar (blogs chinos). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.openid",
+        "name": "OpenID",
+        "notes": "Identificador de publicidad; quitarlo da fallos en algunas apps (UAD-ng). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.instant.platform",
+        "name": "Plataforma de apps rápidas",
+        "notes": "Mini apps con anuncios; suspenderla rompe los detalles de envíos de la pantalla -1 (android-ad-cleaner). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.cloud",
+        "name": "Nube de HeyTap",
+        "notes": "Copias en la nube de OPPO; mala política de privacidad. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.cloud",
+        "name": "Nube de OPPO (antigua)",
+        "notes": "Copias en la nube. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.themestore",
+        "name": "Tienda de temas",
+        "notes": "Temas, fuentes y fondos (aiy365 la desinstala). Sin ella no se cambian temas. UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.oplus.themestore",
+        "name": "Tienda de temas (nueva)",
+        "notes": "Temas y fuentes (aiy365 la desactiva). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.themestore",
+        "name": "Tienda de temas (antigua)",
+        "notes": "Temas. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.nearme.themespace",
+        "name": "Espacio de temas",
+        "notes": "Temas. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.heytap.health",
+        "name": "Salud de HeyTap",
+        "notes": "Pulseras y relojes de OPPO (aiy365 la desinstala)."
+      },
+      {
+        "package": "com.oplus.melody",
+        "name": "Auriculares de OPPO",
+        "notes": "App de los auriculares (aiy365 la desinstala). UAD-ng: Avanzado."
+      },
+      {
+        "package": "com.oplus.healthservice",
+        "name": "Servicio de salud",
+        "notes": "Lo necesitan las pulseras. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oppo.healthservice",
+        "name": "Servicio de salud (antiguo)",
+        "notes": "Lo necesitan las pulseras. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.wallet",
+        "name": "Cartera de OPPO",
+        "notes": "Tarjetas de transporte chinas; se sustituye por Google Wallet. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.finshell.wallet",
+        "name": "Cartera FinShell",
+        "notes": "Tarjetas de transporte chinas (aiy365 la mantiene). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.eid",
+        "name": "eID",
+        "notes": "Identidad digital china. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.oca",
+        "name": "Tarjeta inteligente",
+        "notes": "Tarjetas inteligentes de la cartera. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.eg.android.AlipayGphone",
+        "name": "Alipay",
+        "notes": "Pagos chinos (aiy365 la mantiene). Fuera de China casi no se usa."
+      },
+      {
+        "package": "com.oppo.ctautoregist",
+        "name": "Registro automático del operador",
+        "notes": "Registro por SMS con China Telecom. UAD-ng: Avanzado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.codebook",
+        "name": "Libreta de contraseñas",
+        "notes": "Gestor de contraseñas de OPPO. Quitado sin problemas en XDA (ColorOS 16 China). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.stdsp",
+        "name": "StdSP (servicio de seguridad)",
+        "notes": "Servicio de seguridad del dispositivo que detecta Xposed; la libreta de contraseñas lo usa para sincronizar (blogs chinos, aiy365). No es el instalador. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.omoji",
+        "name": "Omoji",
+        "notes": "Editor de avatares. Quitado sin problemas en XDA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.aiwriter",
+        "name": "Escritor con IA",
+        "notes": "Ventana de texto con IA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.aipaint",
+        "name": "Pintura con IA",
+        "notes": "Edición con IA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.ocrscanner",
+        "name": "Escáner de texto",
+        "notes": "OCR de ColorOS. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.ocrservice",
+        "name": "Servicio de texto",
+        "notes": "Saca texto de las imágenes. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.translate",
+        "name": "Traductor",
+        "notes": "Traductor de OPPO (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.coloros.translate.engine",
+        "name": "Motor de traducción",
+        "notes": "Lo usa el traductor. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.accessibilityassistant",
+        "name": "Transcripción por voz",
+        "notes": "Pasa voz a texto en tiempo real. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.familyguard",
+        "name": "Control parental",
+        "notes": "Control de la familia (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.coloros.childrenspace",
+        "name": "Espacio infantil",
+        "notes": "Límite de tiempo para niños. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.shortcuts",
+        "name": "Atajos",
+        "notes": "Atajos de ColorOS (aiy365 los desinstala)."
+      },
+      {
+        "package": "com.coloros.backuprestore",
+        "name": "Copia y clonar móvil",
+        "notes": "Copias de OPPO (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.oneplus.brickmode",
+        "name": "Modo zen",
+        "notes": "Bloqueo del móvil un rato (aiy365 lo desinstala). UAD-ng: Recomendado."
+      },
+      {
+        "package": "com.oplus.riderMode",
+        "name": "Modo moto",
+        "notes": "Modo conducción (aiy365 lo desinstala)."
+      },
+      {
+        "package": "andes.oplus.documentsreader",
+        "name": "Lector de documentos",
+        "notes": "Visor de documentos (aiy365 lo desinstala)."
+      },
+      {
+        "package": "com.android.email",
+        "name": "Correo de ColorOS",
+        "notes": "Versión de OPPO para servicios chinos (aiy365 lo desinstala). Solo si usas Gmail u otra app."
+      },
+      {
+        "package": "com.coloros.video",
+        "name": "Vídeos",
+        "notes": "Reproductor de OPPO con demasiados permisos. Quitado sin problemas en XDA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.games",
+        "name": "Juegos (Game Space)",
+        "notes": "Centro de juegos. Quitado sin problemas en XDA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.gamespace",
+        "name": "Espacio de juegos (antiguo)",
+        "notes": "Centro de juegos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.gamespaceui",
+        "name": "Interfaz de juegos",
+        "notes": "Herramienta de juegos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.floatassistant",
+        "name": "Bola asistente",
+        "notes": "Bola flotante. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.smartsidebar",
+        "name": "Barra lateral inteligente",
+        "notes": "Atajos laterales; útil con una mano (Agret, XDA). UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.eyeprotect",
+        "name": "Protección ocular (antigua)",
+        "notes": "Modo de protección ocular. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.eyeprotect",
+        "name": "Protección ocular",
+        "notes": "Filtro de luz azul. Quitado sin problemas en XDA. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.focusmode",
+        "name": "Modo concentración",
+        "notes": "Opción de Ajustes. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.scenemode",
+        "name": "Modo sencillo",
+        "notes": "Modo escena y sencillo. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.smartdrive",
+        "name": "Conducción de Breeno",
+        "notes": "Funciones de coche. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.ocar",
+        "name": "Car+",
+        "notes": "Coche de OPPO. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.sharescreen",
+        "name": "Compartir pantalla",
+        "notes": "Asistencia compartiendo pantalla. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.findmyphone",
+        "name": "Buscar mi teléfono",
+        "notes": "Antirrobo con la cuenta de OPPO: cierra sesión antes. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.oppomultiapp",
+        "name": "Clonar apps",
+        "notes": "Necesario para duplicar apps. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.encryption",
+        "name": "Caja fuerte",
+        "notes": "Sin ella, la caja fuerte de Archivos deja de funcionar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.aod",
+        "name": "Pantalla siempre activa",
+        "notes": "Siempre activa; varias fuentes dicen que necesita otros servicios. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.portrait",
+        "name": "Lienzo (siempre activa)",
+        "notes": "Personaliza la pantalla siempre activa. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.interconnectcollectkit",
+        "name": "Interconexión",
+        "notes": "Parece de la conexión entre dispositivos. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.thirdkit",
+        "name": "Compatibilidad con apps",
+        "notes": "Arregla problemas con apps de terceros; mejor preguntar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.locationproxy",
+        "name": "Ubicación del operador",
+        "notes": "Telemetría de ubicación extra; el GPS no depende de ella, pero mejor preguntar. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.exserviceui",
+        "name": "Toque en el borde",
+        "notes": "Gestos del borde. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.gesture",
+        "name": "Gestos y movimientos",
+        "notes": "Doble toque para encender, etc. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.karaoke",
+        "name": "Monitor de oído",
+        "notes": "Aviso de volumen alto. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.coloros.onekeylockscreen",
+        "name": "Bloqueo con un toque",
+        "notes": "Bloquea al tocar el icono. UAD-ng: Recomendado.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.microsoft.appmanager",
+        "name": "Enlace a Windows",
+        "notes": "Phone Link de Microsoft. Quitado sin problemas en XDA.",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.beaconlink",
+        "name": "BeaconLink",
+        "notes": "Enlace con dispositivos; quitado sin problemas en XDA (ColorOS 16 China).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.acc.gac",
+        "name": "GAC",
+        "notes": "Quitado sin problemas en XDA (ColorOS 16 China).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.oplus.gamesettings",
+        "name": "Ajustes de juegos",
+        "notes": "Quitado sin problemas en XDA (ColorOS 16 China).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.android.mms",
+        "name": "Mensajes de ColorOS",
+        "notes": "Solo si ya usas Google Mensajes (XDA).",
+        "policy": "DISABLE"
+      },
+      {
+        "package": "com.android.contacts",
+        "name": "Contactos de ColorOS",
+        "notes": "Solo si ya usas Google Contactos (XDA).",
+        "policy": "DISABLE"
+      }
+    ]
+  },
+  "tier_4_keep_or_restrict_only": {
+    "description": "No se quitan aunque alguna guía lo haga: actualizaciones, batería, cámara, teclado seguro y servicios de los que dependen otros.",
+    "auto_execute": false,
+    "packages": [
+      {
+        "package": "com.coloros.activation",
+        "name": "Activación de ColorOS",
+        "notes": "Activación con los servidores de OPPO. Agret (XDA) avisa de que podría hacer falta para la SIM en móviles importados. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.ota",
+        "name": "Actualizaciones (OTA)",
+        "notes": "Sin él no llegan actualizaciones del sistema. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oppo.ota",
+        "name": "Actualizaciones (OTA, antiguo)",
+        "notes": "Actualizaciones del sistema. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.romupdate",
+        "name": "Actualización de configuración",
+        "notes": "Actualiza la configuración de la ROM. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.nearme.romupdate",
+        "name": "Actualización de configuración (antiguo)",
+        "notes": "Actualiza la configuración de la ROM. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.sau",
+        "name": "Actualización de apps del sistema",
+        "notes": "aiy365 lo desactiva; se mantiene para recibir arreglos. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.sau",
+        "name": "SAU (antiguo)",
+        "notes": "Actualización de apps del sistema. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.cota",
+        "name": "COTA",
+        "notes": "Actualizaciones de operador. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.battery",
+        "name": "Batería",
+        "notes": "Ajustes de batería de ColorOS. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.athena",
+        "name": "Athena",
+        "notes": "Gestión de memoria y procesos en segundo plano. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.athena",
+        "name": "Athena (antiguo)",
+        "notes": "Gestión de memoria. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.oppoguardelf",
+        "name": "Guardián de batería",
+        "notes": "Control del segundo plano. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.heytap.htms",
+        "name": "HTMS",
+        "notes": "Servicios de HeyTap de los que dependen otras apps; ColorOS no deja quitarlo (blogs chinos). UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.heytap.colorfulengine",
+        "name": "Motor de colores",
+        "notes": "Temas; aiy365 lo deja en su lista de no tocar. UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.heytap.accessory",
+        "name": "Accesorios",
+        "notes": "Emparejamiento de accesorios; aiy365 no lo toca. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.apprecover",
+        "name": "Recuperar apps",
+        "notes": "Para reinstalar apps del sistema quitadas; aiy365 no lo toca. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.apprecover",
+        "name": "Recuperar apps (antiguo)",
+        "notes": "Para reinstalar apps del sistema quitadas. UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.camera",
+        "name": "Cámara de OPPO",
+        "notes": "Se mantiene: es la cámara del móvil. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oppo.camera",
+        "name": "Cámara de OPPO (antiguo)",
+        "notes": "Cámara del móvil. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.gallery3d",
+        "name": "Galería",
+        "notes": "aiy365 la deja en su lista de no tocar. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.blacklistapp",
+        "name": "Bloqueo de llamadas",
+        "notes": "Filtro de llamadas y SMS. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.blacklistapp",
+        "name": "Bloqueo de llamadas (antiguo)",
+        "notes": "Filtro de llamadas. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.securitykeyboard",
+        "name": "Teclado seguro",
+        "notes": "Teclado para contraseñas y PIN de bancos; un blog chino lo da por prohibido. UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.securitykeyboard",
+        "name": "Teclado seguro (antiguo)",
+        "notes": "Teclado para contraseñas. UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.securityguard",
+        "name": "Eventos de seguridad",
+        "notes": "Dentro del gestor del teléfono; un blog chino lo da por prohibido. UAD-ng: Recomendado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.uiengine",
+        "name": "Motor de interfaz",
+        "notes": "Widgets y animaciones; ColorOS no deja quitarlo (blogs chinos). UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.pantanal.ums",
+        "name": "Pantanal",
+        "notes": "Tarjetas inteligentes del sistema; ColorOS no deja quitarlo. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.cosa",
+        "name": "COSA",
+        "notes": "Optimización de juegos y apps; ColorOS no deja quitarlo. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.deepthinker",
+        "name": "DeepThinker",
+        "notes": "Predicción de uso del sistema. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.subsys",
+        "name": "Subsistemas",
+        "notes": "aiy365 lo desactiva, pero toca la red y las llamadas. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.virtualcomm",
+        "name": "Comunicación virtual",
+        "notes": "aiy365 lo desactiva, pero toca la red y las llamadas. UAD-ng: Avanzado.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.cell.map",
+        "name": "Mapa de celdas",
+        "notes": "aiy365 lo desactiva, pero toca la red.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.consumerIRApp",
+        "name": "Mando por infrarrojos",
+        "notes": "aiy365 lo mantiene.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.coloros.weather2",
+        "name": "El tiempo",
+        "notes": "En algunos móviles depende de él el servicio del tiempo. UAD-ng: Experto.",
+        "policy": "KEEP"
+      },
+      {
+        "package": "com.oplus.systemui.plugins",
+        "name": "Complementos de la barra de estado",
+        "notes": "aiy365 lo desactiva, pero es de la interfaz.",
+        "policy": "KEEP"
+      }
+    ]
+  },
+  "_acciones": "Sin 'policy': pm uninstall -k --user 0 (se deshace con cmd package install-existing). policy DISABLE: pm disable-user --user 0 (se deshace con pm enable). Si ColorOS rechaza la desinstalación (DELETE_FAILED_INTERNAL_ERROR), la app desactiva en su lugar. KEEP: no se quita."
+}

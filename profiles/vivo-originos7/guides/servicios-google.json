@@ -1,0 +1,45 @@
+{
+  "id": "servicios-google",
+  "title": "Activar los servicios básicos de Google",
+  "slides": [
+    {
+      "illustration": "ajustes-cuentas.svg",
+      "title": "Abre Cuentas y sincronización",
+      "body": [
+        "Este móvil trae los servicios de Google apagados de fábrica, y por eso muchas apps de Google no funcionan.",
+        "En Ajustes toca Cuentas y sincronización. Si no la ves, busca «Google» en la lupa de Ajustes."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 45.9,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.SYNC_SETTINGS"
+      }
+    },
+    {
+      "illustration": "servicios-google.svg",
+      "title": "Activa los servicios básicos de Google",
+      "body": [
+        "Activa Gestión de servicios básicos de Google (Basic Google Services).",
+        "Cuando el interruptor esté encendido, Globbie lo detectará solo y podrás seguir."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 23.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "check": {
+        "kind": "package_enabled",
+        "detail": {
+          "package": "com.google.android.gms"
+        }
+      }
+    }
+  ]
+}

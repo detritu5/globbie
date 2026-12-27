@@ -1,0 +1,51 @@
+{
+  "id": "gestos-globales",
+  "title": "Gestos globales: Circle to Search y Gemini",
+  "slides": [
+    {
+      "illustration": "solcube-inicio.svg",
+      "title": "Activa Circle to Search con SolCube",
+      "body": [
+        "Abre SolCube y sigue su asistente de 1 minuto con Depuración inalámbrica.",
+        "Activa Circle to Search: puedes lanzarlo manteniendo la barra de navegación, con 2 dedos en pantalla o con el botón de encendido."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 16.9,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "solcube-inicio.svg",
+      "title": "Elige las tarjetas que quieras",
+      "body": [
+        "SolCube pone Google como asistente y activa el contexto de pantalla por ti.",
+        "Activa las tarjetas que te gusten, como la doble pulsación del botón de encendido para abrir Gemini o la cámara."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 43.8,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "vivid-gestos.svg",
+      "title": "Alternativa: Vivid Gestures",
+      "body": [
+        "Instala Vivid Navigation Gestures desde Play Store, dale permiso de Accesibilidad y aplícale las 4 reglas de batería.",
+        "Mantener la barra inferior lanza MiCTS; el borde lateral lanza VISTrigger o Gemini; el borde izquierdo del escritorio abre Google Noticias."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 23.1,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

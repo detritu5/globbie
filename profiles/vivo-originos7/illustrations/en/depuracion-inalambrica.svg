@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="780" viewBox="0 0 360 780" font-family="Inter, Segoe UI, sans-serif" role="img" aria-label="«Depuración inalámbrica» with «Vincular dispositivo con código»">
+<title>«Depuración inalámbrica» with «Vincular dispositivo con código»</title>
+<rect width="360" height="780" rx="28" fill="#0D1117"/>
+<text x="26" y="30" font-size="14" font-weight="600" fill="#E6EDF3">9:41</text><g fill="#E6EDF3"><rect x="266" y="23" width="3" height="6" rx="1"/><rect x="271" y="20" width="3" height="9" rx="1"/><rect x="276" y="17" width="3" height="12" rx="1"/><rect x="281" y="14" width="3" height="15" rx="1"/></g><path d="M292 19.5a11 11 0 0 1 15 0M295 23a6.5 6.5 0 0 1 9 0" fill="none" stroke="#E6EDF3" stroke-width="2" stroke-linecap="round"/><circle cx="299.5" cy="27" r="1.6" fill="#E6EDF3"/><rect x="314" y="16" width="24" height="12" rx="3" fill="none" stroke="#E6EDF3" stroke-width="1.5"/><rect x="316.5" y="18.5" width="15" height="7" rx="1.5" fill="#E6EDF3"/><rect x="339.5" y="19.5" width="2" height="5" rx="1" fill="#E6EDF3"/>
+<path d="M30 70l-8 8 8 8" fill="none" stroke="#E6EDF3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><text x="46" y="84" font-size="20" font-weight="700" fill="#E6EDF3">Depuración inalámbrica</text>
+<rect x="16" y="104" width="328" height="72" rx="18" fill="#1A212C"/>
+<text x="32" y="136" font-size="15" fill="#E6EDF3">Depuración inalámbrica</text>
+<text x="32" y="154" font-size="12" fill="#8B97A6">Conectado a una red Wi-Fi</text>
+<rect x="288" y="128" width="44" height="24" rx="12" fill="#3DDC97"/><circle cx="320" cy="140" r="9" fill="#fff"/>
+<rect x="16" y="194" width="328" height="132" rx="18" fill="#1A212C"/>
+<text x="32" y="226" font-size="15" fill="#E6EDF3">Vincular dispositivo con código</text>
+<text x="32" y="244" font-size="12" fill="#8B97A6">Empareja con un código de 6 dígitos</text>
+<path d="M328 224l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="32" y1="266" x2="340" y2="266" stroke="#262F3C" stroke-width="1"/>
+<text x="32" y="301" font-size="15" fill="#E6EDF3">Dispositivos vinculados</text>
+<path d="M328 290l6 6-6 6" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="692" width="328" height="64" rx="16" fill="#151A22" stroke="#262F3C"/><text x="32" y="712" font-size="12" fill="#8B97A6">Path</text>
+<text x="32" y="732" font-size="13" font-weight="600" fill="#3DDC97">Opciones de desarrollador</text>
+<text x="32" y="750" font-size="13" font-weight="600" fill="#3DDC97">› Depuración inalámbrica</text>
+</svg>

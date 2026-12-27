@@ -1,0 +1,45 @@
+{
+  "id": "servicios-google",
+  "title": "Turn on Google's basic services",
+  "slides": [
+    {
+      "illustration": "ajustes-cuentas.svg",
+      "title": "Open «Cuentas y sincronización»",
+      "body": [
+        "This phone comes with Google services turned off from the factory, which is why many Google apps don't work.",
+        "In Settings, tap «Cuentas y sincronización». If you don't see it, search for «Google» with the search in Settings."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 45.9,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.SYNC_SETTINGS"
+      }
+    },
+    {
+      "illustration": "servicios-google.svg",
+      "title": "Turn on Google's basic services",
+      "body": [
+        "Turn on «Gestión de servicios básicos de Google» (Basic Google Services).",
+        "When the switch is on, Globbie will detect it by itself and you can continue."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 23.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "check": {
+        "kind": "package_enabled",
+        "detail": {
+          "package": "com.google.android.gms"
+        }
+      }
+    }
+  ]
+}

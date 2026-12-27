@@ -1,0 +1,54 @@
+{
+  "id": "instalador-seguridad",
+  "title": "Quitar la contraseña al instalar apps",
+  "slides": [
+    {
+      "illustration": "ajustes-seguridad.svg",
+      "title": "Abre Más ajustes de seguridad",
+      "body": [
+        "Ve a Ajustes › Seguridad › Más ajustes de seguridad.",
+        "Vivo esconde aquí las comprobaciones que molestan al instalar apps."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 29.2,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.SECURITY_SETTINGS"
+      }
+    },
+    {
+      "illustration": "mas-seguridad.svg",
+      "title": "Entra en Instalación de aplicaciones",
+      "body": [
+        "Toca Instalación de aplicaciones.",
+        "La ruta completa es Ajustes › Seguridad › Más ajustes de seguridad › Instalación de aplicaciones."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 21,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "instalacion-apps.svg",
+      "title": "Apaga las dos comprobaciones",
+      "body": [
+        "Desactiva Verificar identidad / Contraseña al instalar aplicaciones desconocidas.",
+        "Desactiva también Comprobación de seguridad de paquetes."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "id": "launcher",
+  "title": "Change the launcher without it being undone",
+  "slides": [
+    {
+      "illustration": "launcher-reemplazo.svg",
+      "title": "Allow replacing the home screen",
+      "body": [
+        "First, install your launcher (Nova, Niagara or Smart Launcher) and give it «Inicio automático» and «Alto consumo en segundo plano». If the menu asks for a Vivo account, create one with your email at passport.vivo.com.",
+        "Go to «Ajustes» › «Seguridad» › «Más ajustes de seguridad» › «Reemplazar pantalla de inicio del sistema». Turn on «Permitir reemplazo» and turn off locking with the home button."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 13.3,
+        "w": 91.1,
+        "h": 7.7
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "apps-predeterminadas.svg",
+      "title": "Choose your launcher as «App de inicio»",
+      "body": [
+        "Without going back to the home screen (only with the back gesture or button), go to «Ajustes» › «Aplicaciones» › «Aplicaciones predeterminadas» › «App de inicio».",
+        "Select your launcher."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 59.5,
+        "w": 91.1,
+        "h": 9.2
+      },
+      "only_novato": false,
+      "open": {
+        "action": "android.settings.HOME_SETTINGS"
+      }
+    },
+    {
+      "illustration": "gestor-apps.svg",
+      "title": "Force-stop Vivo's launcher",
+      "body": [
+        "Go to «Ajustes» › «Aplicaciones» › «Gestor de aplicaciones» › «Pantalla de inicio del sistema» (Vivo's own).",
+        "Tap «Forzar detención»."
+      ],
+      "highlight": {
+        "x": 4.4,
+        "y": 48.7,
+        "w": 91.1,
+        "h": 5.6
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "recientes-candado.svg",
+      "title": "Lock your launcher in Recents",
+      "body": [
+        "Open your launcher, go to Recents and lock it.",
+        "That way the system won't close it."
+      ],
+      "highlight": {
+        "x": 75,
+        "y": 15.9,
+        "w": 10,
+        "h": 4.6
+      },
+      "only_novato": false
+    },
+    {
+      "illustration": "reposo.svg",
+      "title": "Leave the phone idle",
+      "body": [
+        "Lock the screen and leave the phone alone for 10 to 30 minutes, without turning it on.",
+        "During that time, OriginOS 7 settles your launcher in. Globbie tells you when the time is up."
+      ],
+      "highlight": {
+        "x": 30,
+        "y": 31.8,
+        "w": 40,
+        "h": 18.5
+      },
+      "only_novato": false,
+      "wait_minutes": 30
+    }
+  ]
+}
