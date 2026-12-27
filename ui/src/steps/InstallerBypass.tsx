@@ -332,14 +332,17 @@ export default function InstallerBypass() {
   const working = restore.kind === "working";
   const canContinue =
     !!gate?.open && !alerted && phase.kind !== "applying" && phase.kind !== "loading" && phase.kind !== "lost" && !working;
+  const missingInstallerX =
+    phase.kind === "review" &&
+    (() => {
+      const shields = phase.plan.items.filter(([it]) => it.kind === "shield");
+      return shields.length > 0 && shields.every(([, s]) => s.kind === "not_present");
+    })();
   const hasApplyPrimary =
     phase.kind === "review" &&
     !alerted &&
-    (() => {
-      const shields = phase.plan.items.filter(([it]) => it.kind === "shield");
-      const missingInstallerX = shields.length > 0 && shields.every(([, s]) => s.kind === "not_present");
-      return !missingInstallerX && phase.plan.items.some(([, s]) => isProposed(s));
-    })();
+    !missingInstallerX &&
+    phase.plan.items.some(([, s]) => isProposed(s));
 
   return (
     <div className="debloat installer-bypass">
@@ -428,7 +431,7 @@ export default function InstallerBypass() {
           )}
           <button
             type="button"
-            className={hasApplyPrimary ? undefined : "primary"}
+            className={canContinue && !hasApplyPrimary && !missingInstallerX && phase.kind !== "plan_failed" ? "primary" : undefined}
             disabled={!canContinue}
             onClick={() => void proceed()}
           >
@@ -513,7 +516,7 @@ function Review({
       )}
       {!missingInstallerX && todo > 0 && (
         <div className="debloat-actions">
-          <button type="button" className="primary" disabled={disabled} onClick={onApply}>
+          <button type="button" className={!disabled ? "primary" : undefined} disabled={disabled} onClick={onApply}>
             {t("bypass.apply")}
           </button>
         </div>

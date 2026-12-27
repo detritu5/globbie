@@ -476,6 +476,7 @@ button.primary:not(:disabled):hover { border-color: var(--primary-border); filte
 .plan-row.blocked strong { color: var(--muted); }
 .autostart-list .warn { color: var(--amber); font-weight: 600; }
 .autostart-meta { display: inline-flex; flex-wrap: wrap; gap: 0 12px; margin-left: 8px; }
+.candidates { list-style: none; padding: 0; margin: 8px 0 0; }
 .candidates li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .blocked-msg { color: var(--amber); display: flex; gap: 6px; align-items: center; }
 .blocked-msg:has(ul) { flex-direction: column; align-items: flex-start; }

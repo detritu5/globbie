@@ -5,8 +5,8 @@ Archivo de traspaso entre los agentes que trabajan en el proyecto: **Claude** (e
 Detri llama también «Grok Build», ramas `cursor/...`) o cualquier otro. Solo trabaja uno a la vez.
 Quien empieza un turno lo lee entero; quien lo termina lo actualiza (secciones 2, 3 y 6).
 
-- Última actualización: **27 dic 2026**, Antigravity (Gemini Neon), rama `antigravity/arreglos-auditoria-alta`
-  (auditoría completa de código + 27 arreglos Alta/Media/Baja + 6 arreglos visuales, PR #42 en borrador).
+- Última actualización: **27 dic 2026**, Antigravity (Gemini Neon), rama `antigravity/unslop-ui`
+  (pasada de limpieza visual y de textos `unslop-ui` + arreglos de primera revisión y segunda opinión).
 - Reglas de seguridad y del repositorio: `AGENTS.md` (Antigravity lo carga solo; Claude, por
   `CLAUDE.md`). Si tu herramienta no lo carga sola, léelo antes de tocar nada.
 - Detri aparece en algún texto antiguo como «DeividT»: es la misma persona.
@@ -28,14 +28,12 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
-| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 26 dic |
-| #42 | `antigravity/arreglos-auditoria-alta` | `claude/project-thread-iuc0cy` | En borrador, pendiente de CI y revisión de Claude | Auditoría completa + 27 arreglos (7 Alta, 14 Media, 6 Baja) y 6 arreglos visuales en interfaz |
+| #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 27 dic (`0841311`, PR #42 incluida) |
+| (pendiente PR) | `antigravity/unslop-ui` | `claude/project-thread-iuc0cy` | Rama subida, pendiente de PR en borrador y revisión por otra familia | Limpieza visual y de textos (`unslop-ui`), botón `.primary` exclusivo por vista y alineación de barra lateral y listas |
 
-- Las PR 2 a 40 están fusionadas en la rama de la PR 1. No queda ninguna rama con trabajo sin
-  fusionar.
-- Último cambio de código en la rama de integración: `b76d240` (fusión de la PR 40, 26 dic 2026),
-  con la CI en verde y los dos instaladores hechos (ejecución `51924267499`). Lo que venga después
-  y no esté en la tabla de arriba es solo documentación de este traspaso.
+- Las PR 2 a 42 están fusionadas en la rama de la PR 1 (`0841311`). No queda ninguna otra rama con
+  trabajo sin fusionar aparte de `antigravity/unslop-ui`.
+- Último cambio de código en la rama de integración: `0841311` (fusión de la PR 42, 27 dic 2026).
 - La CI de la rama de la PR 1 genera **dos instaladores** del mismo código: `Globbie-instalador`
   (Detri) y `Globbie-testers-instalador` (testers, solo lectura).
 - `main` sigue solo con el README inicial (`7d8e89e`). No se fusiona a `main` ni se publica nada
@@ -245,6 +243,6 @@ Se quedan aquí los tres últimos; al añadir una fila, pasa la más antigua a
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-27 | Antigravity (Gemini Neon) | `antigravity/arreglos-auditoria-alta` | PR #42 en borrador: auditoría en profundidad (`@Revisor de Calidad` + `@Segunda Opinión`) con 27 arreglos verificados (7 Alta: deadlock AB-BA `phone_baseline`/`session`, `change_is_superseded`, UID actual en `BackgroundData`, seriales mDNS/`pair` en `redact.rs`, `refreshKeyboards` en paso 4, `writing` en `applySelected` y `onFileDrop`; 14 Media: OTA `fallback`/restaurar, `BackgroundData`→`Denied`, IPv6/IPv4 privada, `start_phone_uninstall`, `reconnect` Wi-Fi, `phone_baseline` en error, `settings_lock`+guardado atómico, `toolchain_lock`, `Debloat`/`Backup`/`History`/`PreparePc`/`PhoneUninstall`; 6 Baja: `df` partido, `pm path` `best_effort`, `DEVICE_LOST_PREFIX`, `last_wireless`, `state::lock`, tope de 500 líneas en consola) + 6 arreglos visuales (`progress determinate` en `Backup`/`Report`, `.install-apps`, aviso «Instalando…» al soltar APK, «Volver a aplicar» con 0 marcados, `.blocked-msg` vertical en `Debloat` y estilo de error en `ConnectPhone`). 548 pruebas `globbie-core`, 52 `globbie-app`, `clippy -D warnings`, `fmt`, 356 Vitest y `vite build` en verde | Revisión por otra familia (Claude) y CI de la PR #42; `TAURI-4` dejado fuera a propósito para no crear alerta roja sin salida |
+| 2026-12-27 | Antigravity (Gemini Neon) | `antigravity/unslop-ui` | Pasada `unslop-ui` en interfaz (`theme.css`, `Sidebar`, `Settings`, `PreparePc`, `AutostartList`, `Backup`, `ConnectPhone`, `InstallApps`, `InstallerBypass`, `Notifications`, `es.json`/`en.json`) + arreglos tras `@Revisor de Calidad` y `@Segunda Opinión`: un solo botón `.primary` por pantalla (`InstallApps`, `InstallerBypass`, `Notifications`, `Backup`, `ConnectPhone`), `SlideViewer` intacto, `.candidates` sin sangría huérfana, escala de espaciado, sin salto al filtrar, barra lateral alineada y 3 nuevas pruebas (359 Vitest y `vite build` en verde) | Abrir PR en borrador contra `claude/project-thread-iuc0cy` y revisión por otra familia (Claude); comprobación visual renderizada en Windows |
+| 2026-12-27 | Antigravity (Gemini Neon) | `antigravity/arreglos-auditoria-alta` | PR #42 fusionada en `0841311`: auditoría en profundidad (`@Revisor de Calidad` + `@Segunda Opinión`) con 27 arreglos verificados (7 Alta, 14 Media, 6 Baja) y 6 arreglos visuales en interfaz | Fusionada en `0841311` |
 | 2026-12-26 | Claude | `claude/project-thread-qac89l` | A petición de Detri, repaso del traspaso: comparado con GitHub (PR, ramas y CI) y corregido lo anticuado en este archivo, `AGENTS.md`, `README.md` y el historial. El protocolo vale para cualquier herramienta y tiene una lista para comprobar el traspaso. Sin cambios de código | Nada a medias. Siguiente paso, lo que elija Detri de la sección 3 |
-| 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionada en `b76d240` (PR 40). Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |

@@ -465,7 +465,7 @@ export default function Notifications() {
             {chosen(phase.plan).length === 0 && <p className="muted">{t("notif.nothing")}</p>}
             <button
               type="button"
-              className="primary"
+              className={hasApplyPrimary ? "primary" : undefined}
               disabled={chosen(phase.plan).length === 0 || alerted}
               onClick={() => void apply(phase.plan)}
             >
@@ -591,7 +591,7 @@ export default function Notifications() {
           )}
           <button
             type="button"
-            className={hasApplyPrimary ? undefined : "primary"}
+            className={canContinue && !hasApplyPrimary && phase.kind !== "plan_failed" ? "primary" : undefined}
             disabled={!canContinue}
             onClick={() => void proceed()}
           >
