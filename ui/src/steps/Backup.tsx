@@ -470,7 +470,7 @@ export default function Backup() {
               {phase.summary.profile_name && (
                 <span className="profile-name">
                   {t("backup.profile_auto", { name: phase.summary.profile_name })}
-                  {" · "}
+                  {". "}
                 </span>
               )}
               {profileLabel(phase.summary.profile_match, phase.summary.brand)}
@@ -549,7 +549,11 @@ export default function Backup() {
           )}
           <PhoneInfo />
           <p className="muted">{t("backup.export_hint")}</p>
-          <button type="button" className="primary" onClick={() => void exportZip(phase.summary)}>
+          <button
+            type="button"
+            className={phase.summary.writes_allowed && !testers ? undefined : "primary"}
+            onClick={() => void exportZip(phase.summary)}
+          >
             {t("backup.export")}
           </button>
           {exportedTo && (

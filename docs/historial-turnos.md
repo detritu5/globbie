@@ -42,6 +42,7 @@ leerlo para trabajar.
 | #38 | `antigravity/cierre-turno-handoff` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, `fd65de5`) | Cierre de turno en `HANDOFF.md` e historial tras fusionar las PR 35–37 y superar la prueba real de Wi-Fi |
 | #39 | `antigravity/cierre-prueba-reconectar` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (24 dic, `64c8a64`) | Cierre de la prueba real de «Volver a conectar». Solo documentación |
 | #40 | `claude/project-thread-qac89l` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (26 dic, `b76d240`); sin probar en un móvil | «Comprobar tras actualizar»: aviso y «Comprobar otra vez» si falla la comprobación, y bloque «Empezar» para las apps que se desinstalan en el móvil. Solo interfaz |
+| #42 | `antigravity/arreglos-auditoria-alta` | rama de la PR 1 | **Fusionada** en la rama de la PR 1 (27 dic, `0841311`) | Auditoría completa + 27 arreglos (7 Alta, 14 Media, 6 Baja) y 6 arreglos visuales en interfaz |
 
 ## Notas de las fusiones
 
@@ -79,6 +80,7 @@ leerlo para trabajar.
 
 | Fecha | Agente | Rama | Qué se hizo | Qué queda |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | Claude | `claude/project-thread-qac89l` | «Comprobar tras actualizar» (paso 3): si la comprobación falla se avisa y se puede repetir o volver a conectar, también al releer tras «Volver a aplicar»; las apps que se desinstalan en el móvil tienen su bloque con «Empezar», el mismo de la limpieza (`PhoneUninstall`: verificador, historial y comprobación final). Fusionada la PR 39. Solo interfaz | Fusionada en `b76d240` (PR 40). Probar el botón en el Vivo cuando vuelva alguna app. Queda el color `#0f0f0f` de los campos en Grok |
 | 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-prueba-reconectar` | Revisado el ZIP de la prueba real de «Volver a conectar» en el Vivo V2602A con el instalador de `28bd201`: reconexión Wi-Fi superada al 100 % (mismo móvil/carpeta/historial, 252 lecturas, 0 escrituras, informe `PASS_READY_TO_REBOOT`) y privacidad verificada sin fugas de IP, mDNS ni datos personales. `HANDOFF.md` e historial al día (PR 38 al historial). Sin cambios de código | Fusionada en `64c8a64` (PR 39) |
 | 2026-12-24 | Antigravity (Tester) | `antigravity/cierre-turno-handoff` | Cierre de turno y traspaso al día tras fusionar las PR 35, 36 y 37 en `claude/project-thread-iuc0cy` (`28bd201`) y superar la prueba real de Wi-Fi en el Vivo V2602A (534 apps, 47 intocables, cable y Wi-Fi idénticos). PR 35–37 pasadas al historial. Sin cambios de código | Fusionada en `fd65de5` (PR 38) |
 | 2026-12-24 | Claude | `claude/arreglos-revision` | PR 37, avisos de la revisión: el resumen de «Volver a aplicar» no desaparece y con alerta roja no se relee el móvil; de mDNS solo se acepta `IPv4:puerto` y, sin dirección, solo se reconecta si se anuncia un único móvil; la descarga se corta al pasar del tamaño anunciado y solo va por HTTPS, también en las redirecciones; aviso propio si por Wi-Fi no se sabe qué móvil es (`UnknownPhone`); una sola comprobación tras emparejar; al exportar se ocultan las direcciones `IP:puerto`; texto del cable corregido | Fusionada en `28bd201` |

@@ -318,3 +318,22 @@ test("las guías del paso se abren, se confirman y vuelven a mirar la puerta", a
   const after = screen.getByRole("list", { name: "Guías para hacer en el móvil" });
   expect(within(after).getAllByText("Hecha")).toHaveLength(2);
 });
+
+test("solo un botón principal a la vez cuando falla el plan o falta InstallerX", async () => {
+  vi.mocked(api.bypassPlan).mockRejectedValueOnce("timeout");
+  vi.mocked(api.stepGate).mockResolvedValue({ open: true, reasons: [] });
+  const { unmount } = setup("novato");
+  const retry = await screen.findByRole("button", { name: "Reintentar" });
+  expect(retry).toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar con la limpieza" })).not.toHaveClass("primary");
+  unmount();
+
+  vi.mocked(api.bypassPlan).mockResolvedValueOnce({
+    needed: true,
+    items: [[{ kind: "shield", detail: { package: "com.rosan.installer.x.revived" } }, { kind: "not_present" }]],
+  });
+  setup("novato");
+  const back = await screen.findByRole("button", { name: "Volver al paso 4" });
+  expect(back).toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar con la limpieza" })).not.toHaveClass("primary");
+});

@@ -57,8 +57,8 @@ function CandidateList({ candidates }: { candidates: CandidateDto[] }) {
         {candidates.map((c) => (
           <li key={`${c.source}:${c.path}`}>
             <code>{c.path}</code>
-            <span> · {t(`prepare.source.${c.source}`)}</span>
-            <span> · {c.version ?? t("prepare.unknown_version")}</span>
+            <span className="muted">{t(`prepare.source.${c.source}`)}</span>
+            <span className="muted">{c.version ?? t("prepare.unknown_version")}</span>
           </li>
         ))}
       </ul>

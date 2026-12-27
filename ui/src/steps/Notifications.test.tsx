@@ -329,3 +329,25 @@ test("si el móvil no admite un ajuste extra, la app sigue blindada y se dice cu
     "Blindada · tu móvil no ha admitido: alarmas exactas, datos en segundo plano",
   );
 });
+
+test("solo un botón principal a la vez con 0 apps marcadas o al fallar el plan", async () => {
+  vi.mocked(api.notificationsPlan).mockResolvedValueOnce({
+    rows: [{ package: "com.whatsapp", name: "WhatsApp", preselected: false, done: false }],
+    user_apps: [],
+    system_apps: [],
+    refused_ops: [],
+  });
+  vi.mocked(api.stepGate).mockResolvedValue({ open: false, reasons: ["Falta blindar."] });
+  const { unmount } = setup("novato");
+  const applyBtn = await screen.findByRole("button", { name: "Blindar 0 apps" });
+  expect(applyBtn).not.toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar" })).not.toHaveClass("primary");
+  unmount();
+
+  vi.mocked(api.notificationsPlan).mockRejectedValueOnce("timeout");
+  vi.mocked(api.stepGate).mockResolvedValue({ open: true, reasons: [] });
+  setup("novato");
+  const retry = await screen.findByRole("button", { name: "Reintentar" });
+  expect(retry).toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar" })).not.toHaveClass("primary");
+});

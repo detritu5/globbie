@@ -645,7 +645,7 @@ test("si la instalación falla la fila dice Sin instalar", async () => {
   );
   setup("intermedio");
   fireEvent.click(await screen.findByRole("button", { name: "Instalar 2 apps" }));
-  expect(await within(rowOf("Canta")).findByText("Sin instalar · se reintentará")).toBeInTheDocument();
+  expect(await within(rowOf("Canta")).findByText("Sin instalar (se reintentará)")).toBeInTheDocument();
   expect(within(rowOf("Canta")).queryByText("Se instalará")).not.toBeInTheDocument();
 });
 
@@ -772,4 +772,21 @@ test("si setKeyboard devuelve parada no recarga teclados ni puerta y libera writ
   expect(useStore.getState().writing).toBe(false);
   expect(api.keyboardChoices).not.toHaveBeenCalled();
   expect(api.stepGate).not.toHaveBeenCalled();
+});
+
+test("solo un botón principal a la vez con GMS apagado y al abrir Continuar igualmente", async () => {
+  vi.mocked(api.stepGate).mockResolvedValue({ open: false, reasons: ["Falta activar Google."] });
+  setup("novato", {
+    gms_enabled: false,
+    rows: [row("shizuku", "Shizuku", { status: "installed", preselected: false })],
+  });
+  const gmsBtn = await screen.findByRole("button", { name: "Ya lo he activado" });
+  expect(gmsBtn).toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Descargar e instalar" })).not.toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar" })).not.toHaveClass("primary");
+
+  fireEvent.click(screen.getByRole("button", { name: "Continuar igualmente" }));
+  expect(screen.getByRole("button", { name: "Sí, continuar igualmente" })).toHaveClass("primary");
+  expect(gmsBtn).not.toHaveClass("primary");
+  expect(screen.getByRole("button", { name: "Continuar" })).not.toHaveClass("primary");
 });
