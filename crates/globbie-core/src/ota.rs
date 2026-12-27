@@ -17,7 +17,9 @@ use crate::profiles::Profile;
 use crate::report::unresolved_alert;
 use crate::safety::{Action, ChangeRequest, PostCheck, WriteContext};
 use crate::snapshot::{SettingValue, Snapshot};
-use crate::tweaks::{apply_tweaks, read_state, DataPolicy, Tweak, TweakResult, TweakState};
+use crate::tweaks::{
+    apply_tweaks, package_info, read_state, DataPolicy, Tweak, TweakResult, TweakState,
+};
 
 /// App que Globbie dejó quitada o desactivada y ahora está otra vez.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -84,9 +86,20 @@ fn is_reboot_tweak(t: &Tweak) -> bool {
     matches!(t, Tweak::Firewall | Tweak::NetworkBlock { .. })
 }
 
-fn app_returned(action: Action, state: PackageState) -> bool {
-    match action {
+fn app_returned(change: &ChangeEntry, state: PackageState) -> bool {
+    let disabled_fallback = matches!(
+        change.status,
+        ChangeStatus::Done {
+            after: PackageState {
+                installed: true,
+                disabled: true,
+            },
+            fallback: true,
+        }
+    );
+    match change.action {
         Action::Disable | Action::Uninstall => state.installed && !state.disabled,
+        Action::UninstallOnPhone if disabled_fallback => state.installed && !state.disabled,
         Action::UninstallOnPhone => state.installed,
     }
 }
@@ -136,7 +149,7 @@ pub fn tweak_state_es(state: &TweakState) -> String {
 fn latest_done_changes(journal: &Journal) -> Vec<ChangeEntry> {
     let mut by_pkg: BTreeMap<String, ChangeEntry> = BTreeMap::new();
     for c in journal.changes() {
-        if !matches!(c.status, ChangeStatus::Done { .. }) || journal.restored(c.id) {
+        if !matches!(c.status, ChangeStatus::Done { .. }) {
             continue;
         }
         match by_pkg.get(&c.package) {
@@ -146,17 +159,24 @@ fn latest_done_changes(journal: &Journal) -> Vec<ChangeEntry> {
             }
         }
     }
-    by_pkg.into_values().collect()
+    by_pkg
+        .into_values()
+        .filter(|c| !journal.restored(c.id))
+        .collect()
 }
 
 fn tweak_key(t: &Tweak) -> String {
+    // El UID cambia si se reinstala la app: dos entradas del mismo paquete son el mismo ajuste.
+    if let Tweak::BackgroundData { package, .. } = t {
+        return format!("background_data:{package}");
+    }
     serde_json::to_string(t).unwrap_or_else(|_| t.label_es())
 }
 
 fn latest_done_tweaks(journal: &Journal) -> Vec<TweakEntry> {
     let mut by_key: BTreeMap<String, TweakEntry> = BTreeMap::new();
     for t in journal.tweaks() {
-        if t.status != TweakStatus::Done || journal.restored(t.id) {
+        if t.status != TweakStatus::Done {
             continue;
         }
         let key = tweak_key(&t.tweak);
@@ -167,7 +187,10 @@ fn latest_done_tweaks(journal: &Journal) -> Vec<TweakEntry> {
             }
         }
     }
-    by_key.into_values().collect()
+    by_key
+        .into_values()
+        .filter(|t| !journal.restored(t.id))
+        .collect()
 }
 
 fn build_id(snap: &Snapshot) -> String {
@@ -206,7 +229,7 @@ pub fn ota_recheck(
                     .unwrap_or_else(|| change.package.clone()),
                 reason: e.to_string(),
             }),
-            Ok(state) if app_returned(change.action, state) => apps.push(ReturnedApp {
+            Ok(state) if app_returned(&change, state) => apps.push(ReturnedApp {
                 id: change.id,
                 package: change.package.clone(),
                 name: package_name(profile, &change),
@@ -218,21 +241,41 @@ pub fn ota_recheck(
 
     for entry in latest_done_tweaks(journal) {
         let label = entry.tweak.label_es();
-        match read_state(adb, &entry.tweak) {
+        // Si la app se reinstaló, su UID puede pertenecer ahora a otra app: resolvemos el UID
+        // actual antes de consultar o proponer `netpolicy`.
+        let tweak = match &entry.tweak {
+            Tweak::BackgroundData { package, .. } => match package_info(adb, package) {
+                Err(AdbError::DeviceLost(e)) => return Err(AdbError::DeviceLost(e)),
+                Err(e) => {
+                    unchecked.push(UncheckedItem {
+                        label,
+                        reason: e.to_string(),
+                    });
+                    continue;
+                }
+                Ok(None) => continue,
+                Ok(Some(info)) => Tweak::BackgroundData {
+                    package: package.clone(),
+                    uid: info.uid,
+                },
+            },
+            other => other.clone(),
+        };
+        match read_state(adb, &tweak) {
             Err(AdbError::DeviceLost(e)) => return Err(AdbError::DeviceLost(e)),
             Err(e) => unchecked.push(UncheckedItem {
                 label,
                 reason: e.to_string(),
             }),
-            Ok(now) if now != entry.tweak.target() => {
+            Ok(now) if now != tweak.target() => {
                 let item = ReturnedTweak {
                     id: entry.id,
-                    tweak: entry.tweak.clone(),
+                    tweak: tweak.clone(),
                     label,
                     now: tweak_state_es(&now),
-                    target: tweak_state_es(&entry.tweak.target()),
+                    target: tweak_state_es(&tweak.target()),
                 };
-                if is_reboot_tweak(&entry.tweak) {
+                if is_reboot_tweak(&tweak) {
                     reboot.push(item);
                 } else {
                     tweaks.push(item);
@@ -990,5 +1033,135 @@ mod tests {
         let env = Env::x500();
         let _ = env.recheck();
         assert!(env.sim.writes().is_empty());
+    }
+
+    #[test]
+    fn background_data_recheck_uses_current_uid_and_never_touches_stale_uid() {
+        let env = Env::a57();
+        let pkg = "com.whatsapp";
+        let old_uid = 10111;
+        let new_uid = 10999;
+        // La app se reinstaló y ahora tiene `new_uid`; `old_uid` ya puede ser otra app.
+        env.sim.set_state(pkg, enabled());
+        env.sim.set_info(pkg, new_uid, &[], false);
+        env.sim.set_data_policy(old_uid, None);
+        env.sim.set_data_policy(new_uid, None);
+
+        let mut journal = env.journal();
+        journal
+            .record_tweak(&TweakEntry {
+                id: 1,
+                batch: 1,
+                ts: "2026-12-24T10:00:00Z".into(),
+                session: SESSION.into(),
+                step: crate::session::StepId::Notifications,
+                tweak: Tweak::BackgroundData {
+                    package: pkg.into(),
+                    uid: old_uid,
+                },
+                original: TweakState::BackgroundData {
+                    policy: DataPolicy::Unset,
+                },
+                status: TweakStatus::Done,
+            })
+            .unwrap();
+
+        let recheck = env.recheck();
+        assert_eq!(recheck.tweaks.len(), 1);
+        assert_eq!(
+            recheck.tweaks[0].tweak,
+            Tweak::BackgroundData {
+                package: pkg.into(),
+                uid: new_uid,
+            }
+        );
+
+        #[cfg(not(feature = "testers"))]
+        {
+            let out = env.apply_ota(&[], &[1]);
+            assert!(out.failed.is_empty(), "{:?}", out.failed);
+            assert_eq!(out.applied.len(), 1);
+            let writes = env.sim.writes();
+            assert!(
+                writes.iter().any(|w| w.contains(&new_uid.to_string())),
+                "debe aplicar sobre el UID nuevo: {writes:?}"
+            );
+            assert!(
+                !writes.iter().any(|w| w.contains(&old_uid.to_string())),
+                "no debe tocar nunca el UID antiguo: {writes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn skipped_on_phone_fallback_is_not_reported_as_returned() {
+        let env = Env::x500();
+        let pkg = "com.taobao.taobao";
+        let disabled = PackageState {
+            installed: true,
+            disabled: true,
+        };
+        env.sim.set_state(pkg, disabled);
+        let mut journal = env.journal();
+        journal
+            .record_change(&ChangeEntry {
+                id: 1,
+                batch: 1,
+                ts: "2026-12-24T10:00:00Z".into(),
+                session: SESSION.into(),
+                package: pkg.into(),
+                name: Some("Taobao".into()),
+                action: Action::UninstallOnPhone,
+                original: enabled(),
+                status: ChangeStatus::Done {
+                    after: disabled,
+                    fallback: true,
+                },
+            })
+            .unwrap();
+        // Sigue desactivada: no debe dar falso positivo en «Comprobar tras actualizar».
+        assert!(env.recheck().apps.is_empty());
+        // Si una OTA la reactiva, entonces sí aparece.
+        env.sim.set_state(pkg, enabled());
+        assert_eq!(env.recheck().apps.len(), 1);
+    }
+
+    #[test]
+    fn restoring_latest_pass_does_not_resurrect_older_done_entry() {
+        let env = Env::a57();
+        let disabled = PackageState {
+            installed: true,
+            disabled: true,
+        };
+        env.sim.set_state(FB, enabled());
+        let mut journal = env.journal();
+        for (id, batch) in [(1, 1), (2, 2)] {
+            journal
+                .record_change(&ChangeEntry {
+                    id,
+                    batch,
+                    ts: "2026-12-24T10:00:00Z".into(),
+                    session: SESSION.into(),
+                    package: FB.into(),
+                    name: Some("Facebook App Manager".into()),
+                    action: Action::Disable,
+                    original: enabled(),
+                    status: ChangeStatus::Done {
+                        after: disabled,
+                        fallback: false,
+                    },
+                })
+                .unwrap();
+        }
+        // El usuario restaura la última pasada (id 2): la entrada vieja (id 1) no debe resucitar.
+        journal
+            .record_restore(&crate::journal::RestoreEntry {
+                of: 2,
+                ts: "2026-12-24T11:00:00Z".into(),
+                ok: true,
+                detail: "Restaurada".into(),
+            })
+            .unwrap();
+        assert!(env.recheck().apps.is_empty());
     }
 }

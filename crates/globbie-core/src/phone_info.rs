@@ -666,8 +666,14 @@ fn ram(meminfo: &str) -> Option<String> {
 fn storage(df: &str) -> Option<String> {
     let line = df.lines().find(|l| l.trim_end().ends_with("/data"))?;
     let cols: Vec<&str> = line.split_whitespace().collect();
-    let total: f64 = cols.get(1)?.parse().ok()?;
-    let used: f64 = cols.get(2)?.parse().ok()?;
+    // Si la ruta del bloque es larga, `df` parte la línea en dos (`blocks used avail use% /data`).
+    // Leer desde el final funciona tanto en 1 línea (6 columnas) como en 2 líneas (5 columnas).
+    let n = cols.len();
+    if n < 5 || !cols[n - 2].ends_with('%') {
+        return None;
+    }
+    let total: f64 = cols[n - 5].parse().ok()?;
+    let used: f64 = cols[n - 4].parse().ok()?;
     let gb = |kb: f64| kb / 1024.0 / 1024.0;
     Some(format!("{:.0} GB usados de {:.0} GB", gb(used), gb(total)))
 }
@@ -867,5 +873,13 @@ mod tests {
             })
         );
         assert_eq!(parse_battery_status("  level: 105\n"), None);
+    }
+
+    #[test]
+    fn storage_parses_single_line_and_wrapped_df_output() {
+        let single = "Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/block/dm-5 245760000 104857600 140902400  43% /data\n";
+        let wrapped = "Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/block/mapper/super-very-long-userdata-partition\n               245760000 104857600 140902400  43% /data\n";
+        assert_eq!(storage(single).as_deref(), Some("100 GB usados de 234 GB"));
+        assert_eq!(storage(wrapped).as_deref(), Some("100 GB usados de 234 GB"));
     }
 }

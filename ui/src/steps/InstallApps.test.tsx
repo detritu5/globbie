@@ -696,3 +696,80 @@ test("una app marcada a mano no tiene deslizador y una desactivada dice su estad
   fireEvent.click(screen.getByRole("switch", { name: "Instalar Canta" }));
   expect(canta.getByText("Se instalará")).toBeInTheDocument();
 });
+
+test("instalar un APK arrastrado recarga los teclados y se ignora si hay otra escritura en marcha", async () => {
+  let dropCb: ((paths: string[]) => void) | undefined;
+  vi.mocked(api.onFileDrop).mockImplementation(async (cb) => {
+    dropCb = cb;
+    return vi.fn<() => void>();
+  });
+  vi.mocked(api.installDropped).mockResolvedValue({
+    package: "com.google.android.inputmethod.latin",
+    result: { kind: "installed", message: "Gboard instalado." },
+    stopped: null,
+    last_postcheck: { problems: [] },
+    batch: 1,
+  });
+  setup("novato");
+  await screen.findByText("Shevery");
+  await waitFor(() => expect(dropCb).toBeDefined());
+
+  // Si otra escritura está activa, soltar un APK se ignora sin apagar `writing`.
+  useStore.getState().setWriting(true);
+  await act(async () => {
+    await dropCb!(["C:\\tmp\\gboard.apk"]);
+  });
+  expect(api.installDropped).not.toHaveBeenCalled();
+  expect(useStore.getState().writing).toBe(true);
+
+  // Cuando termina la otra escritura, el drop sí instala y recarga la lista de teclados.
+  useStore.getState().setWriting(false);
+  vi.mocked(api.keyboardChoices).mockClear();
+  await act(async () => {
+    await dropCb!(["C:\\tmp\\gboard.apk"]);
+  });
+  expect(api.installDropped).toHaveBeenCalledWith("C:\\tmp\\gboard.apk");
+  await waitFor(() => expect(api.keyboardChoices).toHaveBeenCalled());
+  expect(useStore.getState().writing).toBe(false);
+});
+
+test("detectar una app de Google instalada desde Play Store recarga los teclados", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.openPlayStore).mockResolvedValue();
+  vi.mocked(api.packageInstalled).mockResolvedValue(true);
+  setup("novato");
+  await act(async () => {
+    await Promise.resolve();
+  });
+  vi.mocked(api.keyboardChoices).mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Abrir en Play Store" }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3000);
+  });
+  expect(api.keyboardChoices).toHaveBeenCalled();
+});
+
+test("si setKeyboard devuelve parada no recarga teclados ni puerta y libera writing", async () => {
+  vi.mocked(api.keyboardChoices).mockResolvedValue([
+    { id: "com.google.android.inputmethod.latin/.LatinIME", label: "Gboard", official: true, is_default: false },
+  ]);
+  vi.mocked(api.setKeyboard).mockResolvedValue({
+    results: [],
+    batches: [2],
+    stopped: { kind: "red_alert", detail: { problems: [{ kind: "system_ui_down" }] } },
+    last_postcheck: { problems: [{ kind: "system_ui_down" }] },
+  });
+  setup("novato");
+  const btn = await screen.findByRole("button", { name: "Poner Gboard" });
+  vi.mocked(api.keyboardChoices).mockClear();
+  vi.mocked(api.stepGate).mockClear();
+
+  fireEvent.click(btn);
+  await waitFor(() => expect(useStore.getState().lastStop?.lastBatch).toBe(2));
+  expect(useStore.getState().writing).toBe(false);
+  expect(api.keyboardChoices).not.toHaveBeenCalled();
+  expect(api.stepGate).not.toHaveBeenCalled();
+});

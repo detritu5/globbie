@@ -356,7 +356,9 @@ fn restore_commands(t: &Tweak, target: &TweakState) -> Result<Vec<WriteCommand>,
             };
             match policy {
                 DataPolicy::Allowed => vec![set(DataList::Allowed, true)],
-                DataPolicy::Denied => vec![set(DataList::Denied, true)],
+                DataPolicy::Denied => {
+                    vec![set(DataList::Allowed, false), set(DataList::Denied, true)]
+                }
                 DataPolicy::Unset => vec![set(DataList::Allowed, false)],
             }
         }
@@ -1690,6 +1692,35 @@ mod tests {
             )
             .unwrap(),
             RestoreTarget::Batch(2)
+        );
+    }
+
+    #[test]
+    fn restore_background_data_to_denied_removes_whitelist_before_blacklist() {
+        let cmds = restore_commands(
+            &Tweak::BackgroundData {
+                package: "com.whatsapp".into(),
+                uid: 10200,
+            },
+            &TweakState::BackgroundData {
+                policy: DataPolicy::Denied,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            cmds,
+            vec![
+                WriteCommand::BackgroundData {
+                    uid: 10200,
+                    list: DataList::Allowed,
+                    add: false,
+                },
+                WriteCommand::BackgroundData {
+                    uid: 10200,
+                    list: DataList::Denied,
+                    add: true,
+                },
+            ]
         );
     }
 }

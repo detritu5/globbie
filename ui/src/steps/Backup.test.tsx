@@ -695,3 +695,42 @@ test("con una alerta roja guardada no se ofrece desinstalar en el móvil", async
   await openPhoneApp({ alert: 3 });
   expect(screen.queryByRole("button", { name: "Empezar" })).not.toBeInTheDocument();
 });
+
+test("volver a aplicar tras actualizar activa writing y deshabilita Continuar y Revisar en Limpieza", async () => {
+  let resolveApply!: (v: api.OtaApplyOutcome) => void;
+  vi.mocked(api.applyOta).mockImplementation(
+    () =>
+      new Promise<api.OtaApplyOutcome>((r) => {
+        resolveApply = r;
+      }),
+  );
+  await openUndoneChange();
+  fireEvent.click(await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" }));
+
+  await waitFor(() => expect(useStore.getState().writing).toBe(true));
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Revisar en Limpieza" })).toBeDisabled();
+
+  resolveApply({
+    applied: ["Filtro"],
+    already: [],
+    failed: [],
+    on_phone: [],
+    batches: [2],
+    stopped: null,
+    last_postcheck: { problems: [] },
+  });
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Revisar en Limpieza" })).toBeEnabled();
+});
+
+test("desmarcar todos los elementos deshabilita Volver a aplicar lo seleccionado", async () => {
+  await openUndoneChange();
+  const apply = await screen.findByRole("button", { name: "Volver a aplicar lo seleccionado" });
+  expect(apply).toBeEnabled();
+  for (const cb of screen.getAllByRole("checkbox")) {
+    fireEvent.click(cb);
+  }
+  expect(apply).toBeDisabled();
+});

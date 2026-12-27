@@ -285,6 +285,7 @@ pub async fn get_settings(app: AppHandle) -> Result<AppSettings, String> {
 pub async fn set_level(app: AppHandle, level: Level) -> Result<(), String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
+        let _guard = st.settings_lock.lock().unwrap_or_else(|p| p.into_inner());
         let path = st.store.settings_path();
         let mut s = AppSettings::load(&path);
         s.level = level;
@@ -299,6 +300,7 @@ pub async fn set_level(app: AppHandle, level: Level) -> Result<(), String> {
 pub async fn set_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
+        let _guard = st.settings_lock.lock().unwrap_or_else(|p| p.into_inner());
         let path = st.store.settings_path();
         let mut s = AppSettings::load(&path);
         s.set_preferences(preferences);
@@ -337,6 +339,7 @@ pub async fn toolchain_status(app: AppHandle) -> Result<ToolchainStatusDto, Stri
 pub async fn accept_sdk_license(app: AppHandle, sha256: String) -> Result<(), String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
+        let _guard = st.settings_lock.lock().unwrap_or_else(|p| p.into_inner());
         let path = st.store.settings_path();
         let mut s = AppSettings::load(&path);
         s.sdk_license_sha256 = Some(sha256);
@@ -353,6 +356,15 @@ pub async fn install_platform_tools(app: AppHandle) -> Result<CandidateDto, Stri
 
 fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
     let st = app.state::<AppState>();
+    let _toolchain = match st.toolchain_lock.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err(
+                "Ya se están instalando las herramientas de Android. Espera a que termine.".into(),
+            );
+        }
+    };
     st.runner.set_step(StepId::PreparePc);
     let env = discover_env(&st);
     let candidates = discover(&env, &*st.runner);
@@ -411,7 +423,10 @@ fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
 pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
     blocking(&app, |app| {
         let st = app.state::<AppState>();
-        st.runner.set_step(StepId::Connect);
+        // Si ya hay un móvil en sesión, el sondeo en segundo plano no pisa el paso activo.
+        if crate::state::lock(&st.session).serial.is_none() {
+            st.runner.set_step(StepId::Connect);
+        }
         let state = current_state(&st)?;
         if let ConnectionState::Ready { transport, .. } = &state {
             st.ensure_session(&state)?;
@@ -425,7 +440,7 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
 }
 
 fn save_connection_kind(st: &AppState, transport: globbie_core::adb::Transport) {
-    let slot = st.session.lock().unwrap();
+    let slot = crate::state::lock(&st.session);
     if let Some(dir) = slot.dir.as_ref() {
         let wireless = matches!(transport, globbie_core::adb::Transport::Tcp);
         #[derive(serde::Serialize)]
@@ -1199,15 +1214,25 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
 const JOURNAL_FAILED_PREFIX: &str = "No se pudo escribir el historial en el PC";
 
 /// Base de crashes de la tanda: la que ya hay, o la que se toma ahora (al empezar la tanda).
+/// Devuelve `true` si se acaba de capturar en esta llamada (para poder limpiarla si falla el
+/// arranque de la primera app). Nunca mantiene `slot` bloqueado mientras ejecuta `capture`
+/// (que corre `adb` y puede bloquear `st.session` en `TauriSink::record`), evitando el deadlock
+/// AB-BA con `ensure_session`.
 fn ensure_phone_baseline(
     slot: &Mutex<Option<String>>,
     capture: impl FnOnce() -> Result<String, DebloatError>,
-) -> Result<(), DebloatError> {
-    let mut slot = slot.lock().unwrap();
-    if slot.is_none() {
-        *slot = Some(capture()?);
+) -> Result<bool, DebloatError> {
+    if slot.lock().unwrap().is_some() {
+        return Ok(false);
     }
-    Ok(())
+    let baseline = capture()?;
+    let mut guard = slot.lock().unwrap();
+    if guard.is_none() {
+        *guard = Some(baseline);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// La base de la tanda (y se acaba la tanda); sin ella, la de la copia.
@@ -1265,10 +1290,15 @@ pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<()
         let mut journal = journal_for_writing(&st.store, &current.serial)?;
         let adb = adb_for(&st, &current.serial)?;
         // Al empezar la tanda se anotan los crashes de ahora: los anteriores no cuentan.
-        ensure_phone_baseline(&st.phone_baseline, || debloat::crash_baseline_now(&adb))
-            .map_err(phone_error_es)?;
-        debloat::start_phone_uninstall(&adb, &ctx, &mut journal, &d.session, &package)
-            .map_err(phone_error_es)
+        let captured =
+            ensure_phone_baseline(&st.phone_baseline, || debloat::crash_baseline_now(&adb))
+                .map_err(phone_error_es)?;
+        let res = debloat::start_phone_uninstall(&adb, &ctx, &mut journal, &d.session, &package)
+            .map_err(phone_error_es);
+        if res.is_err() && captured {
+            *st.phone_baseline.lock().unwrap() = None;
+        }
+        res
     })
     .await
 }
@@ -2241,7 +2271,7 @@ pub async fn autostart_states(
         }
         read_autostart(&adb_for(&st, &serial)?, providers, &packages)
             .map(Some)
-            .map_err(|e| e.to_string())
+            .map_err(adb_error_es)
     })
     .await
 }
@@ -4215,5 +4245,21 @@ mod tests {
             finish_set_keyboard(&store, &lock, SERIAL, outcome.clone()),
             outcome
         );
+    }
+
+    #[test]
+    fn ensure_phone_baseline_releases_mutex_while_capturing() {
+        let slot = Mutex::new(None);
+        ensure_phone_baseline(&slot, || {
+            // Si el mutex siguiera bloqueado durante la captura ADB, `try_lock` fallaría
+            // y se reproduciría el deadlock AB-BA con `ensure_session`.
+            assert!(
+                slot.try_lock().is_ok(),
+                "phone_baseline no debe quedar bloqueado mientras corre ADB"
+            );
+            Ok("baseline-crashes".to_string())
+        })
+        .unwrap();
+        assert_eq!(slot.lock().unwrap().as_deref(), Some("baseline-crashes"));
     }
 }

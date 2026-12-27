@@ -14,7 +14,7 @@ use crate::bypass::Gate;
 use crate::device::{connection_state_identified, ConnectionState};
 use crate::journal::{AlertEntry, ChangeEntry, ChangeStatus, Journal, TweakStatus};
 use crate::profiles::{DebloatPackage, Profile};
-use crate::report::unresolved_alert;
+use crate::report::{change_is_superseded, unresolved_alert};
 use crate::safety::{
     policy_action, postcheck, precheck, Action, ChangeRequest, PostCheck, Problem, Rejection,
     WriteContext,
@@ -1003,7 +1003,15 @@ pub fn start_phone_uninstall(
                 let err = DebloatError::Failed(detail.clone());
                 return Err(fail_entry(journal, &mut entry, detail, err));
             }
-            Err(e) => return Err(read_error(e)),
+            Err(AdbError::DeviceLost(_)) => return Err(DebloatError::DeviceLost),
+            Err(e) => {
+                let mut detail = format!("No se pudo comprobar el estado tras activar la app: {e}");
+                if !disable_again(adb, ctx, package) {
+                    detail.push_str(" Además, la app se ha quedado activada.");
+                }
+                let err = DebloatError::Failed(detail.clone());
+                return Err(fail_entry(journal, &mut entry, detail, err));
+            }
         }
     }
 
@@ -1287,8 +1295,9 @@ pub fn debloat_gate(journal: &Journal) -> Gate {
             list.push(name);
         }
     };
-    for c in journal.changes() {
-        if journal.restored(c.id) {
+    let changes = journal.changes();
+    for c in &changes {
+        if journal.restored(c.id) || change_is_superseded(c, &changes, journal) {
             continue;
         }
         let name = c.name.clone().unwrap_or_else(|| c.package.clone());

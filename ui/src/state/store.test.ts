@@ -288,6 +288,28 @@ test("versión para testers: tras la copia no se abre ningún paso del 4 en adel
   }
 });
 
+test("pushConsole limita el historial en memoria a 500 líneas conservando las más recientes", () => {
+  useStore.setState(initialState());
+  const push = useStore.getState().pushConsole;
+  for (let i = 0; i < 510; i++) {
+    push({
+      ts: `t${i}`,
+      step: "connect",
+      program: "adb",
+      args: ["devices"],
+      exit_code: 0,
+      timed_out: false,
+      duration_ms: 1,
+      stdout: `line-${i}`,
+      stderr: "",
+    });
+  }
+  const lines = useStore.getState().console;
+  expect(lines).toHaveLength(500);
+  expect(lines[0].stdout).toBe("line-10");
+  expect(lines[499].stdout).toBe("line-509");
+});
+
 test("backToConnect olvida el reintento sin cable", () => {
   useStore.setState(initialState());
   useStore.getState().setResumeWireless(true);

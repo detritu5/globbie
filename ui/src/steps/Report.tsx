@@ -106,7 +106,7 @@ export default function Report() {
                 aria-valuenow={phase.progress.done}
                 aria-valuemin={0}
                 aria-valuemax={phase.progress.total}
-                className="progress"
+                className="progress determinate"
               >
                 <span style={{ width: `${Math.round((phase.progress.done / phase.progress.total) * 100)}%` }} />
               </div>

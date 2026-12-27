@@ -115,6 +115,14 @@ function GoogleRow({ row, onInstalled }: { row: AppRow; onInstalled: () => void 
   installedRef.current = onInstalled;
 
   useEffect(() => {
+    if (row.status === "installed") {
+      setState("installed");
+    } else {
+      setState((prev) => (prev === "installed" ? "idle" : prev));
+    }
+  }, [row.status]);
+
+  useEffect(() => {
     if (state !== "polling") return;
     let ticks = 0;
     let alive = true;
@@ -331,13 +339,17 @@ export default function InstallApps() {
 
   // Soltar un .apk/.apkm/.apks sobre la ventana.
   const dropping = useRef(false);
+  const [droppingBusy, setDroppingBusy] = useState(false);
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     onFileDrop(async (paths) => {
-      if (dropping.current) return;
+      if (dropping.current || useStore.getState().writing) return;
       dropping.current = true;
-      setDropError(undefined);
+      if (mounted.current) {
+        setDroppingBusy(true);
+        setDropError(undefined);
+      }
       useStore.getState().setWriting(true);
       try {
         for (const path of paths) {
@@ -346,11 +358,12 @@ export default function InstallApps() {
           const out = await installDropped(path);
           const name = out.package ?? path.split(/[\\/]/).pop() ?? t("install.dropped_unknown");
           if (mounted.current) setDropped((d) => [...d, { name, result: out.result }]);
-          if (handleStop(out.stopped, out.batch ?? undefined)) break;
+          if (handleStop(out.stopped, out.batch ?? undefined)) return;
         }
         if (mounted.current) {
           void load();
           void refreshGate();
+          void refreshKeyboards();
         }
       } catch (e) {
         const msg = detail(e);
@@ -358,6 +371,7 @@ export default function InstallApps() {
       } finally {
         dropping.current = false;
         useStore.getState().setWriting(false);
+        if (mounted.current) setDroppingBusy(false);
       }
     })
       .then((un) => {
@@ -369,7 +383,7 @@ export default function InstallApps() {
       cancelled = true;
       unlisten?.();
     };
-  }, [load, refreshGate, handleStop, lostError]);
+  }, [load, refreshGate, refreshKeyboards, handleStop, lostError]);
 
   if (phase.kind === "loading") return <p className="muted">{t("install.loading")}</p>;
   if (phase.kind === "lost") return <LostPanel message={phase.message} />;
@@ -404,7 +418,8 @@ export default function InstallApps() {
     ...(chosenRecorder && !isDone(chosenRecorder) ? [chosenRecorder.id] : []),
   ];
   const alerted = lastStop !== null;
-  const canInstall = !busy && !keyboardBusy && !alerted && ids.length > 0 && (!isCallVault || ack);
+  const canInstall =
+    !busy && !keyboardBusy && !droppingBusy && !alerted && ids.length > 0 && (!isCallVault || ack);
 
   const toggle = (id: string) =>
     setChecked((prev) => {
@@ -443,18 +458,19 @@ export default function InstallApps() {
     useStore.getState().setWriting(true);
     try {
       const out = await setKeyboard(id);
+      if (!mounted.current) return;
       const failed = out.stopped !== null || out.results.some(([, r]) => r.kind !== "applied" && r.kind !== "already_done");
-      if (mounted.current) setKeyboardMsg(failed ? t("install.keyboard_failed") : t("install.keyboard_done"));
-      handleStop(out.stopped, out.batches.at(-1));
+      setKeyboardMsg(failed ? t("install.keyboard_failed") : t("install.keyboard_done"));
+      if (handleStop(out.stopped, out.batches.at(-1))) return;
+      await refreshKeyboards();
+      await refreshGate();
     } catch (e) {
       const msg = detail(e);
       if (!lostError(msg) && mounted.current) setKeyboardMsg(`${t("install.keyboard_failed")} ${msg}`);
     } finally {
       useStore.getState().setWriting(false);
+      if (mounted.current) setKeyboardBusy(false);
     }
-    await refreshKeyboards();
-    await refreshGate();
-    if (mounted.current) setKeyboardBusy(false);
   };
 
   const restoreNow = async (target: RestoreTarget) => {
@@ -732,7 +748,14 @@ export default function InstallApps() {
             <p className="muted">{t("install.google_intro")}</p>
             <ul className="plan-rows">
               {google.map((r) => (
-                <GoogleRow key={r.id} row={r} onInstalled={() => void refreshGate()} />
+                <GoogleRow
+                  key={r.id}
+                  row={r}
+                  onInstalled={() => {
+                    void refreshGate();
+                    void refreshKeyboards();
+                  }}
+                />
               ))}
             </ul>
           </>
@@ -742,6 +765,7 @@ export default function InstallApps() {
       <section className="tier-card drop-zone">
         <h3>{t("install.drop_title")}</h3>
         <p className="muted">{t("install.drop")}</p>
+        {droppingBusy && <p role="status" className="muted">{t("install.installing")}</p>}
         {dropped.map((d, i) => (
           <p key={`${d.name}${i}`} className={d.result.kind === "installed" || d.result.kind === "already_installed" ? "muted" : "blocked-msg"}>
             {d.result.message}
@@ -768,7 +792,11 @@ export default function InstallApps() {
                 {k.is_default ? (
                   <span className="tag">{t("install.keyboard_default")}</span>
                 ) : (
-                  <button type="button" disabled={busy || keyboardBusy || alerted} onClick={() => void chooseKeyboard(k.id)}>
+                  <button
+                    type="button"
+                    disabled={busy || keyboardBusy || droppingBusy || alerted}
+                    onClick={() => void chooseKeyboard(k.id)}
+                  >
                     {novato && k.official ? t("install.keyboard_set") : t("install.keyboard_use")}
                   </button>
                 )}
@@ -798,18 +826,28 @@ export default function InstallApps() {
             </ul>
           </div>
         )}
-        <button type="button" className="primary" disabled={!gate?.open || busy || alerted} onClick={() => void proceed()}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!gate?.open || busy || keyboardBusy || droppingBusy || alerted}
+          onClick={() => void proceed()}
+        >
           {t("install.continue")}
         </button>
         {gate && !gate.open && !alerted && !forceAsk && (
-          <button type="button" disabled={busy || keyboardBusy} onClick={() => setForceAsk(true)}>
+          <button type="button" disabled={busy || keyboardBusy || droppingBusy} onClick={() => setForceAsk(true)}>
             {t("install.force")}
           </button>
         )}
         {gate && !gate.open && !alerted && forceAsk && (
           <div role="alertdialog" aria-label={t("install.force")} className="debloat-warn">
             <p>{t("install.force_warn")}</p>
-            <button type="button" className="primary" disabled={busy || keyboardBusy} onClick={() => void forceProceed()}>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || keyboardBusy || droppingBusy}
+              onClick={() => void forceProceed()}
+            >
               {t("install.force_yes")}
             </button>{" "}
             <button type="button" onClick={() => setForceAsk(false)}>

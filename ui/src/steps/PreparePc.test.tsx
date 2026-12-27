@@ -188,3 +188,20 @@ test("si falla la descarga, novato puede exportar los registros", async () => {
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Exportar registros para pedir ayuda" })).toBeInTheDocument();
 });
+
+test("descargar platform-tools activa writing y lo libera al terminar", async () => {
+  let resolveInstall!: (v: api.CandidateDto) => void;
+  vi.mocked(api.toolchainStatus).mockResolvedValue(status({ license_accepted: true }));
+  vi.mocked(api.installPlatformTools).mockImplementation(
+    () =>
+      new Promise<api.CandidateDto>((r) => {
+        resolveInstall = r;
+      }),
+  );
+  render(<PreparePc onDone={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
+  await waitFor(() => expect(useStore.getState().writing).toBe(true));
+
+  resolveInstall(cand());
+  await waitFor(() => expect(useStore.getState().writing).toBe(false));
+});

@@ -416,3 +416,31 @@ test("el buscador y los filtros del Historial ocultan lotes vacíos y permiten l
   expect(screen.getByText("Bixby")).toBeInTheDocument();
   expect(screen.getByText("Facebook App Manager")).toBeInTheDocument();
 });
+
+test("el botón Volver se deshabilita mientras se está restaurando", async () => {
+  vi.mocked(api.history).mockResolvedValue({
+    items: [change(1, 1, "com.samsung.android.bixby.agent", "Bixby", done(), false)],
+    tweaks: [],
+    skipped_lines: 0,
+    alert: null,
+  });
+  let resolveRestore!: (v: api.RestoreOutcome) => void;
+  vi.mocked(api.restoreChanges).mockImplementation(
+    () =>
+      new Promise<api.RestoreOutcome>((r) => {
+        resolveRestore = r;
+      }),
+  );
+  setup();
+  await screen.findByText("Bixby");
+  fireEvent.click(screen.getByRole("button", { name: "Deshacer Bixby" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cerrar el historial" })).toBeDisabled());
+
+  resolveRestore({
+    restored: ["com.samsung.android.bixby.agent"],
+    failed: [],
+    stopped: null,
+    postcheck: { problems: [] },
+  });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cerrar el historial" })).toBeEnabled());
+});

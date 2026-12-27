@@ -304,6 +304,8 @@ export default function PhoneUninstall({
   const recheck = async (rows: Row[], round: PhoneApp[]) => {
     if (running.current) return;
     running.current = true;
+    onBlocking(true);
+    useStore.getState().setWriting(true);
     setPhase({ kind: "checking" });
     try {
       let checkError: string | undefined;
@@ -324,6 +326,8 @@ export default function PhoneUninstall({
       setPhase({ kind: "done", rows, checkError, again, round });
     } finally {
       running.current = false;
+      useStore.getState().setWriting(false);
+      if (!dead.current) onBlocking(lostRef.current);
     }
   };
 
