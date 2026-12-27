@@ -455,7 +455,7 @@ pub fn capture_snapshot_with_progress(
             // (sin punto) no pasa y se deja sin ruta en vez de abortar la copia.
             let argv = ["pm", "path", pkg.as_str()];
             let path = if installed && is_read_only_shell(&argv) {
-                parse_pm_path(&adb.shell_read(&argv)?)
+                best_effort(adb.shell_read(&argv))?.and_then(|out| parse_pm_path(&out))
             } else {
                 None
             };

@@ -390,5 +390,13 @@ export const useStore = create<State & Actions>((set) => ({
         },
       };
     }),
-  pushConsole: (rec) => set((s) => ({ console: [...s.console, rec] })),
+  pushConsole: (rec) =>
+    set((s) => ({
+      console:
+        s.console.length >= MAX_CONSOLE_LINES
+          ? [...s.console.slice(s.console.length - MAX_CONSOLE_LINES + 1), rec]
+          : [...s.console, rec],
+    })),
 }));
+
+const MAX_CONSOLE_LINES = 500;

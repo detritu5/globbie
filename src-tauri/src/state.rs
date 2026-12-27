@@ -2,7 +2,12 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Bloquea un `Mutex` recuperándose si otro hilo entró en pánico con él tomado.
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 use globbie_core::device::ConnectionState;
 use globbie_core::http::ReqwestHttp;
@@ -102,7 +107,7 @@ impl AppState {
             return Ok(());
         };
         let serial = state.phone_serial().ok_or(UNKNOWN_PHONE_ERROR)?;
-        let mut slot = self.session.lock().unwrap();
+        let mut slot = lock(&self.session);
         slot.adb_serial = Some(adb_serial.clone());
         if slot.serial.as_deref() == Some(serial) && slot.dir.is_some() {
             return Ok(());
@@ -112,10 +117,11 @@ impl AppState {
             .open_session(serial, OffsetDateTime::now_utc())
             .map_err(|e| format!("No se pudo crear la carpeta de la sesión: {e}"))?;
         if slot.serial.as_deref() != Some(serial) {
-            // Otro móvil: la copia y la comprobación del anterior no valen para este.
-            *self.snapshot.lock().unwrap() = None;
-            *self.last_postcheck.lock().unwrap() = None;
-            *self.phone_baseline.lock().unwrap() = None;
+            // Otro móvil: la copia, la comprobación y la dirección Wi-Fi del anterior no valen.
+            *lock(&self.snapshot) = None;
+            *lock(&self.last_postcheck) = None;
+            *lock(&self.phone_baseline) = None;
+            *lock(&self.last_wireless) = None;
         }
         *slot = SessionSlot {
             serial: Some(serial.to_string()),
@@ -137,7 +143,7 @@ pub struct TauriSink {
 impl CommandSink for TauriSink {
     fn record(&self, rec: &CommandRecord) {
         {
-            let mut slot = self.session.lock().unwrap();
+            let mut slot = lock(&self.session);
             if let Ok(dir) = slot.dir_or_pc(&self.store, OffsetDateTime::now_utc()) {
                 let _ = dir.append_command(rec);
             }
@@ -268,6 +274,10 @@ mod tests {
         assert!(Journal::open(&again.store, &phone).is_ok());
 
         // Otro móvil en la misma dirección sí es otro: se olvida lo del anterior.
+        *lock(&st.last_wireless) = Some(LastWireless {
+            pair_address: "192.168.1.20:37123".into(),
+            connect_address: Some("192.168.1.20:41234".into()),
+        });
         st.ensure_session(&ready(
             "192.168.1.20:39999",
             Transport::Tcp,
@@ -276,6 +286,7 @@ mod tests {
         .unwrap();
         assert_eq!(slot(&st).0.as_deref(), Some("OTRO1234"));
         assert!(st.phone_baseline.lock().unwrap().is_none());
+        assert!(st.last_wireless.lock().unwrap().is_none());
     }
 
     #[test]

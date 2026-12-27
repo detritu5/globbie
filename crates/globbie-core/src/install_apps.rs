@@ -835,6 +835,9 @@ pub fn open_in_play_store(
             "No se pudo abrir Play Store en el móvil: {}",
             crate::debloat::detail_of(&[out.stdout, out.stderr])
         )),
+        Err(AdbError::DeviceLost(_)) => {
+            Err("Se perdió la conexión con el móvil. Vuelve a conectarlo y repite.".into())
+        }
         Err(e) => Err(e.to_string()),
     }
 }

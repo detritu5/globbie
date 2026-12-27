@@ -102,6 +102,9 @@ pub fn open_on_phone(adb: &Adb, o: &OpenOnPhone) -> Result<(), String> {
             "No se pudo abrir la pantalla en el móvil: {}",
             crate::debloat::detail_of(&[out.stdout, out.stderr])
         )),
+        Err(AdbError::DeviceLost(_)) => {
+            Err("Se perdió la conexión con el móvil. Vuelve a conectarlo y repite.".into())
+        }
         Err(e) => Err(e.to_string()),
     }
 }

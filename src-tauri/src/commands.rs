@@ -423,7 +423,10 @@ fn install_blocking(app: &AppHandle) -> Result<CandidateDto, String> {
 pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
     blocking(&app, |app| {
         let st = app.state::<AppState>();
-        st.runner.set_step(StepId::Connect);
+        // Si ya hay un móvil en sesión, el sondeo en segundo plano no pisa el paso activo.
+        if crate::state::lock(&st.session).serial.is_none() {
+            st.runner.set_step(StepId::Connect);
+        }
         let state = current_state(&st)?;
         if let ConnectionState::Ready { transport, .. } = &state {
             st.ensure_session(&state)?;
@@ -437,7 +440,7 @@ pub async fn device_state(app: AppHandle) -> Result<ConnectionState, String> {
 }
 
 fn save_connection_kind(st: &AppState, transport: globbie_core::adb::Transport) {
-    let slot = st.session.lock().unwrap();
+    let slot = crate::state::lock(&st.session);
     if let Some(dir) = slot.dir.as_ref() {
         let wireless = matches!(transport, globbie_core::adb::Transport::Tcp);
         #[derive(serde::Serialize)]
@@ -2268,7 +2271,7 @@ pub async fn autostart_states(
         }
         read_autostart(&adb_for(&st, &serial)?, providers, &packages)
             .map(Some)
-            .map_err(|e| e.to_string())
+            .map_err(adb_error_es)
     })
     .await
 }
