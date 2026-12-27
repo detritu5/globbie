@@ -206,6 +206,24 @@ static LONG_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"\b\d{14,20}\b"));
 static PHONE: LazyLock<Regex> = LazyLock::new(|| re(r"\+\d{8,15}\b"));
 /// Dirección de la red de casa: la del emparejamiento y las que anuncia mDNS.
 static IP_PORT: LazyLock<Regex> = LazyLock::new(|| re(r"\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b"));
+/// Direcciones IPv6 (con o sin corchetes/puerto) sin tocar marcas de hora ni `a::b`.
+static IPV6: LazyLock<Regex> = LazyLock::new(|| {
+    re(concat!(
+        r"(?i)\[(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[A-Za-z0-9_.-]+)?\](?::\d{1,5})?",
+        r"|\b(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}",
+        r"|fe80::[0-9a-f:]{1,35}(?:%[A-Za-z0-9_.-]+)?",
+        r"|(?:[0-9a-f]{1,4}:){2,6}:[0-9a-f:]{1,25})\b"
+    ))
+});
+/// IPv4 privadas/locales sin puerto (evita colisionar con números de versión como `14.0.2.1`).
+static PRIVATE_IPV4: LazyLock<Regex> = LazyLock::new(|| {
+    re(concat!(
+        r"\b(?:192\.168\.\d{1,3}\.\d{1,3}",
+        r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}",
+        r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}",
+        r"|169\.254\.\d{1,3}\.\d{1,3})\b"
+    ))
+});
 static APP_PATH: LazyLock<Regex> =
     LazyLock::new(|| re(r"/data/app/~~[^/\s]+/([A-Za-z0-9_.]+)-[^/\s]+/"));
 static RENAMED_COMPONENT: LazyLock<Regex> =
@@ -536,6 +554,8 @@ impl Redactor {
             .replace_all(&t, "adb-SERIAL-OCULTO-x")
             .into_owned();
         t = IP_PORT.replace_all(&t, "IP-OCULTA").into_owned();
+        t = IPV6.replace_all(&t, "IP-OCULTA").into_owned();
+        t = PRIVATE_IPV4.replace_all(&t, "IP-OCULTA").into_owned();
         t = MAC.replace_all(&t, "${1}02:00:00:00:00:00").into_owned();
         t = EMAIL.replace_all(&t, "correo@oculto").into_owned();
         t = LONG_NUMBER.replace_all(&t, HIDDEN).into_owned();
@@ -1497,5 +1517,24 @@ mod tests {
         for secret in ["OTROSER1234", "PAIRSER9876", "UNSEEN5555"] {
             assert!(!cleaned.contains(secret), "{secret} sigue en: {cleaned}");
         }
+    }
+
+    #[test]
+    fn ipv6_and_private_bare_ipv4_are_redacted_without_breaking_versions() {
+        let redactor = Redactor::new(&PublicNames::default(), &PhoneFacts::default());
+        let cleaned = redactor.text(
+            "lan=192.168.1.45 corp=10.0.0.12 v6=[fe80::1a2b:3c4d%wlan0]:5555 bare6=2001:db8:85a3::8a2e:370:7334 ver=14.0.2.1 sym=std::io",
+        );
+        for secret in ["192.168.1.45", "10.0.0.12", "fe80::1a2b", "2001:db8"] {
+            assert!(!cleaned.contains(secret), "{secret} sigue en: {cleaned}");
+        }
+        assert!(
+            cleaned.contains("ver=14.0.2.1"),
+            "no debe tocar versiones: {cleaned}"
+        );
+        assert!(
+            cleaned.contains("sym=std::io"),
+            "no debe tocar símbolos: {cleaned}"
+        );
     }
 }

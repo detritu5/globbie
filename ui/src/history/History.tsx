@@ -144,9 +144,12 @@ export default function History() {
     }
   };
 
+  const mounted = useRef(true);
   useEffect(() => {
+    mounted.current = true;
     void load();
     return () => {
+      mounted.current = false;
       loadId.current++;
     };
   }, []);
@@ -162,6 +165,7 @@ export default function History() {
         newestRestorableBatch(items, tweaks),
         target.kind === "all" && uninstallInstalled,
       );
+      if (!mounted.current) return;
       if (run.kind === "lost") {
         setRestore({ kind: "idle" });
         setPhase({ kind: "lost", message: run.message });
@@ -171,7 +175,7 @@ export default function History() {
       if (run.kind === "done") await load();
     } finally {
       busy.current = false;
-      setUninstallInstalled(false);
+      if (mounted.current) setUninstallInstalled(false);
     }
   };
 
@@ -391,7 +395,7 @@ export default function History() {
       )}
 
       <div className="debloat-actions">
-        <button type="button" onClick={() => useStore.getState().setHistoryOpen(false)}>
+        <button type="button" disabled={working} onClick={() => useStore.getState().setHistoryOpen(false)}>
           {t("history.close")}
         </button>
       </div>

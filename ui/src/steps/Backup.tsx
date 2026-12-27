@@ -223,6 +223,7 @@ export default function Backup() {
     setCopyState("idle");
     setPhoneRunning(false);
     setPhoneGone(new Set());
+    useStore.getState().setWriting(true);
     let unlisten: (() => void) | undefined;
     try {
       unlisten = await onBackupProgress((p) =>
@@ -241,6 +242,7 @@ export default function Backup() {
       } else {
         summary = await captureBackup();
       }
+      if (!mounted.current) return;
       const st = useStore.getState();
       const prev = st.device;
       st.setDevice({
@@ -268,13 +270,16 @@ export default function Backup() {
         // El PC lo comprueba en cada orden que escribe.
       }
       const checked = summary.writes_allowed && !testers ? await firstRecheck() : {};
+      if (!mounted.current) return;
       setPhase({ kind: "done", summary, progress, diff, ...checked });
     } catch (e) {
+      if (!mounted.current) return;
       const msg = detail(e);
       if (msg.startsWith(DEVICE_LOST_PREFIX) || msg === NOT_READY_ERROR) setPhase({ kind: "lost" });
       else setPhase({ kind: "failed", detail: msg });
     } finally {
       unlisten?.();
+      useStore.getState().setWriting(false);
     }
   };
 
@@ -337,10 +342,25 @@ export default function Backup() {
       lostStopped: t("debloat.lost_applying"),
       lost: t("debloat.lost"),
     });
+    if (!mounted.current) return;
     if (run.kind === "lost") {
       setRestore({ kind: "idle" });
       setPhase({ kind: "lost" });
-    } else setRestore(run);
+      return;
+    }
+    setRestore(run);
+    // Si la restauración resolvió una alerta heredada, refresca la tarjeta OTA y `PhoneUninstall`.
+    if (
+      run.kind === "done" &&
+      !useStore.getState().lastStop &&
+      phase.kind === "done" &&
+      phase.summary.writes_allowed &&
+      !testers
+    ) {
+      const checked = await firstRecheck();
+      if (!mounted.current) return;
+      setPhase((ph) => (ph.kind === "done" ? { ...ph, otaError: undefined, ...checked } : ph));
+    }
   };
 
   const working = phase.kind === "working";

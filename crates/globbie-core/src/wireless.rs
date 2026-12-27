@@ -297,7 +297,7 @@ pub fn connect_wireless(
 ) -> Result<ConnectionState, WirelessError> {
     let address = endpoint_from_parsed(&req.address)?;
     try_connect(adb, &address)?;
-    wait_ready_with(adb).map_err(|_| WirelessError::Unreachable)
+    wait_ready_with(adb)
 }
 
 /// Vuelve a conectar un móvil ya emparejado.
@@ -306,11 +306,13 @@ pub fn reconnect(adb: &Adb<'_>, address: Option<&str>) -> Result<ConnectionState
         let (host, _) = parse_address(raw).ok_or(WirelessError::InvalidAddress)?;
         if let Some(ep) = mdns_connect_endpoint(adb, &host) {
             if try_connect(adb, &ep).is_ok() {
-                return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
+                if let Ok(ready) = wait_ready_with(adb) {
+                    return Ok(ready);
+                }
             }
         }
         try_connect(adb, raw.trim())?;
-        return wait_ready_with(adb).map_err(|_| WirelessError::Unreachable);
+        return wait_ready_with(adb);
     }
     // Sin dirección: el móvil que anuncie mDNS, si solo hay uno. Con varios no se elige a ciegas:
     // se pide la dirección.
@@ -331,7 +333,7 @@ pub fn reconnect(adb: &Adb<'_>, address: Option<&str>) -> Result<ConnectionState
         .and_then(|host| connect_endpoint_for_host(&services, host))
         .ok_or(WirelessError::Unreachable)?;
     try_connect(adb, &ep)?;
-    wait_ready_with(adb).map_err(|_| WirelessError::Unreachable)
+    wait_ready_with(adb)
 }
 
 fn wait_ready_with(adb: &Adb<'_>) -> Result<ConnectionState, WirelessError> {
@@ -650,5 +652,41 @@ adb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234
         let redacted = redact_pair_args(&args);
         assert_eq!(redacted[2], "******");
         assert!(!redacted.iter().any(|a| a == "123456"));
+    }
+
+    #[test]
+    fn reconnect_falls_back_to_explicit_address_when_mdns_endpoint_is_offline() {
+        let r = FakeRunner::new();
+        r.on_ok(
+            "adb mdns services",
+            "List of discovered mdns services\nadb-R5CT9XK2QA-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.20:41234\n",
+        );
+        // El puerto antiguo de mDNS dice "already connected" pero `devices -l` aún lo ve offline.
+        r.on_ok(
+            "adb connect 192.168.1.20:41234",
+            "already connected to 192.168.1.20:41234\n",
+        );
+        r.on_ok(
+            "adb connect 192.168.1.20:37123",
+            "connected to 192.168.1.20:37123\n",
+        );
+        r.on_ok(
+            "adb devices -l",
+            "List of devices attached\n192.168.1.20:41234 offline\n",
+        );
+        r.on_ok(
+            "adb devices -l",
+            "List of devices attached\n192.168.1.20:37123 device model:V2602A\n",
+        );
+        r.on_ok(
+            "adb -s 192.168.1.20:37123 shell getprop ro.serialno",
+            "R5CT9XK2QA\n",
+        );
+        let state = reconnect(&adb(&r), Some("192.168.1.20:37123")).unwrap();
+        assert!(matches!(state, ConnectionState::Ready { .. }));
+        assert!(r
+            .calls()
+            .iter()
+            .any(|c| c == "adb connect 192.168.1.20:37123"));
     }
 }

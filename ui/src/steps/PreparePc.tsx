@@ -103,6 +103,7 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
     async (status: ToolchainStatusDto) => {
       setProgress(undefined);
       setPhase({ kind: "downloading", status });
+      useStore.getState().setWriting(true);
       try {
         if (!status.license_accepted && status.license_sha256) {
           await acceptSdkLicense(status.license_sha256);
@@ -110,6 +111,8 @@ export default function PreparePc({ onDone }: { onDone: () => void }) {
         finish(await installPlatformTools());
       } catch (e) {
         if (mounted.current) setPhase({ kind: "download_error", status, message: detail(e) });
+      } finally {
+        useStore.getState().setWriting(false);
       }
     },
     [finish],

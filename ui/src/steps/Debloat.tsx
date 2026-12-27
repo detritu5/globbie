@@ -700,7 +700,7 @@ export default function Debloat() {
       {phase.kind === "stopped" && (
         <>
           <RestoreResult restore={restore} alerted={showStop} />
-          {restoreLeftPhoneOk(restore) && continueButton()}
+          {lastStop === null && restoreLeftPhoneOk(restore) && continueButton()}
         </>
       )}
 
@@ -716,7 +716,7 @@ export default function Debloat() {
               onResult={(pkg, r) => setPhoneResults((m) => new Map(m).set(pkg, r))}
             />
           )}
-          {((stopped === null && lastStop === null) || restoreLeftPhoneOk(restore)) && continueButton(phoneRunning)}
+          {lastStop === null && (stopped === null || restoreLeftPhoneOk(restore)) && continueButton(phoneRunning)}
         </>
       )}
     </div>

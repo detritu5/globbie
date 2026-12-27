@@ -72,6 +72,10 @@ pub struct AppState {
     pub last_installs: Mutex<BTreeMap<String, BTreeMap<String, InstallResult>>>,
     /// Leer, cambiar y guardar `progress.json` de una vez (marcar paso, confirmar guía).
     pub progress_lock: Mutex<()>,
+    /// Leer, cambiar y guardar `settings.json` sin pisar cambios concurrentes.
+    pub settings_lock: Mutex<()>,
+    /// Solo una descarga/instalación de `platform-tools` a la vez.
+    pub toolchain_lock: Mutex<()>,
     /// Último extremo inalámbrico usado, para reconectar si se pierde la Wi-Fi.
     pub last_wireless: Mutex<Option<LastWireless>>,
 }
@@ -209,6 +213,8 @@ mod tests {
             write_lock: Mutex::new(()),
             last_installs: Mutex::new(Default::default()),
             progress_lock: Mutex::new(()),
+            settings_lock: Mutex::new(()),
+            toolchain_lock: Mutex::new(()),
             last_wireless: Mutex::new(None),
         }
     }

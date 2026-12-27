@@ -48,6 +48,8 @@ pub fn run() {
                 write_lock: Mutex::new(()),
                 last_installs: Mutex::new(Default::default()),
                 progress_lock: Mutex::new(()),
+                settings_lock: Mutex::new(()),
+                toolchain_lock: Mutex::new(()),
                 last_wireless: Mutex::new(None),
             });
             Ok(())

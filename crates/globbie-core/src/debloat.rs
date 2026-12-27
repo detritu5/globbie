@@ -1003,7 +1003,15 @@ pub fn start_phone_uninstall(
                 let err = DebloatError::Failed(detail.clone());
                 return Err(fail_entry(journal, &mut entry, detail, err));
             }
-            Err(e) => return Err(read_error(e)),
+            Err(AdbError::DeviceLost(_)) => return Err(DebloatError::DeviceLost),
+            Err(e) => {
+                let mut detail = format!("No se pudo comprobar el estado tras activar la app: {e}");
+                if !disable_again(adb, ctx, package) {
+                    detail.push_str(" Además, la app se ha quedado activada.");
+                }
+                let err = DebloatError::Failed(detail.clone());
+                return Err(fail_entry(journal, &mut entry, detail, err));
+            }
         }
     }
 
