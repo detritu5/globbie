@@ -67,12 +67,16 @@ están convertidas en código (`crates/globbie-core/src/safety.rs`, `adb/guard.r
 8. **Pasos en la pantalla del móvil** (servicios básicos de Google, inicio automático, dejar el
    móvil en reposo para el launcher…): se hacen con las guías de `profiles/*/guides` y la
    confirmación del usuario. No se fingen ni se dan por hechos.
-9. **Desconocido nunca es seguro:** solo se actúa sobre paquetes de las listas del perfil. Un
-   perfil sin `models` confirmados con la copia de un móvil real es **solo lectura**.
+9. **Desconocido nunca es seguro:** solo se actúa sobre paquetes de las listas del perfil. Un móvil
+   sin perfil propio (o con uno sin `models` confirmados) sigue todos los pasos con la lista que
+   Globbie le prepara (`profiles/generico`, `profiles/generic.rs`; decisión de Detri, 31 dic 2026):
+   solo paquetes instalados que UAD-ng o nuestras listas conocen, **solo desactivar**, y nunca un
+   intocable de ninguna marca ni lo que UAD-ng marca como Experta o No segura.
 10. **Solo `--user 0`, sin root y sin tocar `/system`.** Única excepción: las apps con
     `policy` `UNINSTALL_ON_PHONE`, que desinstala el usuario pulsando «Aceptar» en el móvil.
 11. **Las reglas de nuestros perfiles ganan** a UAD-ng, Canta y a cualquier guía de internet. No se
-    copia código ni listas GPL (UAD-ng, Canta, Prune): solo sirven de referencia.
+    copia código ni listas GPL (UAD-ng, Canta, Prune) al repositorio: sirven de referencia, y la app
+    descarga la lista de UAD-ng en el PC al usarla.
 12. **Globbie Testers** (feature `testers`, `edition.rs`): `Adb` no envía ninguna escritura y la
     interfaz solo enseña los pasos 1 a 3. Ese bloqueo no se abre ni se salta; cada `WriteCommand`
     nuevo se suma a la prueba `read_only_blocks_every_write_command`.

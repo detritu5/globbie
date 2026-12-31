@@ -51,6 +51,7 @@ pub fn run() {
                 settings_lock: Mutex::new(()),
                 toolchain_lock: Mutex::new(()),
                 last_wireless: Mutex::new(None),
+                uad: Mutex::new(None),
             });
             Ok(())
         })

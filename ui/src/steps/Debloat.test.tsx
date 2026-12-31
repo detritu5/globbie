@@ -1102,3 +1102,22 @@ test.each([
   await waitFor(() => expect(within(rowOf("Consejos")).getByText("Sin clasificar")).toBeInTheDocument());
   expect(screen.queryByText(/No se han podido descargar las etiquetas/)).not.toBeInTheDocument();
 });
+
+test("sin perfil propio explica de dónde sale la lista", async () => {
+  vi.mocked(api.debloatPlan).mockResolvedValue({ ...plan, generic: true, uad_missing: false });
+  setup();
+  expect(await screen.findByText(/Este móvil no tiene perfil propio/)).toBeInTheDocument();
+  expect(screen.queryByText(/No se ha podido descargar la lista/)).not.toBeInTheDocument();
+});
+
+test("sin perfil propio ni lista de UAD-ng avisa, deja reintentar y seguir", async () => {
+  vi.mocked(api.debloatPlan)
+    .mockResolvedValueOnce({ items: [], kept: [], protected_count: 20, generic: true, uad_missing: true })
+    .mockResolvedValue({ ...plan, generic: true, uad_missing: false });
+  setup();
+  expect(await screen.findByText(/No se ha podido descargar la lista/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar con las notificaciones" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByText("Facebook App Manager")).toBeInTheDocument();
+  expect(screen.queryByText(/No se ha podido descargar la lista/)).not.toBeInTheDocument();
+});

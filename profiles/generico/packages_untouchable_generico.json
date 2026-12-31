@@ -1,0 +1,57 @@
+{
+  "critical_bootloop_and_permissions": [],
+  "critical_ui_hardware_originos": [
+    {
+      "package": "com.miui.home",
+      "reason": "Pantalla de inicio de Xiaomi."
+    },
+    {
+      "package": "com.miui.securitycenter",
+      "reason": "Seguridad y permisos de Xiaomi."
+    },
+    {
+      "package": "com.lbe.security.miui",
+      "reason": "Gestor de permisos de Xiaomi."
+    },
+    {
+      "package": "com.miui.securitycore",
+      "reason": "Seguridad de Xiaomi."
+    },
+    {
+      "package": "com.miui.core",
+      "reason": "Base del sistema de Xiaomi."
+    },
+    {
+      "package": "com.miui.rom",
+      "reason": "Base del sistema de Xiaomi."
+    },
+    {
+      "package": "com.xiaomi.finddevice",
+      "reason": "Bloqueo antirrobo de Xiaomi: sin él puede no arrancar."
+    },
+    {
+      "package": "com.xiaomi.xmsf",
+      "reason": "Servicios base de Xiaomi."
+    },
+    {
+      "package": "com.miui.packageinstaller",
+      "reason": "Instalador de apps de Xiaomi."
+    },
+    {
+      "package": "com.google.android.apps.nexuslauncher",
+      "reason": "Pantalla de inicio de Pixel."
+    },
+    {
+      "package": "com.android.launcher3",
+      "reason": "Pantalla de inicio de Android."
+    },
+    {
+      "package": "com.google.android.webview",
+      "reason": "Muestra páginas web dentro de las apps."
+    },
+    {
+      "package": "com.android.webview",
+      "reason": "Muestra páginas web dentro de las apps."
+    }
+  ]
+}

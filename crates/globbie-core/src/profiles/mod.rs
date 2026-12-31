@@ -1,5 +1,6 @@
 //! Perfiles de marca y ROM: carga, validación y reconocimiento del móvil.
 
+mod generic;
 mod validate;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::adb::WriteCommand;
 
+pub use generic::{
+    every_untouchable, match_or_generic, needs_installer_step, profile_for, GenericRules,
+};
 pub use validate::{validate_profile, ProfileIssue};
 
 #[derive(Debug, thiserror::Error)]
@@ -221,6 +225,9 @@ pub struct Profile {
     /// Guías (en `guides/`) del paso 5, que hay que confirmar para seguir.
     #[serde(default)]
     pub installer_bypass_guides: Vec<String>,
+    /// Solo en el perfil genérico y en los que `profile_for` hace a medida de un móvil.
+    #[serde(default)]
+    pub generic: Option<GenericRules>,
 }
 
 impl Profile {
@@ -351,6 +358,8 @@ struct ProfileFile {
     phone_settings_guides: Vec<String>,
     #[serde(default)]
     installer_bypass_guides: Vec<String>,
+    #[serde(default)]
+    generic: Option<GenericRules>,
     files: ProfileFiles,
 }
 
@@ -417,6 +426,7 @@ pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
             apps: read_json(&folder.join(&file.files.apps))?,
             phone_settings_guides: file.phone_settings_guides,
             installer_bypass_guides: file.installer_bypass_guides,
+            generic: file.generic,
         };
         if let Some(issue) = validate_profile(&profile).into_iter().next() {
             return Err(ProfileError::Invalid {
@@ -432,9 +442,43 @@ pub fn load_profiles(dir: &Path) -> Result<Vec<Profile>, ProfileError> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MatchResult {
-    Supported { profile_id: String, tested: bool },
-    UnsupportedVersion { profile_id: String, reason: String },
+    Supported {
+        profile_id: String,
+        tested: bool,
+    },
+    UnsupportedVersion {
+        profile_id: String,
+        reason: String,
+    },
+    /// Sin perfil propio que permita cambios: se trabaja con uno a medida (`profile_for`) hecho
+    /// sobre `profile_id`. `reason`: por qué no vale el perfil de su marca, si lo hay.
+    Generic {
+        profile_id: String,
+        reason: Option<String>,
+    },
     NoProfile,
+}
+
+impl MatchResult {
+    pub fn profile_id(&self) -> Option<&str> {
+        match self {
+            MatchResult::Supported { profile_id, .. }
+            | MatchResult::UnsupportedVersion { profile_id, .. }
+            | MatchResult::Generic { profile_id, .. } => Some(profile_id),
+            MatchResult::NoProfile => None,
+        }
+    }
+
+    /// ¿Se puede cambiar algo en este móvil con `profile`? En uno `Generic` solo vale el perfil
+    /// hecho a su medida, nunca el de la marca tal cual.
+    pub fn allows_writes_with(&self, profile: &Profile) -> bool {
+        self.profile_id() == Some(profile.id.as_str())
+            && match self {
+                MatchResult::Supported { .. } => profile.allows_writes(),
+                MatchResult::Generic { .. } => profile.generic.is_some(),
+                MatchResult::UnsupportedVersion { .. } | MatchResult::NoProfile => false,
+            }
+    }
 }
 
 fn android_major(release: &str) -> Option<u32> {
@@ -870,6 +914,7 @@ pub(crate) fn test_profile() -> Profile {
         apps: serde_json::json!({}),
         phone_settings_guides: vec![],
         installer_bypass_guides: vec![],
+        generic: None,
     }
 }
 
@@ -992,6 +1037,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "generico",
                 "honor-magicos",
                 "oppo-coloros",
                 "samsung-oneui",

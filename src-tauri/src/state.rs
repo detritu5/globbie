@@ -15,6 +15,7 @@ use globbie_core::install_apps::InstallResult;
 use globbie_core::profiles::Profile;
 use globbie_core::runner::{LoggingRunner, RealRunner};
 use globbie_core::safety::PostCheck;
+use globbie_core::safety_labels::Removal;
 use globbie_core::session::{CommandRecord, CommandSink, SessionDir, SessionStore};
 use globbie_core::snapshot::Snapshot;
 use globbie_core::toolchain::SdkIndex;
@@ -83,7 +84,12 @@ pub struct AppState {
     pub toolchain_lock: Mutex<()>,
     /// Último extremo inalámbrico usado, para reconectar si se pierde la Wi-Fi.
     pub last_wireless: Mutex<Option<LastWireless>>,
+    /// Lista de UAD-ng con la que se hizo el último plan de limpieza de un móvil sin perfil.
+    pub uad: Mutex<Option<UadList>>,
 }
+
+/// Paquete → nivel de UAD-ng.
+pub type UadList = Arc<BTreeMap<String, Removal>>;
 
 /// Última dirección inalámbrica, para reconectar sin pedir el código otra vez.
 #[derive(Debug, Clone)]
@@ -222,6 +228,7 @@ mod tests {
             settings_lock: Mutex::new(()),
             toolchain_lock: Mutex::new(()),
             last_wireless: Mutex::new(None),
+            uad: Mutex::new(None),
         }
     }
 

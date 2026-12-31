@@ -734,3 +734,19 @@ test("desmarcar todos los elementos deshabilita Volver a aplicar lo seleccionado
   }
   expect(apply).toBeDisabled();
 });
+
+test("un móvil sin perfil propio dice que se adapta y deja continuar", async () => {
+  vi.mocked(api.captureBackup).mockResolvedValue({
+    ...summary,
+    brand: "google",
+    profile_name: "Móvil sin perfil propio",
+    profile_match: { kind: "generic", profile_id: "generico", reason: "Android 18 no está soportado todavía." },
+    writes_allowed: true,
+    installer_step: false,
+  });
+  render(<Backup />);
+  fireEvent.click(screen.getByRole("button", { name: "Hacer la copia" }));
+  expect(await screen.findByText(/Globbie se adapta a este móvil/)).toBeInTheDocument();
+  expect(screen.getByText(/Android 18 no está soportado todavía/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+});

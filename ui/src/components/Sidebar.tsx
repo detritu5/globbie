@@ -65,7 +65,9 @@ function PhoneCard({ device }: { device?: DeviceInfo }) {
       ? m.tested
         ? [t("phone.supported_tested"), "ok"]
         : [t("phone.supported_testing"), "warn"]
-      : [t("phone.unsupported"), "bad"];
+      : m.kind === "generic"
+        ? [t("phone.generic"), "warn"]
+        : [t("phone.unsupported"), "bad"];
   return (
     <div className="phone-card">
       <strong>{device.market_name ?? device.model}</strong>

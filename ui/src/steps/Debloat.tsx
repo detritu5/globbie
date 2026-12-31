@@ -253,7 +253,7 @@ function Review({
       )}
 
       {items.length > 0 && <SafetyLegend />}
-      {items.length > 0 && safety.kind === "unavailable" && (
+      {items.length > 0 && safety.kind === "unavailable" && !plan.uad_missing && (
         <div role="status" className="filter-empty">
           <span className="muted">{t("safety.unavailable")}</span>
           <button type="button" onClick={retrySafety}>
@@ -630,6 +630,17 @@ export default function Debloat() {
             <p role="alert" className="debloat-warn">
               {phase.notice}
             </p>
+          )}
+          {phase.plan.generic && <p className="muted">{t("debloat.generic")}</p>}
+          {phase.plan.generic && phase.plan.uad_missing && (
+            <div role="alert" className="debloat-warn">
+              <p>{t("debloat.uad_missing")}</p>
+              {phase.kind === "review" && (
+                <button type="button" onClick={() => void load()}>
+                  {t("debloat.retry")}
+                </button>
+              )}
+            </div>
           )}
           <Review
             plan={phase.plan}

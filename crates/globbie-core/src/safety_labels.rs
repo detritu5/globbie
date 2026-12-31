@@ -4,8 +4,9 @@
 //! así que **no va dentro de Globbie**: se descarga de su repositorio oficial al PC del usuario,
 //! igual que hace Canta, y se guarda allí lo justo (paquete y nivel).
 //!
-//! Solo informan. Ni el plan ni el verificador (`safety.rs`) las miran: qué se puede quitar lo
-//! deciden siempre las listas de nuestros perfiles.
+//! En un móvil con perfil propio solo informan: qué se puede quitar lo deciden sus listas. En uno
+//! sin perfil sirven además para saber qué sobra (`profiles/generic.rs`), siempre por debajo de
+//! nuestros intocables y del verificador (`safety.rs`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -81,15 +82,18 @@ fn write_cache(path: &Path, cache: &Cache) {
     }
 }
 
-/// Etiquetas de `packages`. Nunca falla: sin internet vale la lista guardada, aunque sea vieja, y
-/// sin ninguna de las dos `available` es `false`. Se descarga la lista entera, así que a GitHub no
-/// se le dice qué apps hay en el móvil.
-pub fn safety_labels(
+/// La lista guardada en el PC, tenga la edad que tenga. No usa internet.
+pub fn saved_list(cache_path: &Path) -> Option<BTreeMap<String, Removal>> {
+    read_cache(cache_path).map(|c| c.packages)
+}
+
+/// Paquete → nivel de toda la lista. Sin internet vale la guardada, aunque sea vieja; sin ninguna
+/// de las dos, `None`. Se descarga entera, así que a GitHub no se le dice qué apps hay en el móvil.
+pub fn uad_list(
     http: &dyn Http,
     cache_path: &Path,
     now: OffsetDateTime,
-    packages: &[String],
-) -> SafetyLabels {
+) -> Option<BTreeMap<String, Removal>> {
     let cached = read_cache(cache_path);
     // Una fecha futura (reloj del PC cambiado) no cuenta como reciente.
     let fresh = |c: &Cache| c.fetched_at <= now && now - c.fetched_at < MAX_AGE;
@@ -107,14 +111,24 @@ pub fn safety_labels(
             None => old,
         },
     };
-    let Some(list) = list else {
+    list.map(|c| c.packages)
+}
+
+/// Etiquetas de `packages`. Nunca falla: sin lista, `available` es `false`.
+pub fn safety_labels(
+    http: &dyn Http,
+    cache_path: &Path,
+    now: OffsetDateTime,
+    packages: &[String],
+) -> SafetyLabels {
+    let Some(list) = uad_list(http, cache_path, now) else {
         return SafetyLabels::default();
     };
     SafetyLabels {
         available: true,
         labels: packages
             .iter()
-            .filter_map(|p| Some((p.clone(), *list.packages.get(p)?)))
+            .filter_map(|p| Some((p.clone(), *list.get(p)?)))
             .collect(),
     }
 }
@@ -224,6 +238,7 @@ mod tests {
             let r = safety_labels(&http, &path, later, &a);
             assert!(r.available);
             assert_eq!(r.labels["com.example.a"], Removal::Recommended);
+            assert_eq!(saved_list(&path).unwrap().len(), 4);
         }
     }
 
@@ -232,6 +247,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("l.json");
         let none = SafetyLabels::default();
+        assert_eq!(uad_list(&offline(), &path, T0), None);
+        assert_eq!(saved_list(&path), None);
         assert_eq!(safety_labels(&offline(), &path, T0, &pkgs(&["a"])), none);
         // Un archivo guardado roto no estorba.
         std::fs::write(&path, "roto").unwrap();
