@@ -14,7 +14,8 @@ intocables genéricos de Android y Google y se suma a todos, y las guías `conne
 `connect-wireless` que se enseñan antes de saber qué móvil es: explican la ruta de cada marca). El perfil no lo elige el
 usuario: la copia lee marca, modelo y ROM y elige el que encaja. `profile.json` indica
 cómo reconocer el móvil (`match`) y qué cuatro JSON de listas cargar (`files`).
-Un perfil sin `models` confirmados no puede habilitar escrituras.
+Si ninguno encaja, o el que encaja no tiene el modelo confirmado, Globbie usa `generico`
+(ver «Móviles sin perfil propio»).
 
 Perfiles actuales:
 
@@ -26,14 +27,37 @@ Perfiles actuales:
   Galaxy A57 (SM-A576B). Listas escritas con la copia real del A57 y cruzadas con
   UAD-ng; teóricas hasta probarlas en el móvil.
 - `honor-magicos`: Honor con MagicOS 11 y Android 17 (ROM china). Sin modelo confirmado:
-  solo mira hasta tener la copia de un Honor real. Listas del manual de Detri del Magic 9 Pro
+  la lista se adapta al móvil y solo desactiva hasta tener la copia de un Honor real. Listas del manual de Detri del Magic 9 Pro
   Max (WKL-AN20) cruzadas con UAD-ng, XDA, Honor Club y otros scripts. YOYO se congela; el
   instalador de Honor es intocable y solo se le corta internet en el paso 5.
 - `oppo-coloros`: OPPO y OnePlus con ColorOS 17 y Android 17 (ROM china). Sin modelo
-  confirmado: solo mira hasta tener la copia de un OPPO real. Listas del manual universal de
+  confirmado: la lista se adapta al móvil y solo desactiva hasta tener la copia de un OPPO real. Listas del manual universal de
   Detri cruzadas con UAD-ng, XDA y un script probado en ColorOS 16. Las apps del sistema de
   OPPO solo se desactivan (quitarlas rompió el panel de notificaciones en ColorOS 16); solo
   se desinstalan las apps chinas de usuario.
+
+## Móviles sin perfil propio
+
+El instalador principal sigue siempre después del paso 3, con cualquier móvil. Globbie Testers no:
+se queda en los pasos 1 a 3. Si no hay perfil confirmado, `profiles/generic.rs` prepara uno para ese
+móvil a partir de su copia:
+
+- **Base:** el perfil de su marca, si encajan región, Android y ROM y solo falta confirmar el modelo;
+  si no, `generico`.
+- **Lista de limpieza:** los paquetes instalados que conocen UAD-ng (la lista de la comunidad que
+  también usa Canta) o nuestras listas de cualquier marca. Todos con `DISABLE`. La lista de UAD-ng
+  se descarga en el PC y no va en el repositorio. Sin internet y sin una descarga anterior, solo
+  quedan los paquetes de nuestras listas y ninguno sale marcado.
+- **Marcadas de entrada:** solo apps del sistema «Recomendadas» por UAD-ng que nuestras listas no
+  dejen en un Tier delicado. El resto se ofrece sin marcar.
+- **Nunca se ofrecen:** los intocables de todas las marcas, lo que alguna marca nuestra mantiene
+  (Tier 4), lo que UAD-ng marca como Experta o No segura, lo que nadie conoce, los navegadores, las
+  capas de aspecto, las apps en uso (teclado, launcher…) y las piezas de telefonía o del sistema que
+  recoge `generic` en `generico/profile.json`.
+- **Paso 5:** solo hace falta en ROM china. En una global sale «No hace falta».
+
+El verificador, la copia previa, la comprobación tras cada lote y restaurar funcionan igual que con
+un perfil propio.
 
 Las claves de las listas de intocables son las mismas en todos los perfiles aunque
 alguna lleve el nombre de Vivo (`critical_ui_hardware_originos` = interfaz y hardware

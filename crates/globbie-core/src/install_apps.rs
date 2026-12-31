@@ -935,12 +935,18 @@ pub fn set_keyboard(
 /// teclado predeterminado.
 pub fn install_gate(
     adb: &Adb,
+    catalog: &Catalog,
     keyboard_chosen: bool,
     marked: &BTreeSet<String>,
 ) -> Result<Gate, AdbError> {
     let mut reasons = Vec::new();
     for (pkg, name) in [(INSTALLERX, "InstallerX Revived"), (SHEVERY, "Shevery")] {
-        if !marked.contains(pkg) && !adb.package_state(pkg)?.installed {
+        // En un móvil global sin perfil son opcionales: el paso 5 no hace falta.
+        let required = catalog
+            .github
+            .iter()
+            .any(|a| a.package == pkg && a.priority == 1);
+        if required && !marked.contains(pkg) && !adb.package_state(pkg)?.installed {
             reasons.push(format!("Falta {name}: instálala en este paso."));
         }
     }
@@ -972,6 +978,10 @@ mod tests {
     use sha2::Digest;
     use std::io::Write;
     use zip::unstable::write::FileOptionsExt;
+
+    fn vivo_catalog() -> Catalog {
+        parse_catalog(&vivo_profile().apps).unwrap()
+    }
 
     const SOLCUBE: &str = "com.herrkaizer.solcube";
     const PLUCK: &str = "com.thebuildshelf.pluck";
@@ -2035,16 +2045,16 @@ mod tests {
     #[test]
     fn gate_open_on_real_vivo() {
         let env = Env::new();
-        let g = install_gate(&env.adb(), false, &BTreeSet::new()).unwrap();
+        let g = install_gate(&env.adb(), &vivo_catalog(), false, &BTreeSet::new()).unwrap();
         assert!(g.open, "{:?}", g.reasons);
         // Eligió Gboard pero el teclado de siempre sigue siendo el predeterminado.
-        let g = install_gate(&env.adb(), true, &BTreeSet::new()).unwrap();
+        let g = install_gate(&env.adb(), &vivo_catalog(), true, &BTreeSet::new()).unwrap();
         assert!(!g.open);
         assert_eq!(g.reasons.len(), 1);
         env.sim
             .set_setting("secure", "default_input_method", Some(OFFICIAL_IME));
         assert!(
-            install_gate(&env.adb(), true, &BTreeSet::new())
+            install_gate(&env.adb(), &vivo_catalog(), true, &BTreeSet::new())
                 .unwrap()
                 .open
         );
@@ -2056,12 +2066,24 @@ mod tests {
                 disabled: false,
             },
         );
-        let g = install_gate(&env.adb(), false, &BTreeSet::new()).unwrap();
+        let g = install_gate(&env.adb(), &vivo_catalog(), false, &BTreeSet::new()).unwrap();
         assert!(!g.open);
         assert!(g.reasons[0].contains("InstallerX"));
         // Marcada a mano por el usuario: la puerta no la vuelve a pedir.
         let marked: BTreeSet<String> = [INSTALLERX.to_string()].into();
-        assert!(install_gate(&env.adb(), false, &marked).unwrap().open);
+        assert!(
+            install_gate(&env.adb(), &vivo_catalog(), false, &marked)
+                .unwrap()
+                .open
+        );
+        // En un móvil global sin perfil no son obligatorias.
+        let generic =
+            parse_catalog(&crate::test_support::bundled_profile("generico").apps).unwrap();
+        assert!(
+            install_gate(&env.adb(), &generic, false, &BTreeSet::new())
+                .unwrap()
+                .open
+        );
     }
 
     #[test]

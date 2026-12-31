@@ -19,7 +19,9 @@ use crate::adb::{
     PackageState,
 };
 use crate::edition::Edition;
-use crate::profiles::{match_profile, MatchResult, Namespace, Profile};
+use crate::profiles::{
+    every_untouchable, match_or_generic, needs_installer_step, MatchResult, Namespace, Profile,
+};
 use crate::session::{SessionDir, SessionStore};
 
 /// Fabricante del SoC. Con serde en `snake_case`: `"media_tek"`, `"qualcomm"`, `"unknown"` y
@@ -206,12 +208,13 @@ impl Snapshot {
     /// Perfil con el que se reconoció el móvil (compatible o de otra versión), si está en
     /// `profiles`.
     pub fn profile_of<'a>(&self, profiles: &'a [Profile]) -> Option<&'a Profile> {
-        let id = match &self.profile_match {
-            MatchResult::Supported { profile_id, .. }
-            | MatchResult::UnsupportedVersion { profile_id, .. } => profile_id,
-            MatchResult::NoProfile => return None,
-        };
-        profiles.iter().find(|p| p.id == *id)
+        base_profile(&self.profile_match, profiles)
+    }
+
+    /// Vuelve a buscar el perfil con las propiedades guardadas: una copia de una versión anterior
+    /// de Globbie pudo quedar «sin perfil».
+    pub fn rematch(&mut self, profiles: &[Profile]) {
+        self.profile_match = match_or_generic(profiles, &self.props);
     }
 
     pub fn summary(&self, profiles: &[Profile]) -> SnapshotSummary {
@@ -222,12 +225,14 @@ impl Snapshot {
     /// la copia nunca ofrece seguir al paso 4.
     pub fn summary_in(&self, profiles: &[Profile], edition: Edition) -> SnapshotSummary {
         let profile = self.profile_of(profiles);
-        let supported = matches!(self.profile_match, MatchResult::Supported { .. });
         SnapshotSummary {
             writes_allowed: edition.allows_writes()
-                && supported
-                && profile.is_some_and(Profile::allows_writes),
-            installer_step: profile.is_some_and(Profile::has_installer_step),
+                && match self.profile_match {
+                    MatchResult::Supported { .. } => profile.is_some_and(Profile::allows_writes),
+                    MatchResult::Generic { .. } => profile.is_some(),
+                    MatchResult::UnsupportedVersion { .. } | MatchResult::NoProfile => false,
+                },
+            installer_step: profile.is_some_and(|p| needs_installer_step(p, &self.props)),
             serial: self.serial.clone(),
             brand: self.device.brand.clone(),
             model: self.device.model.clone(),
@@ -242,6 +247,19 @@ impl Snapshot {
             profile_match: self.profile_match.clone(),
             profile_name: profile.map(|p| p.display_name.clone()),
         }
+    }
+}
+
+fn base_profile<'a>(m: &MatchResult, profiles: &'a [Profile]) -> Option<&'a Profile> {
+    let id = m.profile_id()?;
+    profiles.iter().find(|p| p.id == id)
+}
+
+/// Los intocables que cuentan en este móvil: sin perfil propio, los de todas las marcas.
+fn untouchables(m: &MatchResult, p: &Profile, profiles: &[Profile]) -> BTreeSet<String> {
+    match m {
+        MatchResult::Generic { .. } => every_untouchable(profiles),
+        _ => p.all_untouchable(),
     }
 }
 
@@ -371,14 +389,8 @@ pub fn capture_snapshot_with_progress(
     if props.is_empty() {
         return Err(SnapshotError::Empty("getprop"));
     }
-    let profile_match = match_profile(profiles, &props);
-    let profile = match &profile_match {
-        MatchResult::Supported { profile_id, .. }
-        | MatchResult::UnsupportedVersion { profile_id, .. } => {
-            profiles.iter().find(|p| &p.id == profile_id)
-        }
-        MatchResult::NoProfile => None,
-    };
+    let profile_match = match_or_generic(profiles, &props);
+    let profile = base_profile(&profile_match, profiles);
 
     on_progress(BackupProgress {
         done: 2,
@@ -472,7 +484,9 @@ pub fn capture_snapshot_with_progress(
                 path,
             });
         }
-        untouchable_present = p.all_untouchable().intersection(&all).count();
+        untouchable_present = untouchables(&profile_match, p, profiles)
+            .intersection(&all)
+            .count();
     }
 
     on_progress(BackupProgress {
@@ -544,14 +558,8 @@ pub fn quick_snapshot_with_progress(
     if props.is_empty() {
         return Err(SnapshotError::Empty("getprop"));
     }
-    let profile_match = match_profile(profiles, &props);
-    let profile = match &profile_match {
-        MatchResult::Supported { profile_id, .. }
-        | MatchResult::UnsupportedVersion { profile_id, .. } => {
-            profiles.iter().find(|p| &p.id == profile_id)
-        }
-        MatchResult::NoProfile => None,
-    };
+    let profile_match = match_or_generic(profiles, &props);
+    let profile = base_profile(&profile_match, profiles);
     on_progress(BackupProgress {
         done: 2,
         total: 5,
@@ -621,7 +629,12 @@ pub fn quick_snapshot_with_progress(
                     }
                 })
                 .collect();
-            (listed, p.all_untouchable().intersection(&all).count())
+            (
+                listed,
+                untouchables(&profile_match, p, profiles)
+                    .intersection(&all)
+                    .count(),
+            )
         }
         None => (Vec::new(), 0),
     };
@@ -1172,18 +1185,16 @@ mod tests {
     #[test]
     fn unknown_phone_still_captures() {
         let props = fx("getprop.txt").replace("[vivo]", "[xiaomi]");
-        let r = x500_runner(&props, false);
+        let r = crate::test_support::fixture_runner("x500", "generico", &props, true, &[]);
         let s = capture(&r).unwrap();
-        assert_eq!(s.profile_match, MatchResult::NoProfile);
-        assert_eq!(s.settings.len(), 1);
-        assert_eq!(s.settings[0].key, "default_input_method");
-        assert!(s.listed.is_empty());
+        assert_eq!(s.profile_match.profile_id(), Some("generico"));
+        // Los ajustes que el paso 5 podría cambiar se guardan también aquí, para restaurarlos.
+        assert_eq!(s.settings.len(), 4);
+        assert!(!s.listed.is_empty());
         assert!(!s.packages.all.is_empty());
         assert!(!s.packages.system.is_empty());
         assert!(!s.packages.disabled.is_empty());
         assert!(!s.packages.third_party.is_empty());
-        assert!(r.calls().iter().all(|c| !c.contains("pm path")));
-        assert!(r.calls().iter().all(|c| !c.contains("dumpsys package")));
         assert_eq!(s.settings_all.len(), 3);
         assert_eq!(s.package_paths.len(), 558);
     }

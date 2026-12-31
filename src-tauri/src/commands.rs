@@ -4,9 +4,10 @@
 //! cuerpo bloqueante en `spawn_blocking`. Las funciones de conversión a DTO son puras y
 //! están probadas abajo.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use globbie_core::adb::{Adb, AdbError, AdbVersion};
 use globbie_core::autostart::{read_autostart, AutostartState};
@@ -32,7 +33,9 @@ use globbie_core::ota::{apply_ota, ota_recheck, OtaApplyOutcome, OtaRecheck, Ota
 use globbie_core::phone_info::{
     phone_info as core_phone_info, read_battery_status, read_live, BatteryStatus, InfoSection,
 };
-use globbie_core::profiles::{load_guide, GuideDto, OpenOnPhone, Profile, ProfileError};
+use globbie_core::profiles::{
+    load_guide, profile_for, GuideDto, MatchResult, OpenOnPhone, Profile, ProfileError,
+};
 use globbie_core::progress::{
     load_progress, open_on_phone, run_check, save_progress, DeviceProgress, StepMark,
 };
@@ -63,7 +66,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
 
-use crate::state::{AppState, LastWireless, SessionSlot};
+use crate::state::{AppState, LastWireless, SessionSlot, UadList};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateDto {
@@ -702,7 +705,7 @@ pub async fn ota_recheck_cmd(app: AppHandle) -> Result<OtaRecheck, String> {
         st.runner.set_step(StepId::Backup);
         let d = debloat_inputs(&st)?;
         let current = refresh_current(&st, &d.current)?;
-        let profile = profile_of(&st, &current)?;
+        let profile = &*profile_of(&st, &current)?;
         let journal = open_journal(&st, &current.serial)?;
         let previous = previous_snapshot(&st.store, &current.serial)
             .map_err(|e| format!("No se pudo leer la copia anterior: {e}"))?;
@@ -741,7 +744,7 @@ fn apply_ota_blocking(
     let d = debloat_inputs(&st)?;
     let current = refresh_current(&st, &d.current)?;
     let ctx = WriteContext {
-        profile: profile_of(&st, &current)?,
+        profile: &*profile_of(&st, &current)?,
         current: &current,
         original: Some(&d.original),
     };
@@ -949,18 +952,65 @@ fn session_info(st: &AppState) -> Option<(String, String)> {
 
 /// Copia original del móvil `serial`: sin ella no se escribe nada.
 fn original_of(st: &AppState, serial: &str) -> Result<Snapshot, String> {
-    let original = load_original(&st.store, serial)
+    let mut original = load_original(&st.store, serial)
         .map_err(|e| format!("No se pudo leer la copia original del móvil: {e}"))?
         .ok_or(NO_BACKUP_ERROR)?;
     if original.serial != serial {
         return Err(NO_BACKUP_ERROR.into());
     }
+    original.rematch(&st.profiles);
     Ok(original)
 }
 
-fn profile_of<'a>(st: &'a AppState, snap: &Snapshot) -> Result<&'a Profile, String> {
+/// Perfil con el que se trabaja en el móvil de `snap`: el suyo o, si no tiene uno que permita
+/// cambios, el que se hace a su medida con la lista de UAD-ng.
+fn profile_of<'a>(st: &'a AppState, snap: &Snapshot) -> Result<Cow<'a, Profile>, String> {
+    if matches!(snap.profile_match, MatchResult::Generic { .. }) {
+        let uad = uad_in_use(st);
+        return profile_for(&st.profiles, snap, uad.as_deref())
+            .map(Cow::Owned)
+            .ok_or_else(|| NO_PROFILE_ERROR.to_string());
+    }
     snap.profile_of(&st.profiles)
+        .map(Cow::Borrowed)
         .ok_or_else(|| NO_PROFILE_ERROR.to_string())
+}
+
+/// Como `profile_of`, para lo que parte de la copia original: vale el perfil del móvil de ahora
+/// (una actualización pudo cambiarlo) si ya se ha leído en esta ejecución.
+fn step_profile<'a>(st: &'a AppState, original: &Snapshot) -> Result<Cow<'a, Profile>, String> {
+    let now = st
+        .snapshot
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|s| s.serial == original.serial);
+    profile_of(st, now.as_ref().unwrap_or(original))
+}
+
+fn uad_cache(st: &AppState) -> PathBuf {
+    st.data_root.join("uad_labels.json")
+}
+
+/// La lista de UAD-ng de esta ejecución o, si aún no hay, la guardada en el PC. Sin internet: la
+/// limpieza se valida con la misma lista que vio el usuario.
+fn uad_in_use(st: &AppState) -> Option<UadList> {
+    let mut slot = st.uad.lock().unwrap();
+    if slot.is_none() {
+        *slot = safety_labels::saved_list(&uad_cache(st)).map(Arc::new);
+    }
+    slot.clone()
+}
+
+/// Pone al día la lista de UAD-ng si el móvil la necesita. `true` si hace falta y no hay ninguna.
+fn refresh_uad(st: &AppState, snap: &Snapshot) -> bool {
+    if !matches!(snap.profile_match, MatchResult::Generic { .. }) {
+        return false;
+    }
+    let list = safety_labels::uad_list(&st.http, &uad_cache(st), OffsetDateTime::now_utc());
+    let missing = list.is_none();
+    *st.uad.lock().unwrap() = list.map(Arc::new);
+    missing
 }
 
 fn open_journal(st: &AppState, serial: &str) -> Result<Journal, String> {
@@ -1097,25 +1147,28 @@ pub async fn debloat_plan(app: AppHandle) -> Result<DebloatPlan, String> {
         let d = debloat_inputs(&st)?;
         close_stale_phone_uninstalls(&st, &d);
         let current = refresh_current(&st, &d.current)?;
+        let uad_missing = refresh_uad(&st, &current);
         let ctx = WriteContext {
-            profile: profile_of(&st, &current)?,
+            profile: &*profile_of(&st, &current)?,
             current: &current,
             original: Some(&d.original),
         };
-        Ok(plan_debloat(&ctx, level(&st)))
+        Ok(DebloatPlan {
+            uad_missing,
+            ..plan_debloat(&ctx, level(&st))
+        })
     })
     .await
 }
 
-/// Etiquetas de seguridad de UAD-ng para los paquetes de la lista del paso 6. Solo informan: el
-/// plan y el verificador no las usan. No toca el móvil.
+/// Etiquetas de seguridad de UAD-ng para los paquetes de la lista del paso 6. No toca el móvil.
 #[tauri::command]
 pub async fn safety_labels(app: AppHandle, packages: Vec<String>) -> Result<SafetyLabels, String> {
     blocking(&app, move |app| {
         let st = app.state::<AppState>();
         Ok(safety_labels::safety_labels(
             &st.http,
-            &st.data_root.join("uad_labels.json"),
+            &uad_cache(&st),
             OffsetDateTime::now_utc(),
             &packages,
         ))
@@ -1144,7 +1197,7 @@ fn close_stale_phone_uninstalls(st: &AppState, d: &Debloat) {
         return;
     };
     let ctx = WriteContext {
-        profile,
+        profile: &profile,
         current: &d.current,
         original: Some(&d.original),
     };
@@ -1157,7 +1210,7 @@ fn close_stale_phone_uninstalls(st: &AppState, d: &Debloat) {
         Ok(_) => {
             let (pc, stopped) = debloat::postcheck_phone_uninstalls(
                 &adb,
-                profile,
+                &profile,
                 &d.original,
                 &mut journal,
                 &baseline,
@@ -1182,7 +1235,7 @@ fn apply_blocking(app: &AppHandle, packages: &[String]) -> Result<ApplyOutcome, 
     // Se valida contra el mismo plan que vería la interfaz ahora: el del móvil real.
     let current = refresh_current(&st, &d.current)?;
     let ctx = WriteContext {
-        profile: profile_of(&st, &current)?,
+        profile: &*profile_of(&st, &current)?,
         current: &current,
         original: Some(&d.original),
     };
@@ -1282,7 +1335,7 @@ pub async fn phone_uninstall_start(app: AppHandle, package: String) -> Result<()
         let d = debloat_inputs(&st)?;
         let current = refresh_current(&st, &d.current)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &current)?,
+            profile: &*profile_of(&st, &current)?,
             current: &current,
             original: Some(&d.original),
         };
@@ -1335,7 +1388,7 @@ pub async fn phone_uninstall_finish(
         let _turn = take_write_lock(&st.write_lock)?;
         let d = debloat_inputs(&st)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &d.current)?,
+            profile: &*profile_of(&st, &d.current)?,
             current: &d.current,
             original: Some(&d.original),
         };
@@ -1365,7 +1418,7 @@ pub async fn phone_uninstall_postcheck(app: AppHandle) -> Result<PhoneCheck, Str
         st.runner.set_step(StepId::Debloat);
         let _turn = take_write_lock(&st.write_lock)?;
         let d = debloat_inputs(&st)?;
-        let profile = profile_of(&st, &d.current)?;
+        let profile = &*profile_of(&st, &d.current)?;
         let mut journal = open_journal(&st, &d.current.serial)?;
         let adb = adb_for(&st, &d.current.serial)?;
         let baseline = take_phone_baseline(
@@ -1468,7 +1521,7 @@ pub async fn restore_changes(
         let mut journal = open_journal(&st, &serial)?;
         // Restaurar no pasa por el verificador: sin copia original no se sigue.
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         let adb = adb_for(&st, &serial)?;
         let outcome = restore_with(
             &adb,
@@ -1523,7 +1576,7 @@ pub async fn final_report(app: AppHandle) -> Result<FinalReport, String> {
             .clone()
             .filter(|s| s.serial == serial);
         let journal = open_journal(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         let adb = adb_for(&st, &serial)?;
         let baseline = crash_baseline(this_run.as_ref(), &original);
         let emit_report = |done: usize, stage: &'static str| {
@@ -1892,7 +1945,7 @@ pub async fn install_plan(app: AppHandle) -> Result<InstallPlan, String> {
         st.runner.set_step(StepId::InstallApps);
         let d = debloat_inputs(&st)?;
         let current = refresh_current(&st, &d.current)?;
-        let catalog = catalog_of(profile_of(&st, &current)?)?;
+        let catalog = catalog_of(&*profile_of(&st, &current)?)?;
         let mut plan = plan_install(&catalog, &current, level(&st));
         let progress = load_progress(&st.store, &current.serial);
         mark_rows(&mut plan, &progress.manual_installed);
@@ -1930,7 +1983,7 @@ pub async fn mark_app_installed(
         st.runner.set_step(StepId::InstallApps);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let catalog = catalog_of(profile_of(&st, &original)?)?;
+        let catalog = catalog_of(&*step_profile(&st, &original)?)?;
         let plan = plan_install(&catalog, &original, level(&st));
         if !plan.rows.iter().any(|r| r.id == id) {
             return Err(NOT_IN_PLAN_ERROR.into());
@@ -1978,7 +2031,7 @@ pub async fn install_apps(app: AppHandle, ids: Vec<String>) -> Result<InstallOut
         st.runner.set_step(StepId::InstallApps);
         let _turn = take_write_lock(&st.write_lock)?;
         let w = step_write_inputs(&st)?;
-        let profile = profile_of(&st, &w.current)?;
+        let profile = &*profile_of(&st, &w.current)?;
         let catalog = catalog_of(profile)?;
         check_install_ids(
             &catalog,
@@ -2038,7 +2091,7 @@ pub async fn install_dropped(app: AppHandle, path: String) -> Result<DroppedOutc
         let mut journal = journal_for_writing(&st.store, &d.current.serial)?;
         let adb = adb_for(&st, &d.current.serial)?;
         let check = InstallCheck {
-            profile: profile_of(&st, &d.current)?,
+            profile: &*profile_of(&st, &d.current)?,
             original: &d.original,
         };
         let out = inst::install_dropped(
@@ -2065,7 +2118,7 @@ pub async fn open_play_store(app: AppHandle, package: String) -> Result<(), Stri
         st.runner.set_step(StepId::InstallApps);
         let d = debloat_inputs(&st)?;
         let current = refresh_current(&st, &d.current)?;
-        let catalog = catalog_of(profile_of(&st, &current)?)?;
+        let catalog = catalog_of(&*profile_of(&st, &current)?)?;
         inst::open_in_play_store(
             &adb_for(&st, &current.serial)?,
             &catalog,
@@ -2119,7 +2172,7 @@ pub async fn set_keyboard(app: AppHandle, id: String) -> Result<TweakOutcome, St
         let adb = adb_for(&st, &w.current.serial)?;
         check_keyboard(&inst::keyboard_choices(&adb).map_err(adb_error_es)?, &id)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &w.current)?,
+            profile: &*profile_of(&st, &w.current)?,
             current: &w.current,
             original: Some(&w.original),
         };
@@ -2150,7 +2203,7 @@ pub async fn bypass_plan(app: AppHandle) -> Result<BypassPlan, String> {
         st.runner.set_step(StepId::InstallerBypass);
         let w = step_write_inputs(&st)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &w.current)?,
+            profile: &*profile_of(&st, &w.current)?,
             current: &w.current,
             original: Some(&w.original),
         };
@@ -2169,7 +2222,7 @@ pub async fn apply_bypass(app: AppHandle) -> Result<BypassOutcome, String> {
         let _turn = take_write_lock(&st.write_lock)?;
         let w = step_write_inputs(&st)?;
         let ctx = WriteContext {
-            profile: profile_of(&st, &w.current)?,
+            profile: &*profile_of(&st, &w.current)?,
             current: &w.current,
             original: Some(&w.original),
         };
@@ -2193,7 +2246,7 @@ pub async fn notifications_plan(app: AppHandle) -> Result<NotifPlan, String> {
         let st = app.state::<AppState>();
         st.runner.set_step(StepId::Notifications);
         let w = step_write_inputs(&st)?;
-        let profile = profile_of(&st, &w.current)?;
+        let profile = &*profile_of(&st, &w.current)?;
         let catalog = catalog_of(profile)?;
         Ok(plan_notifications(
             profile,
@@ -2217,7 +2270,7 @@ pub async fn apply_notifications(
         st.runner.set_step(StepId::Notifications);
         let _turn = take_write_lock(&st.write_lock)?;
         let w = step_write_inputs(&st)?;
-        let profile = profile_of(&st, &w.current)?;
+        let profile = &*profile_of(&st, &w.current)?;
         let catalog = catalog_of(profile)?;
         let adb = adb_for(&st, &w.current.serial)?;
         let plan = plan_notifications(profile, &catalog, &w.current, level(&st));
@@ -2259,7 +2312,7 @@ pub async fn autostart_states(
         let st = app.state::<AppState>();
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         let Some(providers) = profile.settings.autostart.as_ref() else {
             return Ok(None);
         };
@@ -2284,7 +2337,7 @@ pub async fn manual_rules(app: AppHandle) -> Result<Vec<ManualRules>, String> {
         st.runner.set_step(StepId::PhoneSettings);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let catalog = catalog_of(profile_of(&st, &original)?)?;
+        let catalog = catalog_of(&*step_profile(&st, &original)?)?;
         let journal = open_journal(&st, &serial)?;
         Ok(name_rules(notif::manual_rules(&journal), &catalog))
     })
@@ -2326,7 +2379,7 @@ pub async fn phone_settings_guides(app: AppHandle) -> Result<Vec<GuideRef>, Stri
         st.runner.set_step(StepId::PhoneSettings);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         Ok(guide_refs(&st, profile, &profile.phone_settings_guides))
     })
     .await
@@ -2359,7 +2412,7 @@ pub async fn installer_bypass_guides(app: AppHandle) -> Result<Vec<GuideRef>, St
         st.runner.set_step(StepId::InstallerBypass);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         Ok(guide_refs(&st, profile, &profile.installer_bypass_guides))
     })
     .await
@@ -2372,7 +2425,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
     }
     let serial = phone_serial(st)?;
     let original = original_of(st, &serial)?;
-    let profile = profile_of(st, &original)?;
+    let profile = &*step_profile(st, &original)?;
     let progress = load_progress(&st.store, &serial);
     if step == StepId::Debloat {
         // Lo dice el historial: no hace falta leer el móvil.
@@ -2405,7 +2458,7 @@ fn step_state(st: &AppState, step: StepId) -> Result<StepState, String> {
                 });
             }
             let marked = marked_packages(&plan, &progress.manual_installed);
-            let mut gate = inst::install_gate(&adb, progress.keyboard_chosen, &marked)
+            let mut gate = inst::install_gate(&adb, &catalog, progress.keyboard_chosen, &marked)
                 .map_err(adb_error_es)?;
             let last = st
                 .last_installs
@@ -2516,7 +2569,7 @@ pub async fn confirm_guide(app: AppHandle, guide_id: String) -> Result<DevicePro
         st.runner.set_step(StepId::PhoneSettings);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         if !is_step_guide(profile, &guide_id) {
             return Err(NOT_IN_PLAN_ERROR.into());
         }
@@ -2554,7 +2607,7 @@ pub async fn run_slide_check(
         st.runner.set_step(StepId::PhoneSettings);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         let check = slide_of(&st, profile, &guide_id, slide)?
             .check
             .ok_or("Esta diapositiva no tiene comprobación.")?;
@@ -2578,7 +2631,7 @@ pub async fn open_slide(
         st.runner.set_step(StepId::PhoneSettings);
         let serial = phone_serial(&st)?;
         let original = original_of(&st, &serial)?;
-        let profile = profile_of(&st, &original)?;
+        let profile = &*step_profile(&st, &original)?;
         let open = slide_of(&st, profile, &guide_id, slide)?
             .open
             .ok_or("Esta diapositiva no abre ninguna pantalla del móvil.")?;
@@ -2837,7 +2890,7 @@ mod tests {
     use globbie_core::adb::PackageState;
     use globbie_core::debloat::plan_debloat;
     use globbie_core::journal::{ChangeEntry, ChangeStatus, Journal, RestoreEntry};
-    use globbie_core::profiles::{load_profiles, MatchResult, Profile};
+    use globbie_core::profiles::load_profiles;
     use globbie_core::restore::RestoreTarget;
     use globbie_core::safety::{Action, WriteContext};
     use globbie_core::session::SessionStore;
@@ -4217,6 +4270,7 @@ mod tests {
             let adb = Adb::new(&r, PathBuf::from("adb")).with_serial(SERIAL.to_string());
             let gate = globbie_core::install_apps::install_gate(
                 &adb,
+                &catalog_of(&vivo()).unwrap(),
                 progress.keyboard_chosen,
                 &BTreeSet::new(),
             )

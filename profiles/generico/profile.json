@@ -1,0 +1,189 @@
+{
+  "id": "generico",
+  "display_name": "Móvil sin perfil propio",
+  "tested": false,
+  "match": {
+    "brand": [],
+    "models": [],
+    "android_major": 0,
+    "rom_props": [
+      "ro.build.version.oplusrom",
+      "ro.vivo.os.version",
+      "ro.mi.os.version.name",
+      "ro.build.version.magic",
+      "ro.build.version.oneui"
+    ],
+    "rom_pattern": "^$"
+  },
+  "soc_props": [
+    "ro.soc.manufacturer",
+    "ro.hardware",
+    "ro.board.platform"
+  ],
+  "phone_settings_guides": [],
+  "installer_bypass_guides": [
+    "installerx-shevery"
+  ],
+  "generic": {
+    "never_contains": [
+      "launcher",
+      "dialer",
+      "incall",
+      "contacts",
+      "messaging",
+      "telephony",
+      "telecom",
+      "carrier",
+      "euicc",
+      "uicc",
+      "uim",
+      "simapp",
+      "simactivate",
+      "softsim",
+      "vsim",
+      "simlock",
+      "omadm",
+      "cellbroadcast",
+      "emergency",
+      "biometric",
+      "fingerprint",
+      "faceunlock",
+      "facelock",
+      "udfps",
+      "soter",
+      "ifaa",
+      "trustzone",
+      "trustservice",
+      "keystore",
+      "keychain",
+      "credential",
+      "fido",
+      "permission",
+      "installer",
+      "systemui",
+      "overlay",
+      "_rro",
+      "bluetooth",
+      "wifi",
+      "webview",
+      "accessibility",
+      "talkback",
+      "switchaccess",
+      "companiondevice",
+      "captiveportal",
+      "safecenter",
+      "securitycenter",
+      "safetycenter",
+      "safetyhub",
+      "guardprovider",
+      "setupwizard",
+      "entitlement",
+      "touchservice",
+      "factoryota",
+      "sharedstoragebackup",
+      "ctsshim",
+      "autoinstalls",
+      "rilext",
+      "iwlan",
+      "imsdata",
+      "wfcactivation",
+      "hotspot2",
+      "ltebc",
+      "xdivert",
+      "txpwr",
+      "calllog",
+      "providers.contactkeys",
+      "providers.downloads",
+      "camera.services",
+      "cameraextensions",
+      "settings.intelligence",
+      "virtualmachine",
+      "microdroid",
+      "android.angle",
+      "policy_sidecar"
+    ],
+    "never_segments": [
+      "ims",
+      "stk",
+      "mms",
+      "phone",
+      "home",
+      "ota",
+      "rro"
+    ],
+    "optional_contains": [
+      "calculator",
+      "calendar",
+      "cloud",
+      "backup",
+      "gallery",
+      "video",
+      "player",
+      "music",
+      "weather",
+      "notes",
+      "file",
+      "wallet",
+      "pay",
+      "tsm",
+      "location",
+      "health",
+      "mirror",
+      "encryption",
+      "keyboard",
+      "eyeprotect",
+      "aod",
+      "camera",
+      "browser",
+      "market",
+      "recorder",
+      "clock",
+      "compass",
+      "scanner",
+      "translate",
+      "childrenspace",
+      "karaoke",
+      "cleaner"
+    ],
+    "optional_prefixes": [
+      "com.google.",
+      "com.qti.",
+      "com.qualcomm.",
+      "com.mediatek.",
+      "org.codeaurora.",
+      "vendor."
+    ],
+    "china_props": [
+      [
+        "ro.miui.region",
+        "(?i)^cn$"
+      ],
+      [
+        "ro.miui.build.region",
+        "(?i)^cn$"
+      ],
+      [
+        "ro.oplus.pipeline.region",
+        "(?i)^(cn|chn|china)"
+      ],
+      [
+        "ro.vivo.product.overseas",
+        "(?i)^no$"
+      ],
+      [
+        "ro.product.locale",
+        "(?i)^zh-(hans-)?cn"
+      ],
+      [
+        "ro.product.locale.region",
+        "(?i)^cn$"
+      ]
+    ]
+  },
+  "files": {
+    "untouchable": "packages_untouchable_generico.json",
+    "debloat": "packages_debloat_generico.json",
+    "settings": "system_settings_flags.json",
+    "apps": "apps_catalog.json"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "_nota": "Los 3 ajustes son de Android, no de una marca. Solo se usan si la ROM es china (generic.china_props); en un móvil global el paso 5 no hace falta y no se tocan.",
+  "installer_bypass_flags": [
+    {
+      "namespace": "global",
+      "key": "package_verifier_enable",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Desactiva el escaneo de paquetes en segundo plano al instalar APKs.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "global",
+      "key": "verifier_verify_adb_installs",
+      "target_value": "0",
+      "default_rollback_value": "1",
+      "purpose": "Evita verificacion en la nube de instalaciones via ADB/Shizuku.",
+      "refused_by_rom": false
+    },
+    {
+      "namespace": "secure",
+      "key": "package_verifier_user_consent",
+      "target_value": "-1",
+      "default_rollback_value": "DELETE",
+      "purpose": "Rechaza el consentimiento del verificador de paquetes.",
+      "refused_by_rom": false
+    }
+  ],
+  "installer_verifier_freeze": [],
+  "installer_network_block": [],
+  "default_pem_whitelist_candidates": [
+    "com.google.android.gms",
+    "com.android.vending",
+    "com.google.android.googlequicksearchbox",
+    "com.hamondev.shevery",
+    "com.rosan.installer.x.revived",
+    "dev.bluehouse.bada",
+    "com.arslan.shizuwall",
+    "com.parallelc.micts",
+    "com.parallelc.vistrigger",
+    "com.ivianuu.oneplusgestures",
+    "com.whatsapp",
+    "org.telegram.messenger",
+    "com.google.android.gm",
+    "com.mendhak.gpslogger",
+    "org.kde.kdeconnect_tp",
+    "org.emsc_csem.lastquake",
+    "com.teslacoilsw.launcher",
+    "bitpit.launcher",
+    "ginlemon.flowerfree"
+  ]
+}

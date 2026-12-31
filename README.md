@@ -64,11 +64,11 @@ Las ilustraciones de las guías son dibujos propios de cada marca, no capturas r
 | :--- | :--- | :--- |
 | `vivo-originos7` | Vivo X500 Pro Max (V2602A, OriginOS 7, Android 17, MediaTek) | Probado en el móvil real: copia, y pasos 4 a 9 el 21 de diciembre de 2026. Los cambios posteriores están en parte sin probar |
 | `samsung-oneui` | Samsung Galaxy A57 (SM-A576B, One UI 9, Android 17) | Copia de solo lectura probada; la limpieza, pendiente de probar en el móvil |
-| `honor-magicos` | Honor con MagicOS 11 y Android 17, ROM china (p. ej. Magic 9 Pro Max) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un Honor |
-| `oppo-coloros` | OPPO y OnePlus con ColorOS 17 y Android 17, ROM china (p. ej. Find X9 Pro, OnePlus 15) | Listas escritas sin móvil real: solo lectura hasta hacer la copia de un OPPO |
-| Próximamente | Xiaomi y realme (HyperOS, realme UI) | — |
+| `honor-magicos` | Honor con MagicOS 11 y Android 17, ROM china (p. ej. Magic 9 Pro Max) | Listas escritas sin móvil real: Globbie las adapta al móvil y solo desactiva |
+| `oppo-coloros` | OPPO y OnePlus con ColorOS 17 y Android 17, ROM china (p. ej. Find X9 Pro, OnePlus 15) | Listas escritas sin móvil real: Globbie las adapta al móvil y solo desactiva |
+| `generico` | Cualquier otro móvil Android, global o chino (Pixel, Xiaomi, realme…) | Lista preparada con la copia del móvil y la lista de UAD-ng. Probada con copias de un Pixel, un Xiaomi y un OPPO; pendiente en un móvil real |
 
-Un móvil que no encaja con ningún perfil entra en **modo solo lectura**: Globbie hace la copia y el informe, pero no cambia nada.
+Un móvil sin perfil propio también puede hacer todos los pasos: Globbie identifica el bloatware instalado con la lista de UAD-ng (la que usa Canta), solo desactiva y nunca ofrece las apps protegidas.
 
 ## Cómo se usa
 

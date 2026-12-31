@@ -29,6 +29,7 @@ Solo las PR abiertas. Las fusionadas están en `docs/historial-turnos.md`.
 | PR | Rama | Base | Estado | Contenido |
 | :--- | :--- | :--- | :--- | :--- |
 | #1 | `claude/project-thread-iuc0cy` | `main` | Abierta, lista para revisar. **No fusionar a `main` ni publicar nada** sin que Detri lo pida | **Rama de integración.** Diseño, hitos 1, 2 y 3, y el trabajo fusionado hasta el 27 dic (`0841311`, PR #42 incluida) |
+| (PR en borrador) | `claude/project-thread-1m7uyx` | `claude/project-thread-iuc0cy` | Pendiente de revisión y de prueba en un móvil real | Todos los pasos en cualquier móvil: perfil `generico` y lista adaptada con UAD-ng (31 dic) |
 | (pendiente PR) | `antigravity/unslop-ui` | `claude/project-thread-iuc0cy` | Rama subida, pendiente de PR en borrador y revisión por otra familia | Limpieza visual y de textos (`unslop-ui`), botón `.primary` exclusivo por vista y alineación de barra lateral y listas |
 
 - Las PR 2 a 42 están fusionadas en la rama de la PR 1 (`0841311`). No queda ninguna otra rama con
@@ -113,8 +114,8 @@ intocables en el paso 7.
   historial), reconexión inalámbrica verificada con el instalador de `28bd201` (`PASS_READY_TO_REBOOT`,
   252 lecturas, 0 escrituras) y ZIP exportado verificado sin fugas de IP, mDNS ni datos personales.
 - **Samsung A57** (One UI 9, Android 17): el instalador real es `com.google.android.packageinstaller`.
-- **Honor y OPPO:** Detri no tiene ninguno. Los perfiles se quedan en solo lectura hasta que un
-  tester envíe una copia. Primera copia (22 dic): un OPPO Find X10 Pro Max **europeo** (`CPH2913`,
+- **Honor y OPPO:** Detri no tiene ninguno. Sin modelo confirmado, la lista se adapta al móvil y
+  solo desactiva (`profiles/README.md`, «Móviles sin perfil propio»). Primera copia (22 dic): un OPPO Find X10 Pro Max **europeo** (`CPH2913`,
   región `EUEX`), que no es el móvil del perfil chino; detalle en `docs/pruebas/copias-testers.md`.
 - **Xiaomi:** sin perfil. Segunda copia de tester (23 dic): Xiaomi 18 Pro Max **europeo**
   (`2611FPNFAG`, HyperOS 4 `OS4.0.7.0.XEOEUXM`, Snapdragon); datos para un perfil HyperOS en
@@ -143,21 +144,23 @@ intocables en el paso 7.
    Detri dio por resueltos la pérdida de conexión de la PR 19 y las pruebas reales del paso 7:
    no vuelven a esta lista.
 3. **Con copias de testers de Honor u OPPO chinos:** confirmar `models` y `rom_pattern`, si guardan los 3
-   ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Solo entonces pueden
-   permitir escrituras. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
+   ajustes del verificador y si ColorOS deja congelar `com.oplus.appdetail`. Hasta entonces
+   usan la lista adaptada, que solo desactiva. Las ROM OPPO globales o europeas (sin `com.oplus.appdetail`) necesitarían un
    perfil propio si Detri lo quiere.
-4. Pendientes menores: cuerpo de la PR 1,
+4. **Prueba real sin perfil propio:** pasos 4 a 9 en un móvil de los que usan `generico`. Hasta ahora
+   solo se ha cruzado con las copias de un Pixel 11 Pro XL, un Xiaomi y un OPPO europeos.
+5. Pendientes menores: cuerpo de la PR 1,
    `docs/superpowers/plans/2026-12-14-globbie-hito3-notas-ejecucion.md` y `tools/redact_capture.py`,
    que no oculta las clases de las trazas de cierres (el exportar de la app sí, PR 35): antes de subir
    una captura al repositorio, revisar a mano `logcat_crash.txt`.
-5. Sin decidir: la siguiente marca (Xiaomi/HyperOS o realme). La licencia ya es GNU GPL v3.0 y el
+6. Sin decidir: la siguiente marca (Xiaomi/HyperOS o realme). La licencia ya es GNU GPL v3.0 y el
    repositorio es público (PR 25).
-6. **No bloquean** (siguientes mejoras previstas de interfaz y producto):
+7. **No bloquean** (siguientes mejoras previstas de interfaz y producto):
    - Fondo de los campos del tema Grok: la especificación pide `#0f0f0f`. En el código, los campos de la
      conexión inalámbrica usan `--bg` (`#0a0a0a`) y el buscador usa `--surface` (`#141414`).
      `#0f0f0f` es hoy `--surface-2` y el fondo de la barra lateral.
    - Fuera de alcance salvo que Detri lo pida: emparejamiento por QR y variante clara del tema Grok.
-7. **No fusionar a `main` ni publicar nada** sin que Detri lo pida.
+8. **No fusionar a `main` ni publicar nada** sin que Detri lo pida.
 
 ## 4. Protocolo de turnos
 

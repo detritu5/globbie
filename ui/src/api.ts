@@ -107,6 +107,8 @@ export type Soc = "media_tek" | "qualcomm" | "unknown" | { other: string };
 export type MatchResult =
   | { kind: "supported"; profile_id: string; tested: boolean }
   | { kind: "unsupported_version"; profile_id: string; reason: string }
+  /** Sin perfil propio que permita cambios: se usa uno a medida hecho con la lista de UAD-ng. */
+  | { kind: "generic"; profile_id: string; reason: string | null }
   | { kind: "no_profile" };
 
 export interface SnapshotSummary {
@@ -126,7 +128,7 @@ export interface SnapshotSummary {
   profile_match: MatchResult;
   /** Perfil de limpieza elegido solo por marca y modelo (p. ej. «Vivo · OriginOS 7»). */
   profile_name: string | null;
-  /** Perfil compatible con modelos confirmados: se puede limpiar. */
+  /** Se puede seguir al paso 4: siempre, salvo en Globbie Testers. */
   writes_allowed: boolean;
   /** El perfil tiene ajustes del instalador (paso 5); Samsung no. */
   installer_step: boolean;
@@ -193,6 +195,10 @@ export interface DebloatPlan {
   /** Tier 4 presentes en el móvil: se dejan tal cual. */
   kept: PlanItem[];
   protected_count: number;
+  /** Móvil sin perfil propio: la lista sale de cruzar sus apps con la de UAD-ng. */
+  generic?: boolean;
+  /** Ese móvil necesita la lista de UAD-ng y no se ha podido descargar. */
+  uad_missing?: boolean;
 }
 
 export type Problem =

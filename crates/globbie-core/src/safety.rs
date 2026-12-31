@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::adb::{parse_package_list, Adb, AdbError, AppOp, AppOpMode, PackageState};
-use crate::profiles::{MatchResult, Profile};
+use crate::profiles::Profile;
 use crate::session::StepId;
 use crate::snapshot::{SettingValue, Snapshot, Soc};
 use crate::tweaks::Tweak;
@@ -94,7 +94,7 @@ impl Rejection {
     }
 }
 
-const KNOWN_BROWSERS: &[&str] = &[
+pub(crate) const KNOWN_BROWSERS: &[&str] = &[
     "com.android.chrome",
     "org.mozilla.firefox",
     "org.mozilla.fennec_fdroid",
@@ -150,7 +150,9 @@ fn in_tier4(profile: &Profile, pkg: &str) -> bool {
 const BROWSERS_WITHOUT_THE_WORD: &[&str] = &["com.UCMobile", "com.tencent.mtt"];
 
 fn is_browser(pkg: &str) -> bool {
-    pkg.contains("browser") || BROWSERS_WITHOUT_THE_WORD.contains(&pkg)
+    pkg.contains("browser")
+        || BROWSERS_WITHOUT_THE_WORD.contains(&pkg)
+        || KNOWN_BROWSERS.contains(&pkg)
 }
 
 fn is_keyboard(pkg: &str) -> bool {
@@ -164,7 +166,7 @@ fn is_keyboard(pkg: &str) -> bool {
 }
 
 /// Paquete del teclado predeterminado (`default_input_method` es `paquete/.Clase`).
-fn default_keyboard(current: &Snapshot) -> Option<String> {
+pub(crate) fn default_keyboard(current: &Snapshot) -> Option<String> {
     current.settings.iter().find_map(|s| {
         if s.key != "default_input_method" {
             return None;
@@ -189,11 +191,7 @@ pub fn precheck(
     let pkg = req.package.as_str();
     let original = ctx.original.ok_or(Rejection::NoOriginalSnapshot)?;
 
-    let supported_here = matches!(
-        &ctx.current.profile_match,
-        MatchResult::Supported { profile_id, .. } if *profile_id == ctx.profile.id
-    );
-    if !supported_here || !ctx.profile.allows_writes() {
+    if !ctx.current.profile_match.allows_writes_with(ctx.profile) {
         return Err(Rejection::ReadOnlyDevice);
     }
     if ctx.profile.all_untouchable().contains(pkg) {
@@ -267,11 +265,7 @@ pub fn precheck(
 /// usa la restauración (`Deny`, `Default`) no pasan por aquí.
 pub fn precheck_tweak(ctx: &WriteContext, t: &Tweak, step: StepId) -> Result<(), Rejection> {
     ctx.original.ok_or(Rejection::NoOriginalSnapshot)?;
-    let supported_here = matches!(
-        &ctx.current.profile_match,
-        MatchResult::Supported { profile_id, .. } if *profile_id == ctx.profile.id
-    );
-    if !supported_here || !ctx.profile.allows_writes() {
+    if !ctx.current.profile_match.allows_writes_with(ctx.profile) {
         return Err(Rejection::ReadOnlyDevice);
     }
     match t {
@@ -409,6 +403,10 @@ pub const WATCHED_PROCESSES: &[&str] = &[
     "com.google.android.permissioncontroller",
     "com.vivo.upslide",
     "com.sec.android.app.launcher",
+    "com.miui.home",
+    "com.android.launcher",
+    "com.android.launcher3",
+    "com.google.android.apps.nexuslauncher",
 ];
 
 /// Proceso de un crash Java cuyo bloque no dice cuál es: se trata como alerta.
@@ -635,6 +633,7 @@ pub fn postcheck(
 mod tests {
     use super::*;
     use crate::profiles::DebloatPackage;
+    use crate::profiles::MatchResult;
     use crate::snapshot::SettingSnapshot;
     use crate::test_support::{a57_snapshot, bundled_profile, vivo_profile, x500_snapshot};
 

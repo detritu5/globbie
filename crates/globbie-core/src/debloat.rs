@@ -59,6 +59,11 @@ pub struct DebloatPlan {
     pub kept: Vec<PlanItem>,
     /// Intocables presentes en el móvil.
     pub protected_count: usize,
+    /// Móvil sin perfil propio: la lista sale de cruzar sus apps con la de UAD-ng.
+    pub generic: bool,
+    /// Ese móvil necesita la lista de UAD-ng y no se pudo descargar (ni había una guardada).
+    /// La pone quien descarga la lista; el plan no usa internet.
+    pub uad_missing: bool,
 }
 
 /// Android solo lo dice de las apps instaladas: una ya desinstalada no sale en `-s` aunque sea del
@@ -206,6 +211,8 @@ pub fn plan_debloat(ctx: &WriteContext, level: Level) -> DebloatPlan {
             .all_untouchable()
             .intersection(&lists.all)
             .count(),
+        generic: ctx.profile.generic.is_some(),
+        uad_missing: false,
     }
 }
 

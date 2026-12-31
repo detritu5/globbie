@@ -65,6 +65,13 @@ function profileLabel(m: MatchResult, brand: string): string {
       return t(m.tested ? "backup.profile_supported_tested" : "backup.profile_supported_testing");
     case "unsupported_version":
       return t("backup.profile_unsupported_version", { reason: m.reason });
+    case "generic":
+      return [
+        t("backup.profile_generic"),
+        m.reason && t("backup.profile_generic_reason", { reason: m.reason }),
+      ]
+        .filter(Boolean)
+        .join(" ");
     case "no_profile":
       return brand ? t("backup.profile_none_brand", { brand: capitalize(brand) }) : t("backup.profile_none");
   }
